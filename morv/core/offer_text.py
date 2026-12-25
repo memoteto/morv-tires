@@ -17,7 +17,7 @@ _SIZE = re.compile(
     r"\d{2,3}\s*/\s*\d{2,3}\s*(?:Z?R|B|-|/)\s*\d{2,3}(?:\.5)?(?:C|LT)?|"
     r"\d{1,3}(?:\.\d{2})?\s*[R-]\s*\d{2}(?:\.5)?(?:C|LT)?)(?![\w/])", re.I)
 _BATTERY = re.compile(r"(?<!\w)(\d{1,3})\s*(?:AH|أمبير|امبير|امپر)(?!\w)", re.I)
-_NUMBER = re.compile(r"(?<![\w.,])[-+]?\d[\d,.]*(?![\w.,])")
+_NUMBER = re.compile(r"(?<![\w.,+−–—-])(?:[-+−–—]\s*)?\d[\d,.]*(?![\w.,])")
 _NUMERIC_SPEC = r"[+−-]?\s*\d[\d,.]*(?:\s*(?:[-−–—/]|إلى|الى|أو|او|و)\s*[+−-]?\s*\d[\d,.]*)?"
 _QTY_UNIT = r"(?:قطع(?:ة|ه)?|وحد[ةه]|pcs|pieces?)"
 _QTY_WORD = rf"(?:{_QTY_UNIT}|كمي[ةه]|عدد)"
@@ -26,7 +26,11 @@ _QTY = re.compile(
     rf"(?![\w.,])(?:\s*{_QTY_UNIT})?|(?P<suffix>{_NUMERIC_SPEC})\s*{_QTY_WORD})(?!\w)", re.I)
 _DOT = re.compile(rf"\bDOT\s*[:=]?\s*({_NUMERIC_SPEC})(?![\w.,])", re.I)
 _PR = re.compile(rf"(?<![\w.,+−–—/-])({_NUMERIC_SPEC})\s*PR(?!\w)", re.I)
-_CURRENCY = re.compile(r"(?<!\w)(?:جنيه(?:ا|ات)?|ج\s*\.?\s*م|ج|EGP|LE)(?!\w)", re.I)
+_CURRENCY = re.compile(r"(?<!\w)(?:جنيه(?:ا|ات)?|ج\s*\.?\s*م\.?|ج|EGP|LE)(?!\w)", re.I)
+_FOREIGN_CURRENCY = re.compile(
+    r"(?<!\w)(?:USD|EUR|GBP|SAR|AED|KWD|QAR|BHD|OMR|JOD|JPY|CNY|TRY|CAD|AUD|CHF|"
+    r"INR|RUB|IQD|LYD|TND|DZD|MAD|SDG|SYP|LBP|YER|دولار|دولارات|يورو|ريال|ريالات|"
+    r"درهم|دراهم|دينار|دنانير|استرليني|استرلينيه|ليره|روبل|رنمينبي)(?!\w)", re.I)
 _CONDITIONAL = re.compile(
     r"(?<!\w)(?:اجل|آجل|نقد[يى]|كاش|تقسيط|مع القديم|بدون القديم|بالقديم|"
     r"سعر الجمل[ةه]|سعر القطاع[يى]|للجمل[ةه]|للقطاع[يى]|بدل القديم|cash|credit)(?!\w)", re.I)
@@ -188,7 +192,9 @@ def _parse_line(line_no, source, context):
     kind, size, ah, inferred = current
     if inferred:
         issues.append("ترتيب المقاس مفترض، راجع علامة R")
-    if new_marker and not line:
+    labels = {"tire": {"اطار", "اطارات", "كاوتش", "tire", "tyre", "tires", "tyres"},
+              "battery": {"بطاريه", "بطاريات", "battery", "batteries"}}
+    if new_marker and (not line or norm_ar(line) in labels[kind]):
         return ParsedLine(line_no, source, "context", kind, size, ah, issues=tuple(issues)), current
     if _METADATA.match(norm_ar(line)):
         return ParsedLine(line_no, source, "unparsed", issues=("سطر معلومات، راجعه",)), None
@@ -200,10 +206,14 @@ def _parse_line(line_no, source, context):
 
     date_code, rest = _take_single(_DOT, line, "DOT", issues, dot.parse_dot)
     pr, rest = _take_single(_PR, rest, "PR", issues, lambda s: f"{_positive_spec(s)}PR")
+    foreign_currency = bool(_FOREIGN_CURRENCY.search(norm_ar(rest)) or
+                            any(unicodedata.category(ch) == "Sc" for ch in rest))
     conditional = bool(_CONDITIONAL.search(rest) or _NON_PRICE_LABEL.search(norm_ar(rest)))
     prices = tuple(_NUMBER.finditer(rest))
     price = None
-    if conditional or len(prices) > 1:
+    if foreign_currency:
+        issues.append("عملة غير الجنيه المصري أو غير محددة، حدّد السعر بالجنيه المصري")
+    elif conditional or len(prices) > 1:
         issues.append("السعر متعدد أو مشروط، حدده يدويًا")
     elif len(prices) == 1:
         token = prices[0].group()

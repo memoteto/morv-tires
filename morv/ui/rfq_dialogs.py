@@ -267,7 +267,7 @@ class QuoteDialog(DocumentDraftDialog):
                 self.offer_id = self.original_identity(quote_id)
                 detail = supplier_offers.get_offer(session.con,session.user,self.offer_id,revision_id=quote_id)
                 self.item_names = {ln.offered_item_id:row['item']['name'] for ln,row in zip(self.lines,detail['line_details'],strict=True)}
-                self.original_balances = {self.line_identity(ln):(ln.available_qty,row['balance'])
+                self.original_balances = {self.line_identity(ln):(ln.available_qty,row['balance'],ln.quantity_known)
                     for ln,row in zip(self.lines,detail['line_details'],strict=True)}
             self.supplier_id = self.original['supplier_id'] if self.original else None
             self.supplier = PartySearch(self,label='المورد',
@@ -567,7 +567,8 @@ class QuoteDialog(DocumentDraftDialog):
         for line in self.lines:
             identity = self.line_identity(line)
             old = self.original_balances.get(identity)
-            if old is not None and (line.available_qty != old[0] or identity in self.reconfirmed):
+            if old is not None and line.quantity_known and (
+                    line.available_qty != old[0] or not old[2] or identity in self.reconfirmed):
                 updates.append((old[1]['lot_id'],old[1]['token'],line.available_qty))
         return tuple(sorted(updates))
 
@@ -653,7 +654,8 @@ class QuoteDialog(DocumentDraftDialog):
         if not dialog.exec():
             return
         try:
-            additions = [self.with_default_tax(QuoteLine(None, uuid.uuid4().hex, qty, offered_item_id=iid))
+            additions = [self.with_default_tax(QuoteLine(None, uuid.uuid4().hex, qty if qty is not None else 0,
+                                                             offered_item_id=iid, quantity_known=qty is not None))
                          for iid, _, qty in dialog.result_items]
             for line in additions:
                 line.validate()
@@ -731,7 +733,8 @@ class QuoteDialog(DocumentDraftDialog):
             original = self.lines[self.editing] if self.editing is not None else QuoteLine(
                 self.request_line.currentData() if self.request else None, self.lot_key.text().strip() or uuid.uuid4().hex, 0)
             line = replace(original, request_line_id=self.request_line.currentData() if self.request else None,
-                lot_key=self.lot_key.text().strip() or original.lot_key, available_qty=whole_number(self.qty.text()),
+                lot_key=self.lot_key.text().strip() or original.lot_key, available_qty=whole_number(self.qty.text()) if self.qty.text().strip() or original.quantity_known else 0,
+                quantity_known=original.quantity_known or bool(self.qty.text().strip()),
                 unit_price=parse_money(self.price.text()) if self.price.text().strip() else None,
                 offered_item_id=self.offered_item_id or (self.selected_item if self.request is None else None), tiers=tuple(self.line_tiers), tier_mode=self.line_tier_mode,
                 dot=self.dot.text().strip() or None, discount=Discount(self.discount_kind.currentData(),
@@ -793,7 +796,7 @@ class QuoteDialog(DocumentDraftDialog):
             self.pick_item(ln.offered_item_id,None,self.item_names[ln.offered_item_id])
         else:
             self.request_line.setCurrentIndex(self.request_line.findData(ln.request_line_id))
-        self.qty.setText(str(ln.available_qty))
+        self.qty.setText(str(ln.available_qty) if ln.quantity_known else '')
         self.lot_key.setText(ln.lot_key)
         self.price.setText('' if ln.unit_price is None else fmt(ln.unit_price))
         self.dot.setText(ln.dot or '')
@@ -825,7 +828,7 @@ class QuoteDialog(DocumentDraftDialog):
         from morv.core.money import fmt
         self.add_button.setText("إضافة" if self.editing is None else "تطبيق التعديل")
         names = {ln['id']:ln['item_snapshot']['name'] for ln in self.request['lines']} if self.request else self.item_names
-        self.line_model.reset_rows([(names[ln.request_line_id if self.request else ln.offered_item_id],str(ln.available_qty),
+        self.line_model.reset_rows([(names[ln.request_line_id if self.request else ln.offered_item_id],(str(ln.available_qty) if ln.quantity_known else 'غير محددة'),
                                     fmt(ln.unit_price) if ln.unit_price is not None else 'غير مقدم', ln.dot or 'غير محدد')
                                    for ln in self.lines])
         self.columns.schedule()

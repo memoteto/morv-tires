@@ -10,13 +10,13 @@ from morv.core import item_kinds
 from morv.core.money import fmt, parse_money
 from morv.core.rfq import Discount, QuoteLine, QuoteTerms, RfqError
 from morv.core.text import ltr
-from morv.infra import rfq, settings, suppliers
+from morv.infra import rfq, settings, supplier_offers, suppliers
 from morv.infra.rfq_pricing import quote_amounts
 from morv.ui.adaptive_layout import AdaptiveFields, InvoiceWorkspace
 from morv.ui.discount_input import amount_or_percent_row
 from morv.ui.invoice_lines import InvoiceLineTable, wrapping_line_label
 from morv.ui.item_search import ItemSearch
-from morv.ui.modal import Modal
+from morv.ui.modal import Modal, ask
 from morv.ui.party_search import PartySearch, create_party_from_search, party_field
 from morv.ui.rfq_dialogs import QuoteOptionsDialog, QuoteRevisionReasonDialog
 from morv.ui.rfq_fields import PRICE_MODES, combo, order_tier_rows, read_terms, term_fields
@@ -42,6 +42,9 @@ class SupplierQuoteDialog(Modal):
         self.supplier_id = quote['supplier_id'] if quote else None
         self.terms = quote['terms'] if quote else QuoteTerms()
         self._rows = []
+        self._pasted_text = set()
+        self._confirmed_updates = None
+        self._confirmed_duplicate = None
         self._loading = True
         self._busy = False
         self._timer = QTimer(self, singleShot=True, interval=0)
@@ -100,6 +103,11 @@ class SupplierQuoteDialog(Modal):
     def _pick_supplier(self, row):
         if self.quote:
             return
+        if self._pasted_text and self.supplier_id is not None and self.supplier_id != row[0]:
+            if not ask(self, 'تغيير المورد', 'هل تنقل الأصناف المستوردة إلى المورد الذي اخترته الآن؟'):
+                self.supplier.commit_text(suppliers.get(self.session.con, self.supplier_id).name)
+                return
+            self._pasted_text = {(row[0], text) for _, text in self._pasted_text}
         self.supplier_id = row[0]
         self.supplier.commit_text(row[1])
 
@@ -114,6 +122,10 @@ class SupplierQuoteDialog(Modal):
             reuse = icon_button('استدعاء أصناف', 'fa6-boxes-stacked')
             reuse.clicked.connect(self.reuse_items)
             head.addWidget(reuse)
+            self.paste_button = icon_button('لصق عرض مورد', 'fa6-download')
+            self.paste_button.clicked.connect(self.paste_offer)
+            self.paste_button.setEnabled(self.session.can('purchases.rfq.quotes'))
+            head.addWidget(self.paste_button)
         self.item_search = ItemSearch(self, lambda: item_kinds.STOCKED, on_pick=self._add_row)
         body.addWidget(self.item_search)
         self.line_table = InvoiceLineTable(('#', 'الصنف', 'DOT', 'الكمية', 'السعر', 'الخصم', 'الإجمالي', ''),
@@ -185,7 +197,7 @@ class SupplierQuoteDialog(Modal):
             signal.connect(self.schedule)
         return box
 
-    def _add_row(self, item_id, _kind, name, saved=None):
+    def _add_row(self, item_id, _kind, name, saved=None, *, imported=False):
         line = saved if saved is not None else QuoteLine(None, uuid4().hex, 1, offered_item_id=item_id)
         widget = QWidget()
         layout = self.line_table.sale_row_layout(widget)
@@ -196,8 +208,8 @@ class SupplierQuoteDialog(Modal):
         dot.setText(line.dot or '')
         layout.addWidget(dot)
         # Keep the exact RFQ quantity; validate against the core domain rather than a spinbox limit.
-        qty = int_edit()
-        qty.setText(str(line.available_qty))
+        qty = int_edit('غير محددة' if imported or not line.quantity_known else '')
+        qty.setText(str(line.available_qty) if line.quantity_known else '')
         layout.addWidget(qty)
         price = ltr_edit('غير مقدم')
         price.setText(_value(line.unit_price))
@@ -214,7 +226,7 @@ class SupplierQuoteDialog(Modal):
         remove.setToolTip('حذف السطر')
         layout.addWidget(remove)
         row = dict(widget=widget, number=number, line=line, name=name, dot=dot, qty=qty, price=price,
-                   discount=discount, discount_unit=discount_unit, tax=tax, total=total)
+                   discount=discount, discount_unit=discount_unit, tax=tax, total=total, imported=imported)
         self._rows.append(row)
         self.line_table.register_sale_row(widget, tax)
         self.line_table.rows.insertWidget(self.line_table.rows.count()-1, widget)
@@ -239,7 +251,46 @@ class SupplierQuoteDialog(Modal):
         dialog = ReuseOfferItemsDialog(self.session, {r['line'].offered_item_id for r in self._rows}, self)
         if dialog.exec():
             for iid, name, qty in dialog.result_items:
-                self._add_row(iid, '', name, saved=QuoteLine(None, uuid4().hex, qty, offered_item_id=iid))
+                self._add_row(iid, '', name, saved=QuoteLine(None, uuid4().hex, qty if qty is not None else 0,
+                                               offered_item_id=iid, quantity_known=qty is not None))
+
+    def paste_offer(self):
+        if not self.session.can('purchases.rfq.quotes'):
+            self.notice.show_message('لا توجد صلاحية لتسجيل عروض الموردين')
+            return
+        if self.supplier_id is None or (self.supplier is not None and self.supplier.pending):
+            self.notice.show_message('اختر المورد قبل لصق عرضه')
+            return
+        from morv.ui.offer_text_dialog import OfferTextDialog
+        try:
+            existing = self.lines()
+        except ValueError:
+            self.notice.show_message('راجع الأصناف الموجودة قبل إضافة عرض آخر')
+            return
+        rate = self.default_tax if self.mode.currentData() in ('inclusive', 'exclusive') else None
+        dialog = OfferTextDialog(self.session, self, existing=existing, default_tax=rate)
+        if not dialog.exec():
+            return
+        # The transient dialog releases its widgets; retain only the reviewed data.
+        if not self.session.can('purchases.rfq.quotes'):
+            self.notice.show_message('لا توجد صلاحية لتسجيل عروض الموردين')
+            return
+        text_key = self.supplier_id, ' '.join(dialog.source_text.split())
+        conditions_editor = self.term_editors['unmodeled_conditions'][0]
+        conditions = tuple(dict.fromkeys(filter(None, (conditions_editor.text(), *dialog.result_conditions))))
+        combined = ' ؛ '.join(conditions)
+        if len(combined) > 2000:
+            self.notice.show_message('شروط العرض أطول من الحد المسموح؛ عدّل الشروط أو قسّم عرض المورد')
+            return
+        if dialog.result_conditions:
+            conditions_editor.setText(combined)
+        self._pasted_text.add(text_key)
+        for iid, kind, name, line in dialog.result_items:
+            self._add_row(iid, kind, name, saved=line, imported=True)
+        message = f'تمت إضافة {len(dialog.result_items)} أصناف للمراجعة؛ راجع التواريخ والشروط ثم احفظ'
+        if dialog.result_conditions:
+            message += '. أسعار مشروطة؛ راجع «شروط إضافية» قبل حساب الإجمالي أو التوصية.'
+        self.notice.show_message(message, 'warn' if dialog.result_conditions else 'success')
 
     def update_term_visibility(self):
         def active(key):
@@ -273,7 +324,10 @@ class SupplierQuoteDialog(Modal):
         result = []
         for row in self._rows:
             old = row['line']
-            line = replace(old, available_qty=whole_number(row['qty'].text()),
+            raw_qty = row['qty'].text().strip()
+            known = bool(raw_qty) or (old.quantity_known and not row['imported'])
+            line = replace(old, available_qty=whole_number(raw_qty) if known else 0,
+                quantity_known=known,
                 unit_price=parse_money(row['price'].text()) if row['price'].text().strip() else None,
                 dot=row['dot'].text().strip() or None,
                 discount=Discount('percent' if row['discount_unit'].isChecked() else 'amount',
@@ -308,6 +362,8 @@ class SupplierQuoteDialog(Modal):
         if self._rows:
             try:
                 lines, terms = self.lines(), self.read_terms()
+                if any(not line.quantity_known for line in lines):
+                    raise RfqError('الكمية غير محددة؛ إجمالي العرض غير معلوم')
                 result = quote_amounts(lines, terms, tuple(line.available_qty for line in lines))
                 if terms.unmodeled_conditions.strip():
                     raise RfqError('توجد شروط تحتاج مراجعة منفصلة')
@@ -341,13 +397,35 @@ class SupplierQuoteDialog(Modal):
             return
         self._busy = True
         try:
+            lines, terms = self.lines(), self.read_terms()
+            updates = ()
+            if self.quote:
+                old = {line.lot_key: (line, detail) for line, detail in
+                       zip(self.quote['lines'], self.quote['line_details'], strict=True)}
+                updates = tuple((old[line.lot_key][1]['lot_id'], old[line.lot_key][1]['balance']['token'],
+                                 line.available_qty) for line in lines if line.lot_key in old
+                                and not old[line.lot_key][0].quantity_known and line.quantity_known
+                                and old[line.lot_key][0].offered_item_id == line.offered_item_id
+                                and old[line.lot_key][0].dot == line.dot)
+                if updates and updates != self._confirmed_updates:
+                    if not ask(self, 'تأكيد الكمية', 'هل أكد المورد أن الكمية المدخلة متاحة الآن؟'):
+                        return
+                    self._confirmed_updates = updates
+            if self._pasted_text:
+                duplicate = supplier_offers.duplicate_candidates(self.session.con, self.session.user,
+                                                                self.supplier_id, terms, lines)
+                signature = (self.supplier_id, duplicate, terms, lines)
+                if duplicate and signature != self._confirmed_duplicate:
+                    if not ask(self, 'عرض مشابه محفوظ', f'يوجد {len(duplicate)} عرض سابق لنفس المورد بنفس البيانات. هل تريد حفظ عرض مستقل؟'):
+                        return
+                    self._confirmed_duplicate = signature
             self.saved = rfq.save_quote(self.session.con, self.session.user, request_key=self.key,
                 rfq_revision_id=None, supplier_id=self.supplier_id, reference=self.reference.text(),
-                issued=self.issued.text(), expires=self.expires.text(), terms=self.read_terms(), lines=self.lines(),
+                issued=self.issued.text(), expires=self.expires.text(), terms=terms, lines=lines,
                 offer_id=self.quote['offer_id'] if self.quote else None,
                 expected_quote=self.quote['id'] if self.quote else None,
                 independence_reference=self.quote['independence_reference'] if self.quote else None,
-                reason=self.reason)
+                reason=self.reason, availability_updates=updates)
         except rfq.QuoteRevisionReasonRequired as error:
             dialog = QuoteRevisionReasonDialog(self, str(error), self.reason)
             if dialog.exec():

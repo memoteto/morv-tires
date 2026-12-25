@@ -411,7 +411,7 @@ class RfqPage(ListPage):
         rows = []
         for line,detail in zip(quote['lines'],quote['line_details'],strict=True):
             price = 'غير مقدم' if line.unit_price is None else ltr(fmt(line.unit_price))
-            rows.append((detail['item']['name'],str(line.available_qty),price,ltr(line.dot or '—')))
+            rows.append((detail['item']['name'],(str(line.available_qty) if line.quantity_known else 'غير محددة'),price,ltr(line.dot or '—')))
         self.summary_records(['الصنف','الكمية','السعر','DOT'],rows)
         from morv.ui.rfq_decision_options import commercial_term_details
         self.summary_details(commercial_term_details(quote['terms']))
@@ -435,7 +435,7 @@ class RfqPage(ListPage):
         from morv.ui.document_table import HistoryDialog,HistoryRecord
         records=[]
         for row in supplier_offers.history(self.session.con,self.session.user,offer_id):
-            details=[f"{name} · {ln.available_qty} · DOT {ln.dot or '—'} · " +
+            details=[f"{name} · {ln.available_qty if ln.quantity_known else 'غير محددة'} · DOT {ln.dot or '—'} · " +
                      (fmt(ln.unit_price) if ln.unit_price is not None else 'غير مقدم') +
                      f" · خصم {fmt(ln.discount.value)} {'%' if ln.discount.kind=='percent' else 'ج.م'} · " +
                      ('ضريبة غير محددة' if ln.tax_rate_bp is None else f'ضريبة {fmt(ln.tax_rate_bp)}%') +
@@ -571,7 +571,7 @@ class RfqPage(ListPage):
         records = []
         for row in rfq.quote_history(self.session.con, self.session.user, request_id):
             details = [row[7], row[8].notes]
-            details += [f"{name} · {ln.available_qty} · " +
+            details += [f"{name} · {ln.available_qty if ln.quantity_known else 'غير محددة'} · " +
                         (fmt(ln.unit_price) if ln.unit_price is not None else 'غير مقدم') +
                         f" · DOT {ln.dot or 'غير محدد'}" for name, ln in row[9]]
             records.append(HistoryRecord(row[0], [row[1],str(row[2]),str(row[3]),row[4],row[6]],

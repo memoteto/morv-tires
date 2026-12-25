@@ -22,7 +22,8 @@ class AvailabilityDialog(Modal):
             raise RfqError('تغير إصدار العرض؛ أعد فتحه')
         self.lot = QComboBox()
         for line,detail in zip(self.source['lines'],self.source['line_details'],strict=True):
-            self.lot.addItem(f"{detail['item']['name']} · DOT {line.dot or '—'}",detail)
+            self.lot.addItem(f"{detail['item']['name']} · DOT {line.dot or '—'}",
+                             dict(detail, quantity_known=line.quantity_known))
         self.mode = QComboBox()
         self.mode.addItem('تحديد المتاح الآن','balance')
         self.mode.addItem('إضافة كمية جديدة','add')
@@ -53,7 +54,8 @@ class AvailabilityDialog(Modal):
         self.show_balance()
         self.save_button = self.add_footer('حفظ الكمية',self.save)
         self.save_button.setEnabled(session.can('purchases.rfq.quotes') and self.lot.count()>0
-                                    and self.source['state']=='offered')
+                                    and self.source['state']=='offered'
+                                    and bool(self.lot.currentData()['quantity_known']))
 
     def change_lot(self, *_):
         self.quantity.clear()
@@ -72,6 +74,15 @@ class AvailabilityDialog(Modal):
         if detail is None:
             self.status.setText('لا توجد دفعات في هذا الإصدار')
             return
+        known = detail['quantity_known']
+        if hasattr(self, 'save_button'):
+            self.save_button.setEnabled(known and self.session.can('purchases.rfq.quotes')
+                                        and self.source['state'] == 'offered')
+        for widget in (self.quantity, self.mode, self.reason, self.confirmed):
+            widget.setEnabled(known)
+        if not known:
+            self.status.setText('الكمية غير محددة. عدّل العرض وسجل كمية مؤكدة من المورد أولًا.')
+            return
         self.balance = rfq_identity.balance(self.session.con,self.session.user,detail['lot_id'])
         b = self.balance
         free = str(b['available']) if b['available'] is not None else 'غير مؤكد؛ راجع المورد'
@@ -84,6 +95,8 @@ class AvailabilityDialog(Modal):
             detail = self.lot.currentData()
             if detail is None:
                 raise RfqError('اختر الصنف أولًا')
+            if not detail['quantity_known']:
+                raise RfqError('حدد الكمية في إصدار جديد من العرض أولًا')
             reason = self.reason.text().strip()
             if not self.confirmed.isChecked() and len(reason)<3:
                 raise RfqError('أكد الكمية مع المورد، ثم ضع علامة التأكيد أو سجل مرجعًا')

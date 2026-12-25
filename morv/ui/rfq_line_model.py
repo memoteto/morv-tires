@@ -25,7 +25,7 @@ class QuoteDraftModel(TupleModel):
     def data(self, index, role=Qt.ItemDataRole.DisplayRole):
         if index.isValid() and index.column() in (1, 2) and role == Qt.ItemDataRole.EditRole:
             line = self.window.lines[index.row()]
-            return str(line.available_qty) if index.column()==1 else (
+            return (str(line.available_qty) if line.quantity_known else '') if index.column()==1 else (
                 '' if line.unit_price is None else fmt(line.unit_price))
         if index.isValid() and index.column() in (1, 2) and role == Qt.ItemDataRole.ToolTipRole:
             return 'انقر مرتين لتعديل الكمية أو السعر؛ لا يُحفظ التغيير إلا بحفظ العرض'
@@ -39,7 +39,7 @@ class QuoteDraftModel(TupleModel):
         key = (line.lot_key, column)
         try:
             value = str(value).strip()
-            edited = replace(line, available_qty=int(value)) if column==1 else replace(
+            edited = replace(line, available_qty=int(value), quantity_known=True) if column==1 else replace(
                 line, unit_price=parse_money(value) if value else None)
             edited.validate()
         except ValueError as error:
@@ -49,7 +49,7 @@ class QuoteDraftModel(TupleModel):
         self.invalid.discard(key)
         self.window.lines[row] = edited
         cells = list(self.rows[row])
-        cells[1] = str(edited.available_qty)
+        cells[1] = str(edited.available_qty) if edited.quantity_known else 'غير محددة'
         cells[2] = fmt(edited.unit_price) if edited.unit_price is not None else 'غير مقدم'
         self.rows[row] = tuple(cells)
         self.dataChanged.emit(index, index, [])
