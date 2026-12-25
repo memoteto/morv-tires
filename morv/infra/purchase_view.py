@@ -72,15 +72,16 @@ def returned_amounts(con, invoice_ids) -> dict[int, tuple[int, int, int]]:
         by_return.setdefault(return_id, [kind, gap, []])[2].append((invoice_id, credit))
     for kind, gap, lines in by_return.values():
         sign = 1 if kind == "return" else -1
-        shared = len({invoice_id for invoice_id, _c in lines}) > 1
+        invoices = {invoice_id for invoice_id, _c in lines}
         for invoice_id, credit in lines:
             if invoice_id in out:
                 actual, book, open_gap = out[invoice_id]
-                out[invoice_id] = (actual + sign * (credit + (0 if shared else gap)), book + sign * credit, open_gap)
-        if shared:
-            for invoice_id in {i for i, _c in lines} & wanted:
-                actual, book, open_gap = out[invoice_id]
-                out[invoice_id] = (actual, book, open_gap + sign * gap)
+                out[invoice_id] = (actual + sign * credit, book + sign * credit, open_gap)
+        # the document's gap is counted once: against its only invoice, or as unallocated on each invoice shown
+        for invoice_id in invoices & wanted:
+            actual, book, open_gap = out[invoice_id]
+            out[invoice_id] = ((actual + sign * gap, book, open_gap) if len(invoices) == 1
+                               else (actual, book, open_gap + sign * gap))
     return out
 
 

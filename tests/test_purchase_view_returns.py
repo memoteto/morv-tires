@@ -1,6 +1,7 @@
 """The purchase views report what came back per invoice: a return adds to it, its reversal takes it away."""
-from morv.infra import purchase_returns, purchase_view, treasury
+from morv.infra import purchase_returns, purchase_view, purchasing, treasury
 from morv.infra.purchase_returns import ReturnLine
+from morv.infra.purchasing import PurchaseLine
 from tests.test_purchase_input_vat import Base as VatBase
 from tests.test_purchasing import Base
 
@@ -154,3 +155,99 @@ class PurchaseViewVatSettlementTest(VatBase):
         self.assertEqual(next(r for r in purchase_view.list_invoices(self.con) if r[0] == inv.id)[6], 1140000)
         doc = {c[0]: c[-1] for _k, c in purchase_view.invoice_document(self.con, inv.id, include_returns=True)[2].rows}
         self.assertEqual((doc["إجمالي المرتجعات المثبتة"], doc["الصافي بعد المرتجعات"]), (1140000, 0))
+
+
+class PurchaseViewGapCountedOncePerReturnTest(Base):
+    """A return's settlement gap belongs to its document once, however many lines the document has."""
+
+    def two_item_invoice(self, qty=(1, 1)):
+        self.n += 1
+        inv = purchasing.post_invoice(
+            self.con, self.admin, request_key=f"gap-buy-{self.n:04d}", supplier_id=self.sup,
+            supplier_invoice_no=f"G-{self.n}", invoice_date="2026-11-01",
+            lines=[PurchaseLine(self.tire, qty[0], 100000, "2324"), PurchaseLine(self.tire2, qty[1], 100000, "2324")])
+        lines = [r[0] for r in self.con.execute("SELECT id FROM purchase_lines WHERE invoice_id=? ORDER BY line_no",
+                                                (inv.id,))]
+        return inv, lines
+
+    def send(self, lines, qtys, settlement=None, key="gap-ret"):
+        self.n += 1
+        extra = {} if settlement is None else dict(settlement_amount=settlement, settlement_reason="خصم متفق عليه")
+        return purchase_returns.post_return(
+            self.con, self.admin, request_key=f"{key}-{self.n:04d}", supplier_id=self.sup,
+            lines=[ReturnLine(line, q) for line, q in zip(lines, qtys, strict=True)], reason="عيب تصنيع",
+            return_date="2026-11-10", **extra)
+
+    def owed(self):
+        return treasury.supplier_owed(self.con, self.sup)
+
+    def test_two_item_invoice_settled_at_1800_of_2000_has_net_200(self):
+        inv, lines = self.two_item_invoice()
+        self.send(lines, (1, 1), settlement=180000)
+        v = purchase_view.get_invoice(self.con, inv.id)
+        self.assertEqual((v.returned, v.returned_book, v.settlement_difference), (180000, 200000, -20000))
+        self.assertEqual((v.total - v.returned, self.owed()), (20000, 20000))
+        row = next(r for r in purchase_view.list_invoices(self.con) if r[0] == inv.id)
+        self.assertEqual((row[6], row[7], row[8]), (180000, 200000, 0))
+
+    def test_partial_returns_of_three_lines_and_several_returns_count_each_gap_once(self):
+        inv, lines = self.two_item_invoice(qty=(4, 3))
+        third = self.buy(self.battery, 2, 50000)
+        lines3 = lines + [self.con.execute("SELECT id FROM purchase_lines WHERE invoice_id=?", (third.id,)).fetchone()[0]]
+        first = self.send(lines3[:2], (2, 1), settlement=299000)      # book 300000, gap -1000
+        self.send(lines3[:2], (1, 1), settlement=200500)              # book 200000, gap +500
+        self.send(lines3[:1], (1,), settlement=100000)                # at book
+        v = purchase_view.get_invoice(self.con, inv.id)
+        self.assertEqual((v.returned_book, v.settlement_difference), (600000, -500))
+        self.assertEqual(v.total - v.returned, 700000 - 599500)
+        self.assertEqual(self.owed() - (third.total), v.total - v.returned)
+        purchase_returns.reverse_return(self.con, self.admin, request_key="gap-rev-0001", return_id=first.id,
+                                        reason="رفض المورد")
+        v = purchase_view.get_invoice(self.con, inv.id)
+        self.assertEqual((v.returned_book, v.settlement_difference), (300000, 500))
+        self.assertEqual(self.owed() - third.total, v.total - v.returned)
+
+    def test_reversing_the_only_return_restores_the_invoice_view(self):
+        inv, lines = self.two_item_invoice()
+        r = self.send(lines, (1, 1), settlement=180000)
+        purchase_returns.reverse_return(self.con, self.admin, request_key="gap-rev-0002", return_id=r.id,
+                                        reason="رفض المورد")
+        v = purchase_view.get_invoice(self.con, inv.id)
+        self.assertEqual((v.returned, v.returned_book, v.unallocated_difference, v.total - v.returned),
+                         (0, 0, 0, 200000))
+        self.assertEqual(self.owed(), 200000)
+
+    def test_a_return_over_two_invoices_keeps_the_ledger_reconciled_through_the_unallocated_gap(self):
+        first, lines_a = self.two_item_invoice()
+        second, lines_b = self.two_item_invoice()
+        r = self.send([lines_a[0], lines_a[1], lines_b[0]], (1, 1, 1), settlement=270000)   # book 300000
+        a, b = (purchase_view.get_invoice(self.con, i.id) for i in (first, second))
+        self.assertEqual((a.returned, b.returned), (200000, 100000))
+        self.assertEqual((a.unallocated_difference, b.unallocated_difference), (-30000, -30000))
+        # nets are at book value; owed = nets minus the one return's gap (credit minus book value), counted once
+        self.assertEqual((a.total - a.returned) + (b.total - b.returned) - a.unallocated_difference, self.owed())
+        purchase_returns.reverse_return(self.con, self.admin, request_key="gap-rev-0003", return_id=r.id,
+                                        reason="رفض المورد")
+        a, b = (purchase_view.get_invoice(self.con, i.id) for i in (first, second))
+        self.assertEqual((a.returned, a.unallocated_difference, b.returned, b.unallocated_difference), (0, 0, 0, 0))
+        self.assertEqual((a.total - a.returned) + (b.total - b.returned), self.owed())
+
+
+class PurchaseViewVatGapOnceTest(VatBase):
+    def test_vat_two_line_return_short_by_a_credit_note_gap_is_counted_once(self):
+        self.enable_tax()
+        items = [self.item(), self.item()]
+        inv = purchasing.post_invoice(
+            self.con, self.admin, request_key="gapvat-buy-01", supplier_id=self.sup, supplier_invoice_no="V-1",
+            invoice_date="2026-11-01", lines=[PurchaseLine(i, 1, 100000, "2324", input_tax_rate=1400,
+                                                           input_tax_deductible=True) for i in items])
+        lines = [r[0] for r in self.con.execute("SELECT id FROM purchase_lines WHERE invoice_id=? ORDER BY line_no",
+                                                (inv.id,))]
+        purchase_returns.post_return(
+            self.con, self.admin, request_key="gapvat-ret-01", supplier_id=self.sup,
+            lines=[ReturnLine(line, 1, 14000) for line in lines], reason="عيب تصنيع", return_date="2026-11-10",
+            settlement_amount=220000, settlement_reason="خصم متفق عليه", credit_note_ref="CN-1")
+        v = purchase_view.get_invoice(self.con, inv.id)
+        self.assertEqual((inv.total, v.returned_book, v.returned, v.settlement_difference),
+                         (228000, 228000, 220000, -8000))
+        self.assertEqual((v.total - v.returned, treasury.supplier_owed(self.con, self.sup)), (8000, 8000))
