@@ -135,8 +135,7 @@ class DistributionDialog(Modal):
         self.share_table.setVisible(bool(p.shares))
         self.share_table.columns.schedule()
         self.info.setText(f"الفترة من {ltr(p.from_date)} · نتيجة الفترة {ltr(fmt(p.period_net))}\n"
-                          f"الحد الأقصى القابل للتوزيع {ltr(fmt(p.max_amount))}{reserve}"
-                          + (f"\n{p.warning}" if p.warning else ""))
+                          f"الحد الأقصى القابل للتوزيع {ltr(fmt(p.max_amount))}{reserve}")
         self.amount.setText(fmt(p.max_amount).replace(",", ""))
         self._sync_submit()
 
@@ -175,9 +174,8 @@ class DistributionDialog(Modal):
         except MoneyError as e:
             self.notice.show_message(f"المبلغ: {e}")
             return
-        warning = f"\n\n{self._preview.warning}" if self._preview.warning else ""
         if not ask(self, "تأكيد التوزيع",
-                   f"سيُسجَّل توزيع {fmt(amount)} على الشركاء بنسبهم في حساباتهم الجارية. المتابعة؟{warning}",
+                   f"سيُسجَّل توزيع {fmt(amount)} على الشركاء بنسبهم في حساباتهم الجارية. المتابعة؟",
                    danger=True):
             return
         try:

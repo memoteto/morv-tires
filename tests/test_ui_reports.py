@@ -1220,23 +1220,38 @@ class ProfitUiTest(unittest.TestCase):
         dd.memo.setText("توزيع")
         self.assertTrue(dd.submit_btn.isEnabled())
 
-    def test_distribution_dialog_shows_the_warning_and_repeats_it_in_the_confirmation(self):
-        import dataclasses
+    def test_distribution_dialog_refuses_where_the_old_rule_only_warned(self):
+        from datetime import date, timedelta
         from unittest import mock
 
-        from morv.infra import ledger, profit
+        from morv.core.text import ltr
+        from morv.infra import ledger, period_lock, profit
+        from morv.infra.db.connection import transaction
         from morv.ui.profit_dialogs import DistributionDialog
         from morv.ui.widgets import dispose
-        profit.set_shares(self.con, self.session.user, request_key="ui-share-0001", effective_from=self.old,
+        by = self.session.user
+        profit.set_shares(self.con, by, request_key="ui-share-0001", effective_from=self.old,
                           shares=[(self.a, 6000), (self.b, 4000)], memo="محضر")
-        warned = dataclasses.replace(profit.preview(self.con, ledger.locked_through(self.con)),
-                                     warning="تنبيه: حصص جديدة داخل الفترة")
-        with mock.patch("morv.ui.profit_dialogs.profit.preview", return_value=warned):
-            dd = DistributionDialog(self.session)
+        first = (date.fromisoformat(self.old) + timedelta(days=1)).isoformat()
+        change = (date.fromisoformat(self.old) + timedelta(days=2)).isoformat()
+        profit.set_shares(self.con, by, request_key="ui-share-0002", effective_from=change,
+                          shares=[(self.a, 5000), (self.b, 5000)], memo="محضر")
+        period_lock.unlock_period(self.con, by, request_key="ui-unlock-0001",
+                                  lock_id=period_lock.latest_lock(self.con)[0], memo="تصحيح")
+        with transaction(self.con):                  # the loss before the change takes all of the earlier profit
+            ledger.post_entry(self.con, by, first, "test", 91, "خسارة", [("5210", 100000, 0), ("2110", 0, 100000)])
+            ledger.post_entry(self.con, by, change, "test", 92, "ربح", [("1310", 5000, 0), ("4110", 0, 5000)])
+        period_lock.lock_period(self.con, by, request_key="ui-lock-0002", through_date=change)
+        dd = DistributionDialog(self.session)
         self.addCleanup(dispose, dd, self.app)
-        self.assertIn(warned.warning, dd.info.text())
+        self.assertIsNone(dd._preview)               # the old rule warned here and offered 5,000.00 by the old shares
+        self.assertFalse(dd.submit_btn.isEnabled())
+        self.assertIn(ltr(change), dd.info.text())
+        self.assertIn(ltr(first), dd.info.text())
         dd.memo.setText("توزيع")
-        with mock.patch("morv.ui.profit_dialogs.ask", return_value=False) as asked:
+        dd.amount.setText("5000")
+        self.assertFalse(dd.submit_btn.isEnabled())
+        with mock.patch("morv.ui.profit_dialogs.ask", return_value=True):
             dd.save()
-        self.assertIn(warned.warning, asked.call_args.args[2])
         self.assertIsNone(dd.saved)
+        self.assertIsNone(profit.latest_distribution(self.con))

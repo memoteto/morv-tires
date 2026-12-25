@@ -288,18 +288,55 @@ class ProfitTest(unittest.TestCase):
         self.dist(58_000, through=D[4])
         self.assertEqual(treasury.partner_balance(self.con, self.a), 34_800)
 
-    def test_new_shares_with_no_profit_before_them_warn_instead_of_refusing(self):
+    def count_distributions(self):
+        return self.con.execute("SELECT count(*) FROM profit_distributions").fetchone()[0]
+
+    def test_new_shares_with_no_profit_before_them_refuse_and_the_reversal_is_the_way_out(self):
         self.shares()
-        self.dist(50_000)                                            # through D[6]; D[5] has no result
+        first = self.dist(50_000)                                    # through D[6]; D[5] has no result
         self.shares(a=5000, b=5000, day=D[4])
         self.post(D[4], "1310", "4110", 9_000)
         self.lock(D[3])
-        p = profit.preview(self.con, D[3])                           # nothing to distribute before D[4]: no way out
-        self.assertEqual((p.from_date, p.max_amount), (D[5], 9_000))
-        self.assertIn(ltr(D[4]), p.warning)
-        self.assertEqual(raw_dates(p.warning), [])
-        self.dist(9_000, through=D[3])
-        self.assertEqual(treasury.partner_balance(self.con, self.a), 30_000 + 5_400)     # the shares of D[5], as before
+        with self.assertRaises(ProfitError) as ctx:
+            profit.preview(self.con, D[3])                           # nothing to distribute before D[4]
+        text = str(ctx.exception)
+        for shown in (D[4], D[5], D[6], first.number):               # new shares date, cut day, last through, document
+            self.assertIn(ltr(shown), text)
+        self.assertEqual(raw_dates(text), [])
+        with self.assertRaises(ProfitError):
+            self.dist(9_000, through=D[3])                           # never by the shares of D[5]
+        self.assertEqual(self.count_distributions(), 1)
+        self.assertEqual(treasury.partner_balance(self.con, self.a), 30_000)
+        profit.reverse_distribution(self.con, self.admin, request_key=self.key(), distribution_id=first.id,
+                                    memo="إعادة")
+        self.dist(50_000, through=D[5])                              # the first part again, up to the day before
+        p = profit.preview(self.con, D[3])
+        self.assertEqual((p.from_date, p.max_amount, [bp for _, _, bp in p.shares]), (D[4], 9_000, [5000, 5000]))
+        self.dist(9_000, through=D[3])                               # then the rest, by the new shares
+        self.assertEqual(treasury.partner_balance(self.con, self.a), 30_000 + 4_500)
+        self.assertEqual(treasury.partner_balance(self.con, self.b), 20_000 + 4_500)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+
+    def test_new_shares_after_losses_took_all_the_profit_before_them_refuse_and_post_nothing(self):
+        self.shares()
+        self.post(D[5], "5210", "2110", 50_000)                      # the loss before the change takes all of it
+        self.shares(a=5000, b=5000, day=D[4])
+        self.post(D[4], "1310", "4110", 9_000)
+        self.lock(D[3])
+        with self.assertRaises(ProfitError) as ctx:
+            profit.preview(self.con, D[3])
+        text = str(ctx.exception)
+        self.assertIn(ltr(D[4]), text)
+        self.assertIn(ltr(D[5]), text)
+        self.assertNotIn("اعكس", text)                               # no distribution exists to be reversed
+        self.assertEqual(raw_dates(text), [])
+        with self.assertRaises(ProfitError):
+            self.dist(9_000, through=D[3])
+        with self.assertRaises(ProfitError):
+            self.dist(1, through=D[3])
+        self.assertEqual(self.count_distributions(), 0)
+        self.assertEqual(ledger.account_balance(self.con, "3200"), 0)
+        self.assertEqual(treasury.partner_balance(self.con, self.a), 0)
 
     def left_over_under_other_shares(self, loss=0):
         """60/40 distribution of 30,000 out of 50,000, then 50/50 shares from D[5] and 8,000 of new profit."""
@@ -381,7 +418,7 @@ class ProfitTest(unittest.TestCase):
         self.assertEqual((p.period_net, p.max_amount), (-22_000, 0))
         self.assertEqual(profit.latest_distribution(self.con)[0], first.id)
 
-    def test_a_split_that_cannot_be_posted_is_not_demanded(self):
+    def test_a_split_that_cannot_be_posted_refuses_naming_the_blocker_until_it_is_cleared(self):
         from unittest import mock
         self.shares()
         self.shares(a=5000, b=5000, day=D[5])
@@ -390,10 +427,50 @@ class ProfitTest(unittest.TestCase):
         real = period_lock.blockers
         with mock.patch.object(period_lock, "blockers",
                                side_effect=lambda con, day: ["مانع وهمي"] if day == D[6] else real(con, day)):
-            p = profit.preview(self.con, D[4])                       # D[6] cannot be posted now: warn, do not strand
-        self.assertEqual((p.max_amount, p.warning != ""), (58_000, True))
-        self.assertIn(ltr(D[5]), p.warning)
-        self.assertEqual(raw_dates(p.warning), [])
+            with self.assertRaises(ProfitError) as ctx:
+                profit.preview(self.con, D[4])                       # D[6] cannot be posted now
+            text = str(ctx.exception)
+            self.assertIn("مانع وهمي", text)                         # what blocks, exactly
+            self.assertIn(ltr(D[5]), text)
+            self.assertIn(ltr(D[6]), text)
+            self.assertEqual(raw_dates(text), [])
+            with self.assertRaises(ProfitError):
+                self.dist(58_000, through=D[4])                      # never the whole amount by the old shares
+        self.assertEqual(self.count_distributions(), 0)
+        with self.assertRaises(ProfitError) as ctx:
+            profit.preview(self.con, D[4])                           # blocker cleared: the ordinary way out
+        self.assertNotIn("مانع", str(ctx.exception))
+        self.dist(50_000, through=D[6])
+        self.dist(8_000, through=D[4])
+        self.assertEqual(treasury.partner_balance(self.con, self.a), 30_000 + 4_000)
+        self.assertEqual(treasury.partner_balance(self.con, self.b), 20_000 + 4_000)
+
+    def test_a_period_check_that_fails_only_before_the_change_refuses_until_it_is_cleared(self):
+        from morv.infra import bank_reconciliation
+        self.shares()
+        self.shares(a=5000, b=5000, day=D[4])
+        self.post(D[5], "1210", "4110", 3_000)                       # a bank movement before the change
+        self.post(D[4], "1310", "4110", 8_000)
+        bank_reconciliation.reconcile(self.con, self.admin, request_key=self.key(), account="1210",
+                                      statement_date=D[3], statement_balance=3_000, expected_program=3_000)
+        self.lock(D[3])                                              # reconciled at the end of the period only
+        with self.assertRaises(ProfitError) as ctx:
+            profit.preview(self.con, D[3])
+        text = str(ctx.exception)
+        self.assertIn("لم تُطابَق", text)                            # the real blocker, as the lock check words it
+        self.assertIn(ltr(D[5]), text)
+        with self.assertRaises(ProfitError):
+            self.dist(61_000, through=D[3])
+        self.assertEqual(self.count_distributions(), 0)
+        bank_reconciliation.reconcile(self.con, self.admin, request_key=self.key(), account="1210",
+                                      statement_date=D[5], statement_balance=3_000, expected_program=3_000)
+        with self.assertRaises(ProfitError) as ctx:
+            profit.preview(self.con, D[3])                           # now only the ordinary split refusal is left
+        self.assertNotIn("لم تُطابَق", str(ctx.exception))
+        self.dist(53_000, through=D[5])                              # everything before the change, old shares
+        self.dist(8_000, through=D[3])                               # then the rest, new shares
+        self.assertEqual(treasury.partner_balance(self.con, self.a), 31_800 + 4_000)
+        self.assertEqual(treasury.partner_balance(self.con, self.b), 21_200 + 4_000)
 
     def test_a_lock_under_a_live_distribution_cannot_be_unlocked(self):
         self.shares()
