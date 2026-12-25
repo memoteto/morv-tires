@@ -54,7 +54,7 @@ class MovementDialog(Modal):
         self._vat_position = None
         self.money = QComboBox()
         for code in treasury_view.ACCOUNTS:
-            balance = f" ({fmt(self._balances[code])})" if self._show_balances else ""
+            balance = f" ({ltr(fmt(self._balances[code]))})" if self._show_balances else ""
             self.money.addItem(self._names[code] + balance, code)
         self.other = QComboBox()
         self.partner = QComboBox()
@@ -348,7 +348,7 @@ class CloseDialog(Modal):
             self.notice.show_message(f"العد الفعلي: {e}")
             return
         diff = counted - self._book
-        if diff and not ask(self, "تأكيد الفرق", f"الفرق {fmt(diff)} سيُرحَّل على حساب "
+        if diff and not ask(self, "تأكيد الفرق", f"الفرق {ltr(fmt(diff))} سيُرحَّل على حساب "
                             + ("عجز الصندوق" if diff < 0 else "زيادة الصندوق قيد التحقيق") + ". المتابعة؟", danger=True):
             return
         try:
@@ -470,7 +470,7 @@ class SafeCountDialog(Modal):
             self.notice.show_message(f"العد الفعلي: {e}")
             return
         diff = counted - self._book
-        if diff and not ask(self, "تأكيد الفرق", f"الفرق {fmt(diff)} سيُرحَّل على حساب "
+        if diff and not ask(self, "تأكيد الفرق", f"الفرق {ltr(fmt(diff))} سيُرحَّل على حساب "
                             + ("عجز الخزنة" if diff < 0 else "زيادة الخزنة قيد التحقيق") + ". المتابعة؟", danger=True):
             return
         try:
