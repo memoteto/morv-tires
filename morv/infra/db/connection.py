@@ -137,6 +137,7 @@ def _apply_pragmas(con: sqlite3.Connection) -> None:
     con.execute("PRAGMA journal_mode=WAL")
     con.execute("PRAGMA synchronous=FULL")
     con.execute("PRAGMA foreign_keys=ON")
+    con.execute("PRAGMA recursive_triggers=ON")   # without it INSERT OR REPLACE skips the delete guards
     con.execute("PRAGMA temp_store=MEMORY")
     con.execute("PRAGMA cache_size=-16000")   # about 16 MB of cache
     con.execute("PRAGMA busy_timeout=3000")

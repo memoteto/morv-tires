@@ -67,7 +67,9 @@ _SQL = {
     ),
     "installment_contract": (
         "SELECT 'installment_contract',c.id,c.number,c.contract_date,c.contract_total+coalesce(c.tax_amount,0),"
-        "'contract',coalesce(c.down_method,''),s.number,0,0,'',c.journal_entry_id "
+        "'contract',coalesce(c.down_method,''),s.number,0,"
+        "EXISTS(SELECT 1 FROM installment_return_adjustments a WHERE a.contract_id=c.id AND a.principal>=c.cash_price),"
+        "'',c.journal_entry_id "
         "FROM installment_contracts c JOIN sales s ON s.id=c.sale_id WHERE c.customer_id=:party"
     ),
     "installment_receipt": (
@@ -150,7 +152,7 @@ class Record:
         if self.reversed:
             return "معكوس"
         if self.returned:
-            return "له مرتجعات"
+            return "ملغى بمرتجع كامل" if self.kind == "installment_contract" else "له مرتجعات"
         if self.kind == "installment_contract":
             return "معتمد"
         return "مرحّل"

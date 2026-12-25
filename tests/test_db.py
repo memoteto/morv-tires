@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from morv import APP_ID
-from morv.infra import backup, settings
+from morv.infra import backup, ledger, settings, treasury, users
 from morv.infra.db import connection
 from morv.infra.db.bootstrap import open_main_db
 from morv.infra.db.migrator import MigrationError, load_migrations, migrate, pending
@@ -157,6 +157,30 @@ class Backups(_TempDir):
         c = sqlite3.connect(f); c.execute("CREATE TABLE x(a)"); c.commit(); c.close()
         ok, _ = backup.verify_db_file(f)
         self.assertFalse(ok)
+
+
+class PostedRowProtection(_TempDir):
+    def test_insert_or_replace_is_refused_on_posted_tables(self):
+        con = open_main_db(self.dir / "morv_tires.db")
+        self.addCleanup(con.close)
+        admin = users.create_user(con, None, "admin", "المدير", "Admin12345", "manager")
+        with connection.transaction(con):
+            ledger.post_entry(con, admin, "2026-12-01", "sale", 1, "بيع وهمي", [("1110", 500, 0), ("4110", 0, 500)])
+        partner = treasury.add_partner(con, admin, "شريك").id
+        treasury.post_movement(con, admin, request_key="replace-key-0001", kind="partner_capital", amount=1000,
+                               memo="تمويل", money_account="1210", partner_id=partner, confirmed=True)
+        for table, column, value in (("journal_entries", "status", "open"), ("audit_log", "action", "other.action"),
+                                     ("treasury_movements", "memo", "changed")):
+            with self.subTest(table=table):
+                columns = [r[1] for r in con.execute(f"PRAGMA table_info({table})")]
+                before = con.execute(f"SELECT * FROM {table} ORDER BY rowid LIMIT 1").fetchone()
+                row = list(before)
+                row[columns.index(column)] = value
+                with self.assertRaises(sqlite3.IntegrityError):
+                    with connection.transaction(con):
+                        con.execute(f"INSERT OR REPLACE INTO {table} ({','.join(columns)}) "
+                                    f"VALUES ({','.join('?' * len(columns))})", row)
+                self.assertEqual(con.execute(f"SELECT * FROM {table} ORDER BY rowid LIMIT 1").fetchone(), before)
 
 
 if __name__ == "__main__":

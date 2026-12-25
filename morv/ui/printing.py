@@ -394,6 +394,13 @@ def receipt_document(receipt) -> print_doc.Document:
         note="إثبات تحصيل، وليس فاتورة ضريبية.", contact_in_header=True)
 
 
+def _cancellation_info(contract) -> list[tuple[str, str]]:
+    if not contract.cancellation:
+        return []
+    number, day = contract.cancellation
+    return [("حالة العقد", f"ملغى بمرتجع كامل {number} بتاريخ {day}")]
+
+
 def installment_schedule_document(contract) -> print_doc.Document:
     monthly_tax = contract.tax_collection == "monthly"
     headers = ("م", "تاريخ الاستحقاق", "قيمة القسط", "أصل القسط", "عائد القسط")
@@ -408,8 +415,8 @@ def installment_schedule_document(contract) -> print_doc.Document:
                  for i, r in enumerate(contract.rows))
     return print_doc.Document(
         title="جدول سداد الأقساط الشهرية", number=contract.number, date=contract.contract_date,
-        info=[("المشتري", contract.customer_name), ("فاتورة البيع", contract.sale_number),
-              ("مدة التقسيط (شهر)", str(contract.months))],
+        info=[*_cancellation_info(contract), ("المشتري", contract.customer_name),
+              ("فاتورة البيع", contract.sale_number), ("مدة التقسيط (شهر)", str(contract.months))],
         grid=print_doc.DocumentGrid(headers, widths, rows),
         totals=[("إجمالي الأقساط المجدولة", f"{fmt(contract.instalments_due)} ج.م")],
         note="هذا الجدول يوضح مواعيد الاستحقاق والأرصدة المجدولة الأصلية، وليس كشفًا بالمبالغ المحصلة.",
@@ -473,7 +480,7 @@ def installment_contract_document(contract, *, combined=False) -> print_doc.Docu
              ("جهة العمل", contract.work_place))
     guarantor = (("الاسم", contract.guarantor_name), ("الرقم القومي", contract.guarantor_nid),
                  ("الموبايل", contract.guarantor_mobile), ("الصلة", contract.guarantor_relation))
-    info = [("فاتورة البيع", contract.sale_number),
+    info = [*_cancellation_info(contract), ("فاتورة البيع", contract.sale_number),
             ("مدة التقسيط", f"{contract.months} شهر"),
             ("العائد عن كامل المدة", f"{contract.rate_bp // 100}.{contract.rate_bp % 100:02d}%")]
     if contract.rows:
