@@ -88,15 +88,33 @@ def seed_activity(con, by, n_items: int, n_sales: int, seed_value: int = 11) -> 
     return ids
 
 
-def main() -> int:
+# Tables whose rows mean the shop is in real use; the seeded tables themselves count too.
+REAL_DATA_TABLES = ("users", "items", "customers", "suppliers", "sales", "purchase_invoices", "journal_entries")
+
+
+def shop_holds_data(con) -> list[str]:
+    """Names of the tables in this shop that already hold rows."""
+    return [t for t in REAL_DATA_TABLES if con.execute(f"SELECT 1 FROM {t} LIMIT 1").fetchone()]
+
+
+def main(argv: list[str] | None = None) -> int:
+    import os
     from morv.infra import users
     from morv.infra.db.bootstrap import open_main_db
-    args = [int(a) for a in sys.argv[1:]]
+    args = list(sys.argv[1:] if argv is None else argv)
+    throwaway = "--throwaway" in args or os.environ.get("MORV_SEED_THROWAWAY") == "1"
+    numbers = [int(a) for a in args if a != "--throwaway"]
     con = open_main_db()
-    by = users.list_users(con)[0] if users.count_users(con) else None
-    seed(con, by, *args)
+    try:
+        held = shop_holds_data(con)
+        if held and not throwaway:
+            raise SystemExit("هذا المحل فيه بيانات (" + "، ".join(held) + ")؛ لا تُزرع بيانات وهمية فوقها. "
+                             "لمجلد مؤقت فقط: أضف --throwaway أو MORV_SEED_THROWAWAY=1")
+        by = users.list_users(con)[0] if users.count_users(con) else None
+        seed(con, by, *numbers)
+    finally:
+        con.close()
     print("تم")
-    con.close()
     return 0
 
 

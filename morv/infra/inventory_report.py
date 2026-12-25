@@ -97,7 +97,9 @@ def turnover(con: sqlite3.Connection, start: str, end: str) -> Turnover:
     def net_value(day: str, before: bool) -> int:
         return _balance(con, INVENTORY_ACCOUNT, None, day, before) + _balance(con, ALLOWANCE_ACCOUNT, None, day, before)
 
-    days = (date.fromisoformat(end) - date.fromisoformat(start)).days + 1
+    first = con.execute("SELECT min(entry_date) FROM journal_entries WHERE status = 'posted'").fetchone()[0]
+    began = first if first and start < first <= end else start      # earlier days held no stock to turn over
+    days = (date.fromisoformat(end) - date.fromisoformat(began)).days + 1
     cogs = {code: _balance(con, code, start, end) for code in COGS_ACCOUNTS}
     layers = sum(cost for _qty, cost in stock_asof.per_item(con, end).values())
     gross = _balance(con, INVENTORY_ACCOUNT, None, end)

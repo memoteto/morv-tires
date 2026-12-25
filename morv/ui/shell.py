@@ -26,6 +26,7 @@ from morv.ui.suppliers_page import SuppliersPage
 from morv.infra.backup_job import ClosingBackup as BackupRunner     # The window-closing tests replace this name
 from morv.ui.reports_page import CUSTOM, ReportsPage
 from morv.ui.treasury_page import TreasuryPage
+from morv.ui.widgets import confirm_discard_invoice
 
 SIDE_WIDE = 244     # sidebar width when open
 SIDE_NARROW = 72    # sidebar width when collapsed to icons
@@ -57,6 +58,7 @@ class MainWindow(QMainWindow):
     def __init__(self, session, app: QApplication):
         super().__init__()
         self.session = session
+        self._leave_confirmed = False
         con = session.con
         self.app = app
         self.dark = settings.get(con, "ui.theme", "light") == "dark"
@@ -399,10 +401,28 @@ class MainWindow(QMainWindow):
         if page.open_page("backup"):
             page.backup_tab.refresh()
 
+    def confirm_leave(self) -> bool:
+        """One question for every unposted sale or purchase invoice; refused while one is posting."""
+        sales, purchases = self.pages.get("sales"), self.pages.get("purchases")
+        forms = [page.form_page for page in (sales, purchases)
+                 if isinstance(page, (SalesWorkspace, PurchasesPage)) and page.form_page is not None]
+        return confirm_discard_invoice(self, dirty=any(form.has_draft() for form in forms),
+                                       busy=any(form._busy for form in forms))
+
     def logout(self) -> None:
-        self.session.on_logout()
+        # main.do_logout ignores a vetoed close, so the question must come before the callback.
+        if not self.confirm_leave():
+            return
+        self._leave_confirmed = True
+        try:
+            self.session.on_logout()
+        finally:
+            self._leave_confirmed = False
 
     def closeEvent(self, event) -> None:
+        if not self._leave_confirmed and not self.confirm_leave():
+            event.ignore()
+            return
         if backup.is_encryption_ready(self.con):
             self.backup_led.setToolTip("جارٍ النسخ الاحتياطي…")
             job = BackupRunner(self.session.user.username, license_gate=self.session.license_gate)

@@ -1,4 +1,5 @@
 """Logo and appearance changes leave an audit line in the same transaction, without files or paths."""
+import errno
 import os
 import shutil
 import sqlite3
@@ -88,6 +89,89 @@ class LogoAuditTest(_Base):
             shop.remove_logo(self.con, clerk)
         self.assertTrue(self.logo().exists())
         self.assertEqual(self.lines("shop.logo"), ["تغيير الشعار"])
+
+
+class _CommitFails:
+    """A connection whose COMMIT fails once the work inside the transaction is done."""
+
+    def __init__(self, con):
+        self._con = con
+
+    def __getattr__(self, name):
+        return getattr(self._con, name)
+
+    def execute(self, sql, *args):
+        if sql == "COMMIT":
+            raise sqlite3.OperationalError("simulated commit failure")
+        return self._con.execute(sql, *args)
+
+
+class LogoSwapFailureTest(_Base):
+    def fail_replace(self, name):
+        real = Path.replace
+
+        def replace(path, target):
+            if path.name == name:
+                raise PermissionError(errno.EACCES, "The process cannot access the file")
+            return real(path, target)
+
+        return patch.object(Path, "replace", replace)
+
+    def test_a_failed_swap_of_the_new_logo_records_no_audit_line_and_keeps_the_old_file(self):
+        shop.save_logo(self.con, self.admin, self.private)
+        self.private.write_bytes(b"LOGO-BYTES-TWO")
+        with self.fail_replace(shop.LOGO_FILE + ".new"), self.assertRaises(OSError):
+            shop.save_logo(self.con, self.admin, self.private)
+        self.assertEqual(self.logo().read_bytes(), b"LOGO-BYTES-ONE")
+        self.assertEqual(self.lines("shop.logo"), ["تغيير الشعار"])
+        self.assertEqual(self.leftovers(), [])
+
+    def test_a_failed_swap_of_the_first_logo_records_no_audit_line(self):
+        with self.fail_replace(shop.LOGO_FILE + ".new"), self.assertRaises(OSError):
+            shop.save_logo(self.con, self.admin, self.private)
+        self.assertFalse(self.logo().exists())
+        self.assertEqual(self.lines("shop.logo"), [])
+        self.assertEqual(self.leftovers(), [])
+
+    def test_a_failed_commit_puts_the_old_logo_back_and_records_nothing(self):
+        shop.save_logo(self.con, self.admin, self.private)
+        self.private.write_bytes(b"LOGO-BYTES-TWO")
+        with self.assertRaises(sqlite3.OperationalError):
+            shop.save_logo(_CommitFails(self.con), self.admin, self.private)
+        self.assertEqual(self.logo().read_bytes(), b"LOGO-BYTES-ONE")
+        self.assertEqual(self.lines("shop.logo"), ["تغيير الشعار"])
+        self.assertEqual(self.leftovers(), [])
+
+    def test_a_failed_commit_of_the_first_logo_leaves_no_logo(self):
+        with self.assertRaises(sqlite3.OperationalError):
+            shop.save_logo(_CommitFails(self.con), self.admin, self.private)
+        self.assertFalse(self.logo().exists())
+        self.assertEqual(self.lines("shop.logo"), [])
+        self.assertEqual(self.leftovers(), [])
+
+    def test_a_logo_that_is_saved_replaces_the_old_one_and_leaves_nothing_behind(self):
+        shop.save_logo(self.con, self.admin, self.private)
+        self.private.write_bytes(b"LOGO-BYTES-TWO")
+        shop.save_logo(self.con, self.admin, self.private)
+        self.assertEqual(self.logo().read_bytes(), b"LOGO-BYTES-TWO")
+        self.assertEqual(self.lines("shop.logo"), ["تغيير الشعار", "تغيير الشعار"])
+        self.assertEqual(self.leftovers(), [])
+
+    def test_a_failed_removal_records_no_audit_line_and_keeps_the_logo(self):
+        shop.save_logo(self.con, self.admin, self.private)
+        with self.fail_replace(shop.LOGO_FILE), self.assertRaises(OSError):
+            shop.remove_logo(self.con, self.admin)
+        self.assertEqual(self.logo().read_bytes(), b"LOGO-BYTES-ONE")
+        self.assertEqual(self.lines("shop.logo"), ["تغيير الشعار"])
+        self.assertEqual(self.leftovers(), [])
+
+    def test_a_failed_commit_of_a_removal_puts_the_logo_back(self):
+        shop.save_logo(self.con, self.admin, self.private)
+        with self.assertRaises(sqlite3.OperationalError):
+            shop.remove_logo(_CommitFails(self.con), self.admin)
+        self.assertEqual(self.logo().read_bytes(), b"LOGO-BYTES-ONE")
+        self.assertEqual(self.lines("shop.logo"), ["تغيير الشعار"])
+        self.assertEqual(self.leftovers(), [])
 
 
 class PreferenceAuditTest(_Base):

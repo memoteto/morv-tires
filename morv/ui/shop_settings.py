@@ -355,7 +355,11 @@ class PrintingTab(FormBody):
             return
         printer = QPrinter(chosen, QPrinter.PrinterMode.HighResolution)
         identity, doc, shape = self._preview_document()
-        print_doc.to_printer(identity, doc, printer, shape)
+        try:
+            print_doc.to_printer(identity, doc, printer, shape)
+        except RuntimeError as error:
+            self.notice.show_message(str(error))
+            return
         self.notify_success("أُرسلت صفحة تجريبية", chosen.printerName())
 
     def save(self):

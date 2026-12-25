@@ -7,6 +7,7 @@ from datetime import date
 
 from morv.core import old_goods as rules
 from morv.core.old_goods import OldGoodsError, TradeIn
+from morv.core.text import norm_ar
 from morv.infra import ledger, tax_settings
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission
@@ -162,10 +163,10 @@ def sell(con: sqlite3.Connection, by, *, request_key: str, lines: list[tuple[int
 def rows(con: sqlite3.Connection, query: str = "", category: str | None = None, limit: int = 300,
          offset: int = 0) -> list[tuple]:
     """(id, description, category, qty left, value left, invoice number, received date) for the stock tab."""
-    text = (query or "").strip().lower()
+    text = norm_ar(query)
     found = [(r.id, r.description, r.category, r.qty, r.value, r.sale_number, r.sale_date)
              for r in stock(con, category if category in rules.CATEGORIES else None)
-             if not text or text in r.description.lower() or text in r.sale_number.lower()]
+             if not text or text in norm_ar(r.description) or text in norm_ar(r.sale_number)]
     return found[offset:offset + limit]
 
 

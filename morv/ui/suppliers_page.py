@@ -40,7 +40,7 @@ class SuppliersPage(ListPage):
         return self.session.can("suppliers.manage")
 
     def fetch(self, con, query, filter_key, offset):
-        return suppliers.search(con, query, include_inactive=filter_key == "inactive", offset=offset)
+        return suppliers.search(con, query, only_inactive=filter_key == "inactive", offset=offset)
 
     def total(self) -> str:
         return f"{suppliers.count(self.session.con)} مورد نشط"

@@ -19,15 +19,19 @@ def run_scheduled_alone(username: str | None = None, *, license_gate: LicenseGat
         con.close()
 
 
-def _note_failure(text: str, username: str | None, license_gate: LicenseGate | None) -> None:
+def _note(write, license_gate: LicenseGate | None) -> None:
     try:
         con = open_db(paths.db_path(), license_gate=license_gate)
         try:
-            backup.record_closing_failure(con, text, username)
+            write(con)
         finally:
             con.close()
     except Exception:                       # noqa: BLE001 - closing must go on even if the note cannot be written
         log.warning("تعذر تسجيل تعثر نسخة الإغلاق", exc_info=True)
+
+
+def _note_failure(text: str, username: str | None, license_gate: LicenseGate | None) -> None:
+    _note(lambda con: backup.record_closing_failure(con, text, username), license_gate)
 
 
 class ClosingBackup:
@@ -65,7 +69,7 @@ class ClosingBackup:
             self._done.set()
 
     def wait(self, seconds: float) -> bool:
-        """True once the job is over or its time limit has run out; a job still deciding then goes on record."""
+        """True once the job is over or its time limit has run out; what is then unfinished goes on record."""
         if self._done.wait(seconds):
             return True
         if time.monotonic() - self._began < self._limit:
@@ -74,4 +78,6 @@ class ClosingBackup:
             self.timed_out = True
             if not self._settled.is_set():
                 _note_failure(backup.CLOSING_LATE, self._username, self._license_gate)
+            elif backup.usb_copy_running():     # The daily is safe; the flash copy is what the cut-off leaves unfinished
+                _note(lambda con: backup.record_usb_failure(con, self._username), self._license_gate)
         return True

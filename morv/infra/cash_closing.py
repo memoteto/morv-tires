@@ -167,6 +167,10 @@ def close_in_tx(con, by, key: str, day: str, counted: int, expected_book: int, m
     if book != expected_book:
         raise ClosingError("تغيّر رصيد الصندوق الدفتري أثناء العدّ؛ أعد فتح الإقفال وعُدّ من جديد")
     difference = counted - book
+    # The drawer is counted now, so no document proves that a difference belongs to the stranded day.
+    if late and difference:
+        raise ClosingError(f"التاريخ {ltr(day)} سابق لآخر إقفال: لا يُرحَّل إليه فرق العدّ الحالي بلا مستند يثبت أنه يخصّه. "
+                           "أقفله بفرق صفر (اجعل العدّ مساويًا للرصيد الدفتري) ثم سجّل الفرق الفعلي بإقفال اليوم الحالي")
     if difference and not memo:
         raise ClosingError("سبب الفرق مطلوب")
     closing_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM cash_closings").fetchone()[0]

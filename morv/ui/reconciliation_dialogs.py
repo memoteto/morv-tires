@@ -100,6 +100,7 @@ class ReconciliationDialog(Modal):
         self.last_note.setText(note)
         self.cancel_btn.setVisible(self._last is not None)
         self.cancel_btn.setEnabled(can_cancel)
+        self.fee_box.setChecked(False)      # the tick approves one shortfall; another account or date is a new decision
         self._diff()
 
     def _diff(self) -> None:

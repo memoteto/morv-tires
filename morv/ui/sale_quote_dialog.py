@@ -301,6 +301,9 @@ class SaleQuoteDialog(Modal):
         self._customer_id = quote["customer_id"]
         name = quote["customer"]["name"]
         self.customer.commit_text("" if self._customer_id is None and name == "عرض سعر عام" else name)
+        # A quote does not store its tier; rows added in this revision follow the customer's, as when the customer is picked
+        party = None if self._customer_id is None else customers.get_search_row(self.session.con, self._customer_id)
+        self.tier.setCurrentIndex(max(0, self.tier.findData((party[3] if party else None) or "retail")))
         totals = quote["totals"]
         self.inclusive.setChecked(totals["prices_tax_inclusive"])
         self.discount.setText(_money_text(totals["invoice_discount"]))

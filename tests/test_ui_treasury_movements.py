@@ -46,6 +46,30 @@ class TreasuryMovementsUiTest(unittest.TestCase):
         self.addCleanup(dispose, page, self.app)
         return page
 
+    def test_every_source_that_reaches_the_cash_accounts_has_an_arabic_type(self):
+        from morv.infra import ledger
+        from morv.infra.db.connection import transaction
+        sources = ("old_goods_sale", "customer_deposit", "opening_balance", "purchase_return")
+        with transaction(self.con):
+            for number, source in enumerate(sources, start=1):
+                ledger.post_entry(self.con, self.session.user, "2026-11-02", source, number, "قيد وهمي",
+                                  [("1110", 1000, 0), ("4110", 0, 1000)])
+        page = self.page()
+        shown = {row[4]: page.columns[3][1](row) for row in page.model.rows}
+        for source in sources:
+            self.assertFalse(shown[source].isascii(), f"{source} is shown as {shown[source]!r}")
+
+    def test_the_movement_dialog_offers_every_active_supplier_not_only_the_first_300(self):
+        from morv.infra.db.connection import transaction
+        from morv.ui.treasury_dialogs import MovementDialog
+        from morv.ui.widgets import dispose
+        with transaction(self.con):
+            self.con.executemany("INSERT INTO suppliers (name, name_norm, mobile) VALUES (?, ?, ?)",
+                                 [(f"مورد {n:03d}", f"مورد {n:03d}", f"010{n:08d}") for n in range(305)])
+        dlg = MovementDialog(self.session)
+        self.addCleanup(dispose, dlg, self.app)
+        self.assertEqual(dlg.supplier.count(), 305)
+
     def test_personal_claims_register_and_repay_from_treasury(self):
         from morv.infra import ledger, treasury
         from morv.ui.personal_funding_dialogs import PersonalClaimsDialog, PersonalCreditorDialog, PersonalRepaymentDialog
@@ -226,6 +250,31 @@ class TreasuryMovementsUiTest(unittest.TestCase):
         dlg.save()
         self.assertEqual(dlg.saved.difference, 0)
         self.assertEqual(ledger.account_balance(self.con, "5260"), 1000)
+
+    def test_bank_fee_tick_does_not_carry_over_to_another_account_or_date(self):
+        from morv.infra import ledger
+        from morv.infra.db.connection import transaction
+        from morv.ui.reconciliation_dialogs import ReconciliationDialog
+        from morv.ui.widgets import dispose
+        with transaction(self.con):
+            ledger.post_entry(self.con, self.session.user, "2026-11-02", "sale", 3, "فاتورة بيع 3",
+                              [("1210", 30000, 0), ("4110", 0, 30000)])
+            ledger.post_entry(self.con, self.session.user, "2026-11-03", "sale", 4, "فاتورة بيع 4",
+                              [("1220", 5000000, 0), ("4110", 0, 5000000)])
+        dlg = ReconciliationDialog(self.session)
+        self.addCleanup(dispose, dlg, self.app)
+        dlg.account.setCurrentIndex(dlg.account.findData("1210"))
+        dlg.statement.setText("290")
+        dlg.fee_box.setChecked(True)
+        dlg.account.setCurrentIndex(dlg.account.findData("1220"))
+        self.assertFalse(dlg.fee_box.isChecked(), "the tick was for the other account's shortfall")
+        dlg.save()
+        self.assertIsNone(dlg.saved)
+        self.assertEqual(ledger.account_balance(self.con, "5260"), 0)
+        dlg.account.setCurrentIndex(dlg.account.findData("1210"))
+        dlg.fee_box.setChecked(True)
+        dlg.date.setText("2026-11-03")
+        self.assertFalse(dlg.fee_box.isChecked(), "a new date is a new shortfall to decide on")
 
     def test_bank_preview_remains_consistent_and_rejects_stale_saves(self):
         from morv.core.money import fmt

@@ -16,7 +16,17 @@ MOVE_LABELS = {"receipt": "استلام", "issue": "صرف", "return": "مرتج
                "opening_out": "عكس رصيد افتتاحي"}
 
 
-class LotsPage(ListPage):
+class _ListedRowsOnly:
+    """A preview reads its row from the loaded list, so a row that left the list closes the preview."""
+
+    def show_preview_id(self, row_id: int) -> None:
+        if any(r[0] == row_id for r in self.model.rows):
+            super().show_preview_id(row_id)
+        else:
+            self.hide_preview()
+
+
+class LotsPage(_ListedRowsOnly, ListPage):
     cache_column_widths = True
     title = "الدفعات (DOT)"
     search_placeholder = "الصنف، الكود، رمز DOT، أو مرجع الدفعة (F2)"
@@ -100,7 +110,7 @@ class LotsPage(ListPage):
             notify(self, "تم حفظ أسعار الدفعة بنجاح")
 
 
-class StockPage(ListPage):
+class StockPage(_ListedRowsOnly, ListPage):
     cache_column_widths = True
     title = "الجرد والتسويات"
     # Nothing is created here: an adjustment belongs to one item and opens from its row,

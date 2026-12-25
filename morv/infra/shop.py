@@ -224,16 +224,39 @@ def save_print(con, by, data: Shop) -> Shop:
     return _save_section(con, by, data, _clean_print, _PRINT_TEXT, _PRINT_FLAGS, "printing")
 
 
+def _park(dest: Path, parked: Path) -> bool:
+    try:
+        dest.replace(parked)
+    except FileNotFoundError:
+        return False
+    return True
+
+
 def save_logo(con, by, src_path) -> Path:
-    """Copy to a temp name, commit the audit line, then swap: the shop never points at a half-written file."""
+    """Swaps the file in before the commit: a failed swap or commit keeps the old logo and no audit line."""
     dest = paths.data_dir() / LOGO_FILE
     temp = dest.with_name(dest.name + ".new")
+    parked = dest.with_name(dest.name + ".old")
+    parked_old = installed = False
     try:
         shutil.copyfile(src_path, temp)
-        with transaction(con):
-            require(con, by, "settings.edit", ShopError)
-            audit(con, by, "shop.logo", detail="تغيير الشعار")
-        temp.replace(dest)
+        try:
+            with transaction(con):
+                require(con, by, "settings.edit", ShopError)
+                audit(con, by, "shop.logo", detail="تغيير الشعار")
+                parked_old = _park(dest, parked)
+                temp.replace(dest)
+                installed = True
+        except BaseException:
+            if parked_old:
+                parked.replace(dest)
+            elif installed:
+                dest.unlink(missing_ok=True)
+            raise
+        try:
+            parked.unlink(missing_ok=True)
+        except OSError:                     # The change is done and audited; the next change replaces the leftover
+            pass
     finally:
         temp.unlink(missing_ok=True)
     return dest

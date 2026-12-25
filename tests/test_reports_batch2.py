@@ -122,6 +122,18 @@ class AgingTest(_Base):
         _t, after = self.buckets("2025-09-20")
         self.assertEqual(after[-1], 115000 * 9)
 
+    def test_an_instalment_invoice_still_without_a_contract_is_named_in_the_subtitle(self):
+        self.assertNotIn("بانتظار استكمال العقد", reports.installment_aging(self.con, "2025-09-20").subtitle)
+        customer = self.con.execute("SELECT id FROM customers").fetchone()[0]
+        service = self.item("service", "IR-SVC2")
+        sales.post_sale(self.con, self.admin, request_key=self.key("sale"), customer_id=customer,
+                        lines=[SaleLineIn(service, 1, 700000)], payments=[Payment("installment", 700000)],
+                        sale_date="2025-08-01")
+        after = reports.installment_aging(self.con, "2025-09-20")
+        self.assertIn("1 فواتير تقسيط بانتظار استكمال العقد", after.subtitle)
+        self.assertEqual(after.rows[-1][1][-1], 115000 * 10)                  # the report's figures do not change
+        self.assertNotIn("بانتظار استكمال العقد", reports.installment_aging(self.con, "2025-07-20").subtitle)
+
     def test_nothing_before_the_contract_exists(self):
         t = reports.installment_aging(self.con, "2025-07-01")
         self.assertEqual([k for k, _c in t.rows], ["grand"])
@@ -142,6 +154,18 @@ class PartnerStatementTest(_Base):
         self.assertIn("1,000.00", t.subtitle)                  # capital
         self.assertIn("أحمد", t.title)
         self.assertEqual(reports.param_choices(self.con, "partner"), [(partner.account, "أحمد")])
+
+    def test_the_capital_in_the_title_is_the_capital_at_the_end_of_the_period(self):
+        partner = treasury.add_partner(self.con, self.admin, "أحمد")
+        for day, amount in (("2026-11-06", 100_000), ("2026-12-10", 250_000)):      # the second is a later increase
+            self.n += 1
+            with transaction(self.con):
+                ledger.post_entry(self.con, self.admin, day, "test", 900 + self.n, "قيد وهمي",
+                                  [("1110", amount, 0), (partner.capital_account, 0, amount)])
+        past = reports.partner_statement(self.con, partner.account, "2026-11-01", "2026-11-30")
+        self.assertIn("رأس المال 1,000.00", past.subtitle)
+        later = reports.partner_statement(self.con, partner.account, "2026-11-01", "2026-12-31")
+        self.assertIn("رأس المال 3,500.00", later.subtitle)
 
     def test_unknown_partner_account_is_refused(self):
         with self.assertRaises(reports.ReportError):

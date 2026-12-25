@@ -856,3 +856,64 @@ class PosStockFlowTest(PosFixture):
         clear.edits[0].setText("")
         clear.save()
         self.assertEqual(lot_prices.get(self.con, lot), (None, None, None))
+
+    def stocked(self, kind, *receipts):
+        """A fresh item of a kind without DOT, received once per (qty, cost); returns its batch ids, oldest first."""
+        name = f"{kind} متعدد الدفعات"
+        item = self.con.execute(
+            "INSERT INTO items (kind,code,name,name_norm,barcode,price_retail,price_wholesale,price_super) "
+            "VALUES (?,?,?,?,?,200000,200000,200000)",
+            (kind, f"{kind[:2].upper()}-BATCH", name, norm_ar(name), f"7{ord(kind[0]):07d}")).lastrowid
+        self.ids[kind] = item
+        supplier = self.con.execute("SELECT id FROM suppliers").fetchone()[0]
+        for n, (qty, cost) in enumerate(receipts, start=1):
+            purchasing.post_invoice(self.con, self.session.user, request_key=f"{kind}-batch-{n}",
+                                    supplier_id=supplier, supplier_invoice_no=f"{kind}-batch-{n}",
+                                    invoice_date=f"2026-11-0{n + 1}", lines=[purchasing.PurchaseLine(item, qty, cost)])
+        return [lot[0] for lot in inventory.available_lots(self.con, item)]
+
+    def test_a_batch_price_of_a_battery_or_accessory_is_used_and_a_cashier_may_sell_at_it(self):
+        from morv.infra import users
+        from morv.ui.session import Session
+        manager = self.session
+        cashier = Session(self.con, users.create_user(self.con, manager.user, "cash1", "كاشير", "Cashier12345",
+                                                      "cashier"))
+        for kind in ("battery", "accessory"):
+            with self.subTest(kind=kind):
+                lot, = self.stocked(kind, (3, 120000))
+                lot_prices.set_prices(self.con, manager.user, lot, 230000, None, None)
+                self.session = cashier
+                form = self.page()
+                self.session = manager
+                row = self.add_item(form, kind, f"{kind[:2].upper()}-BATCH", 2)
+                self.assertEqual(row["price_edit"].text(), "2300.00", "the batch price, not the item card's 2000.00")
+                self.assertEqual(row["lot"], lot)
+                self.assertEqual((row["dot_btn"].text(), row["dot_btn"].isEnabled()), ("—", False),
+                                 "a batch without DOT offers no DOT picker")
+                form.pay1_received.setText("4600.00")
+                form.post_btn.click()
+                self.assertIsNotNone(form.posted, form.notice.text())
+                self.assertEqual(self.con.execute("SELECT qty, unit_price FROM sale_lines ORDER BY id DESC").fetchone(),
+                                 (2, 230000))
+                self.assertEqual(inventory.reconcile(self.con), [])
+
+    def test_stock_without_dot_is_one_row_until_a_batch_has_a_price_of_its_own(self):
+        first, second = self.stocked("battery", (2, 120000), (3, 125000))
+        form = self.page()
+        row = self.add_item(form, "battery", "BA-BATCH", 4)
+        row["qty_spin"].editingFinished.emit()
+        self.assertEqual([(r["qty_spin"].value(), r["lot"], r["price_edit"].text()) for r in form._rows],
+                         [(4, None, "2000.00")])
+        lot_prices.set_prices(self.con, self.session.user, first, 230000, None, None)
+        form._settle(self.ids["battery"])
+        self.assertEqual([(r["qty_spin"].value(), r["lot"], r["price_edit"].text()) for r in form._rows],
+                         [(2, first, "2300.00"), (2, second, "2000.00")], "each batch keeps its own price")
+        form.pay1_received.setText("8600.00")
+        form.post_btn.click()
+        self.assertIsNotNone(form.posted, form.notice.text())
+        self.assertEqual(self.con.execute("SELECT qty, unit_price FROM sale_lines ORDER BY line_no").fetchall(),
+                         [(2, 230000), (2, 200000)])
+        self.assertEqual(self.con.execute("SELECT qty_on_hand FROM stock_lots WHERE id IN (?,?) ORDER BY id",
+                                          (first, second)).fetchall(), [(0,), (1,)])
+        self.assertEqual(ledger.account_balance(self.con, "5120"), 2 * 120000 + 2 * 125000, "cost stays FIFO")
+        self.assertEqual(inventory.reconcile(self.con), [])

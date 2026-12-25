@@ -646,3 +646,47 @@ class ShellHealthTest(_Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@require_qt()
+class LoginEnterTest(_Base):
+    def setUp(self):
+        super().setUp()
+        from morv.ui.login import LoginDialog
+        self.make_admin()
+        self.dialog = own_widget(self, LoginDialog(self.con))
+        self.dialog.show()
+        self.dialog.activateWindow()
+        self.app.processEvents()
+
+    def failed_attempts(self):
+        return self.con.execute("SELECT count(*) FROM audit_log WHERE action='login.failed'").fetchone()[0]
+
+    def type_and_press_enter(self, password):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        edit = self.dialog.password.edit
+        edit.setFocus()
+        edit.clear()
+        QTest.keyClicks(edit, password)
+        QTest.keyClick(edit, Qt.Key.Key_Return)
+        self.app.processEvents()
+
+    def test_one_enter_with_a_wrong_password_is_one_failed_attempt(self):
+        for _ in range(2):
+            before = self.failed_attempts()
+            self.type_and_press_enter("wrongpass1")
+            self.assertEqual(self.failed_attempts() - before, 1)
+        self.assertIn("غير صحيحة", self.dialog.notice.text())
+
+    def test_the_account_is_locked_on_the_fifth_wrong_enter_not_the_third(self):
+        for _ in range(4):
+            self.type_and_press_enter("wrongpass1")
+        self.assertIn("غير صحيحة", self.dialog.notice.text())
+        self.type_and_press_enter("wrongpass1")
+        self.assertIn("تم إيقاف الدخول", self.dialog.notice.text())
+
+    def test_enter_with_the_right_password_logs_in_once(self):
+        self.type_and_press_enter(PW_LOGIN)
+        self.assertEqual(self.dialog.user.username, "admin")
+        self.assertEqual(self.failed_attempts(), 0)

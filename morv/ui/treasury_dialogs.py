@@ -39,7 +39,7 @@ class MovementDialog(Modal):
         self._show_balances = session.can("treasury.view")
         self._balances = dict(treasury_view.balances(con)) if self._show_balances else {}
         self._partners = treasury.list_partners(con, active_only=True)
-        self._suppliers = suppliers.search(con, "")
+        self._suppliers = suppliers.search(con, "", limit=-1)       # a payment can go to any active supplier
 
         f = form()
         self.kind = QComboBox()

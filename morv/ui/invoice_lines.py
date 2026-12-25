@@ -7,11 +7,15 @@ from morv.ui.tokens import LAYOUT
 from morv.ui.widgets import muted
 
 DOT_COLUMN_WIDTH = 80
+# Qt can lay a wrapped mixed-direction line a few pixels wider than its box, which cuts its last letter.
+NAME_OVERHANG_SLACK = 4
 
 
 def wrapping_line_label(text=""):
     label = QLabel(text)
     label.setWordWrap(True)
+    # The application is right-to-left, so a wrapped line ends at the left edge.
+    label.setContentsMargins(NAME_OVERHANG_SLACK, 0, 0, 0)
     policy = label.sizePolicy()
     policy.setHorizontalPolicy(QSizePolicy.Policy.Ignored)
     policy.setHeightForWidth(True)

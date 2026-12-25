@@ -14,7 +14,7 @@ from morv.infra import inventory, items
 from morv.ui import icons
 from morv.ui.inventory_page import ItemDialog
 from morv.ui.invoice_lines import wrapping_line_label
-from morv.ui.widgets import ICON_MUTED, chip, muted, trail_icon
+from morv.ui.widgets import ICON_MUTED, SEARCH_RESULTS, PopupEscape, chip, more_results_hint, muted, trail_icon
 
 KIND_ICON = {key: key for key in item_kinds.KEYS}
 
@@ -59,7 +59,7 @@ class _ItemPopup(QFrame):
         price_labels, stock_labels = [], []
         if extra is not None:
             self._layout.addWidget(self._extra_button(*extra))
-        for row in rows[:8]:
+        for row in rows[:SEARCH_RESULTS]:
             item_id, kind, _code, name = row[0], row[1], row[2], row[3]
             spec = _extra_spec(name, row[4])
             btn = QPushButton()
@@ -105,6 +105,9 @@ class _ItemPopup(QFrame):
             width = max((label.sizeHint().width() for label in labels), default=0)
             for label in labels:
                 label.setFixedWidth(width)
+        self._result_count = min(SEARCH_RESULTS, len(rows)) + (extra is not None)
+        if len(rows) > SEARCH_RESULTS:
+            self._layout.addWidget(more_results_hint())
         if on_new is not None:
             new_btn = QPushButton(f"+ صنف جديد سريع: {query}" if query else "+ صنف جديد سريع")
             new_btn.setObjectName("primary")
@@ -113,7 +116,6 @@ class _ItemPopup(QFrame):
             new_btn.clicked.connect(on_new)
             self._layout.addWidget(new_btn)
         self.selected = -1
-        self._result_count = min(8, len(rows)) + (extra is not None)
 
     @staticmethod
     def _extra_button(label, on_click):
@@ -223,7 +225,7 @@ class _ItemPopup(QFrame):
         return True
 
 
-class ItemSearch(QLineEdit):
+class ItemSearch(PopupEscape, QLineEdit):
     def __init__(self, form, kinds, icon_size=16, *, sale_price=None, on_pick=None, allow_new=True, extra=None):
         super().__init__(form)
         self.extra = extra         # (keyword, label, callback) for a non-item result such as old goods
@@ -263,8 +265,8 @@ class ItemSearch(QLineEdit):
         rows = []
         for kind in self.kinds():
             rows.extend(items.search(self.form.session.con, query,
-                                     kind=kind, limit=8 - len(rows)))
-            if len(rows) == 8:
+                                     kind=kind, limit=SEARCH_RESULTS + 1 - len(rows)))
+            if len(rows) > SEARCH_RESULTS:
                 break
         balances = (inventory.on_hand_many(self.form.session.con,
                                            (row[0] for row in rows if row[1] in item_kinds.STOCKED))
