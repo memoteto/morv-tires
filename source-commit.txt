@@ -1,0 +1,5 @@
+source_ref=fix/batchE-all
+source_sha=747382bcbc5861674e92c753c5b230dadaf93274
+checkout_sha=28a5b44f36b0a70ab73325989d3834e331e75271
+run_id=51765070467
+run_attempt=1
