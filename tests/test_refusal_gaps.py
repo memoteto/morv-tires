@@ -14,7 +14,7 @@ from morv.infra.db.bootstrap import open_main_db
 from morv.infra.sales import SaleError, SaleLineIn
 from tests.test_opening_balances import OpeningBase
 from tests.test_sale_output_vat import _Fixture
-from tests.test_vat_treasury import VatTreasuryTest
+from tests import test_vat_treasury
 from tests.test_purchasing import Base
 
 NID = "29001011201234"
@@ -232,7 +232,8 @@ class DelegationTest(_Shop):
 
 class VatPaymentCapTest(_Fixture, unittest.TestCase):
     version = 43
-    seed, pos, move = VatTreasuryTest.seed, VatTreasuryTest.pos, VatTreasuryTest.move
+    seed, pos, move = (test_vat_treasury.VatTreasuryTest.seed, test_vat_treasury.VatTreasuryTest.pos,
+                       test_vat_treasury.VatTreasuryTest.move)
 
     def test_a_vat_payment_cannot_exceed_what_is_still_payable(self):
         self.seed()
