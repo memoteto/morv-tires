@@ -110,6 +110,31 @@ class TreasuryMovementsUiTest(unittest.TestCase):
         self.assertFalse(claims.repay_btn.isEnabled())
         self.assertEqual(treasury.personal_claims(self.con, self.session.user), [(person, "مسؤول اختبار", 0)])
 
+    def test_payment_dialogs_offer_a_stopped_supplier_only_while_a_balance_is_owed(self):
+        from morv.infra import purchasing, suppliers, treasury
+        from morv.infra.purchasing import PurchaseLine
+        from morv.ui.personal_funding_dialogs import PersonalSupplierPaymentDialog
+        from morv.ui.treasury_dialogs import MovementDialog
+        from morv.ui.widgets import dispose
+        user = self.session.user
+        owed = suppliers.create(self.con, user, suppliers.Supplier(None, "مورد عليه رصيد", "01000000002"))
+        clear = suppliers.create(self.con, user, suppliers.Supplier(None, "مورد بلا رصيد", "01000000003"))
+        item = self.con.execute(
+            "INSERT INTO items (kind, code, name, name_norm, price_retail, price_wholesale, price_super) "
+            "VALUES ('tire','TR-9','إطار','اطار',1,1,1) RETURNING id").fetchone()[0]
+        purchasing.post_invoice(self.con, user, request_key="stopped-buy-0001", supplier_id=owed.id,
+                                supplier_invoice_no="S-1", invoice_date="2026-11-01",
+                                lines=[PurchaseLine(item, 1, 10000, "2324")])
+        for supplier in (owed, clear):
+            suppliers.set_active(self.con, user, supplier.id, False)
+        dlg = MovementDialog(self.session)
+        self.addCleanup(dispose, dlg, self.app)
+        self.assertEqual([dlg.supplier.itemText(i) for i in range(dlg.supplier.count())], ["مورد عليه رصيد (موقوف)"])
+        person = treasury.add_personal_creditor(self.con, user, "مسؤول اختبار")
+        direct = PersonalSupplierPaymentDialog(self.session, person, "مسؤول اختبار")
+        self.addCleanup(dispose, direct, self.app)
+        self.assertEqual([r[0] for r in direct.supplier.lookup("مورد", 8)], [owed.id])
+
     def test_personal_direct_supplier_payment_requires_actual_payment_and_selected_supplier(self):
         from morv.infra import ledger, suppliers, treasury
         from morv.ui.personal_funding_dialogs import PersonalClaimsDialog, PersonalSupplierPaymentDialog

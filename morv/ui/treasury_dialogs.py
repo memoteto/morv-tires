@@ -6,7 +6,7 @@ from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QLabel, QLineEdit, 
 
 from morv.core.money import MoneyError, fmt, parse_money
 from morv.core.text import ltr
-from morv.infra import cash_closing, ledger, safe_count, suppliers, treasury, treasury_view
+from morv.infra import cash_closing, ledger, safe_count, treasury, treasury_view
 from morv.infra.cash_closing import ClosingError
 from morv.infra.treasury import NeedsConfirmation, TreasuryError
 from morv.ui import guidance_dialog
@@ -39,7 +39,7 @@ class MovementDialog(Modal):
         self._show_balances = session.can("treasury.view")
         self._balances = dict(treasury_view.balances(con)) if self._show_balances else {}
         self._partners = treasury.list_partners(con, active_only=True)
-        self._suppliers = suppliers.search(con, "", limit=-1)       # a payment can go to any active supplier
+        self._suppliers = treasury.payable_suppliers(con, limit=-1)   # active ones and stopped ones still owed
 
         f = form()
         self.kind = QComboBox()
@@ -62,7 +62,7 @@ class MovementDialog(Modal):
             self.partner.addItem(name, pid)
         self.supplier = QComboBox()
         for row in self._suppliers:
-            self.supplier.addItem(row[1], row[0])
+            self.supplier.addItem(row[1] if row[4] else f"{row[1]} (موقوف)", row[0])
         self.supplier_info = muted("")
         self.partner_info = muted("")
         self.amount = ltr_edit("0.00")

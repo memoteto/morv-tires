@@ -7,7 +7,7 @@ from datetime import date
 
 from morv.core.guidance import Fact, Guidance
 from morv.core.money import MAX_MINOR, fmt
-from morv.infra import cash_closing, ledger
+from morv.infra import cash_closing, ledger, suppliers
 from morv.infra.db.connection import transaction
 from morv.infra.treasury_view import ACCOUNTS as MONEY_ACCOUNTS
 from morv.infra.users import audit, has_permission
@@ -206,10 +206,12 @@ def _personal_post_locked(con, by, key, digest, creditor_id, kind, day, amount, 
     else:
         if account is not None or kind not in ("supplier_direct", "reversal"):
             raise TreasuryError("السداد المباشر لا يتضمن حساب خزينة")
-        if type(supplier_id) is not int or not con.execute(
-                "SELECT 1 FROM suppliers WHERE id=? AND (active=1 OR ?='reversal')",
-                (supplier_id, kind)).fetchone():
-            raise TreasuryError("المورد غير موجود أو موقوف")
+        if kind == "reversal":
+            if type(supplier_id) is not int or not con.execute(
+                    "SELECT 1 FROM suppliers WHERE id=?", (supplier_id,)).fetchone():
+                raise TreasuryError("المورد غير موجود")
+        else:
+            _require_payable_supplier(con, supplier_id)
         counterpart = SUPPLIERS_ACCOUNT
     _account_ok(con, counterpart, "الحساب المقابل")
     _account_ok(con, PERSONAL_ACCOUNT, "حساب المستحقات")
@@ -255,8 +257,7 @@ def pay_supplier_personal(con, by, *, request_key: str, creditor_id: int, suppli
             return old
         if not con.execute("SELECT 1 FROM personal_creditors WHERE id=?", (creditor_id,)).fetchone():
             raise TreasuryError("المسؤول غير موجود")
-        if not con.execute("SELECT 1 FROM suppliers WHERE id=? AND active=1", (supplier_id,)).fetchone():
-            raise TreasuryError("المورد غير موجود أو موقوف")
+        _require_payable_supplier(con, supplier_id)
         day = date.today().isoformat()
         warnings, guidances = _warnings(con, by, "supplier_payment", day, amount,
                                         SUPPLIERS_ACCOUNT, PERSONAL_ACCOUNT, None, supplier_id)
@@ -350,6 +351,22 @@ def partner_balance(con: sqlite3.Connection, partner_id: int) -> int:
     if row is None:
         raise TreasuryError("الشريك غير موجود")
     return -ledger.account_balance(con, row[0])
+
+
+def _require_payable_supplier(con, supplier_id) -> None:
+    """A stopped supplier is not bought from but can be paid while they are still owed money."""
+    row = con.execute("SELECT active FROM suppliers WHERE id=?", (supplier_id,)).fetchone() \
+        if type(supplier_id) is int else None
+    if row is None:
+        raise TreasuryError("المورد غير موجود")
+    if not row[0] and supplier_owed(con, supplier_id) <= 0:
+        raise TreasuryError("المورد موقوف ولا رصيد مستحقًا له؛ فعّله أولًا من الموردين")
+
+
+def payable_suppliers(con, query: str = "", limit: int = 300) -> list[tuple]:
+    """Active suppliers plus stopped ones still owed money, in the rows of suppliers.search."""
+    rows = suppliers.search(con, query, include_inactive=True, limit=-1)
+    return [row for row in rows if row[4] or supplier_owed(con, row[0]) > 0][:limit if limit >= 0 else None]
 
 
 def supplier_owed(con: sqlite3.Connection, supplier_id: int) -> int:
@@ -506,9 +523,7 @@ def _post_locked(con, by, key, kind, amount, memo, money_account, other_account,
             raise TreasuryError("الشريك غير موجود أو معطّل")
         partner_account, capital_account = row[0], row[1]
     if supplier_id:
-        row = con.execute("SELECT active FROM suppliers WHERE id=?", (supplier_id,)).fetchone()
-        if row is None or not row[0]:
-            raise TreasuryError("المورد غير موجود أو موقوف")
+        _require_payable_supplier(con, supplier_id)
     debit, credit = _sides(kind, money_account, other_account, partner_account, capital_account)
     _account_ok(con, debit, "الحساب المدين")
     _account_ok(con, credit, "الحساب الدائن")
