@@ -552,10 +552,12 @@ class ReportsPageTest(unittest.TestCase):
             self.assertEqual(f.read(4), b"%PDF")
 
     def test_xlsx_exports_every_report_with_original_order_and_amounts(self):
+        from datetime import date, datetime
         from decimal import Decimal
         from openpyxl import load_workbook
         from openpyxl.utils.cell import coordinate_from_string
         from morv.infra import reports, treasury
+        from morv.ui import report_export
         treasury.add_partner(self.con, self.session.user, "شريك اختبار")
         self.con.execute(
             "INSERT INTO items (kind, code, name, name_norm, price_retail, price_wholesale, price_super) "
@@ -574,6 +576,8 @@ class ReportsPageTest(unittest.TestCase):
                     header = coordinate_from_string(sheet.freeze_panes)[1] - 1
                     self.assertEqual(tuple(c.value for c in sheet[header]), page.table.headers)
                     self.assertEqual(sheet.max_row, header + len(page.table.rows))
+                    modes = [report_export._typed_column([cells[i] for _, cells in page.table.rows], field)
+                             for i, field in enumerate(page.table.kinds)]
                     for row, (_, values) in enumerate(page.table.rows, start=header + 1):
                         for col, (value, field) in enumerate(zip(values, page.table.kinds, strict=True), start=1):
                             cell = sheet.cell(row, col)
@@ -584,6 +588,13 @@ class ReportsPageTest(unittest.TestCase):
                                 self.assertIn(cell.value, (None, ""))
                             elif type(value) is int:
                                 self.assertEqual(cell.value, value)
+                            elif modes[col - 1]:
+                                expected = report_export._typed_value(value, modes[col - 1])[0]
+                                if isinstance(expected, Decimal):
+                                    expected = float(expected)
+                                elif type(expected) is date:
+                                    expected = datetime.combine(expected, datetime.min.time())
+                                self.assertEqual(cell.value, expected)
                             else:
                                 self.assertEqual(cell.value, str(value))
                 finally:

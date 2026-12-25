@@ -1,7 +1,7 @@
 """Compact Arabic report pages with fixed print metadata, shared by PDF and preview."""
 import re
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from functools import lru_cache
 from html import escape
@@ -12,7 +12,7 @@ from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QImage, QPageLayout, QP
                            QTextDocument, QTextLength)
 
 from morv.core.money import fmt
-from morv.infra.reports import CODE, DATE, MONEY, Table
+from morv.infra.reports import CODE, DATE, MONEY, TEXT, Table
 from morv.infra.shop import Shop
 from morv.ui import theme
 from morv.ui.tokens import LIGHT, REPORT_ROW_BACKGROUND
@@ -26,6 +26,10 @@ _LAYOUT_ROWS = 300
 _RENDER_YIELD_SECONDS = 0.001
 _LOGO = "morv:report-logo"
 _NUMBER = re.compile(r"([+-]?\d[\d,.\-:/]*)")
+_ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_ISO_DATE_TIME = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}")
+_WHOLE = re.compile(r"-?(?:0|[1-9]\d{0,8})")      # nine digits at most and no leading zero, so a code stays text
+_PERCENT = re.compile(r"-?\d+(?:\.\d+)?%")
 _CELL = f"padding: 2px 5px; border: 1px solid {LIGHT['border']};"
 
 
@@ -500,6 +504,36 @@ def _spreadsheet_logo(path):
     return QtLogo(payload, image_format, image.width(), image.height())
 
 
+def _typed_column(values: list, field: str) -> str | None:
+    """How a column of display strings becomes real spreadsheet values; None keeps it as text.
+
+    The whole column must qualify, so a column that mixes codes with numbers is never half converted.
+    """
+    texts = [v for v in values if isinstance(v, str) and v != ""]
+    if not texts or len(texts) != len([v for v in values if v not in ("", None)]):
+        return None
+    if field == DATE:
+        return ("date" if all(_ISO_DATE.fullmatch(t) for t in texts)
+                else "datetime" if all(_ISO_DATE_TIME.fullmatch(t) for t in texts) else None)
+    if field == CODE and all(_WHOLE.fullmatch(t) for t in texts):
+        return "whole"
+    if field in (CODE, TEXT) and all(_PERCENT.fullmatch(t) for t in texts):
+        return "percent"
+    return None
+
+
+def _typed_value(text: str, mode: str):
+    """(value, number format) of one converted cell."""
+    if mode == "date":
+        return date.fromisoformat(text), "yyyy-mm-dd"
+    if mode == "datetime":
+        return datetime.strptime(text, "%Y-%m-%d %H:%M"), "yyyy-mm-dd hh:mm"
+    if mode == "whole":
+        return int(text), "0"
+    digits = len(text.partition(".")[2].rstrip("%"))
+    return Decimal(text[:-1]) / 100, "0" + ("." + "0" * digits if digits else "") + "%"
+
+
 def export_xlsx(table: Table, path: str, *, shop: Shop | None = None, operator: str = "") -> None:
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -579,23 +613,28 @@ def export_xlsx(table: Table, path: str, *, shop: Shop | None = None, operator: 
         cell = put(header_row, col, header, bold=True, fill="border", align="center")
         cell.border = border
     sheet.row_dimensions[header_row].height = 30
+    modes = [_typed_column([cells[i] for _, cells in table.rows], field) for i, field in enumerate(table.kinds)]
     for row, (kind, values) in enumerate(table.rows, start=header_row + 1):
         height = 17
         for col, (value, field) in enumerate(zip(values, table.kinds, strict=True), start=1):
             money = field == MONEY and type(value) is int
             numeric = money or type(value) is int
+            number_format = "#,##0.00;-#,##0.00;0.00" if money else None
             if money:
                 if abs(value) >= 10**15:
                     raise ValueError("المبلغ أكبر من دقة Excel الرقمية المضمونة")
                 display = Decimal(value).scaleb(-2)
+            elif modes[col - 1] and isinstance(value, str) and value != "":
+                display, number_format = _typed_value(value, modes[col - 1])
+                numeric = True
             else:
                 display = value if numeric else "" if value is None else str(value)
             cell = put(row, col, display, bold=kind in REPORT_ROW_BACKGROUND,
                        color="total_text" if kind == "grand" else "text",
                        align="left" if numeric or field in (CODE, DATE) else "right",
                        numeric=numeric or field in (CODE, DATE), fill=REPORT_ROW_BACKGROUND.get(kind))
-            if money:
-                cell.number_format = "#,##0.00;-#,##0.00;0.00"
+            if number_format:
+                cell.number_format = number_format
             cell.border = border
             if isinstance(display, str):
                 height = max(height, text_height(display, widths[col - 1]))

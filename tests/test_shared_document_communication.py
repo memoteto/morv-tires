@@ -295,6 +295,8 @@ class SharedDocumentCommunicationTest(DeliveryFixture, unittest.TestCase):
                     header = coordinate_from_string(sheet.freeze_panes)[1] - 1
                     self.assertEqual(tuple(c.value for c in sheet[header]), expected.headers)
                     self.assertEqual(sheet.max_row, header + len(expected.rows))
+                    modes = [report_export._typed_column([cells[i] for _, cells in expected.rows], field)
+                             for i, field in enumerate(expected.kinds)]
                     for row, (_, values) in enumerate(expected.rows, start=header + 1):
                         for col, (value, field) in enumerate(zip(values, expected.kinds, strict=True), start=1):
                             cell = sheet.cell(row, col)
@@ -302,6 +304,10 @@ class SharedDocumentCommunicationTest(DeliveryFixture, unittest.TestCase):
                                 self.assertEqual(Decimal(str(cell.value)) * 100, value)
                             elif value in (None, ""):
                                 self.assertIn(cell.value, (None, ""))
+                            elif modes[col - 1]:
+                                typed = report_export._typed_value(value, modes[col - 1])[0]
+                                self.assertEqual(cell.value, typed if type(typed) is int else cell.value)
+                                self.assertNotIsInstance(cell.value, str)
                             else:
                                 self.assertEqual(cell.value, str(value))
                 finally:
