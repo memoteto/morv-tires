@@ -350,6 +350,17 @@ class SaleDocumentTest(unittest.TestCase):
         self.assertEqual(["الإجمالي", "الخصم", "الصافي"], [label for label, _v in cut.totals])
         self.assertIn("2,500.00", dict(cut.totals)["الخصم"])
 
+    def test_untaxed_lines_add_up_to_the_total_before_the_discount_row(self):
+        from morv.infra.sale_view import SaleLineView
+        from morv.ui.printing import sale_document
+        lines = (SaleLineView(1, "إطار", 2, 50000, 5000, 10000, 85000),
+                 SaleLineView(2, "بطارية", 1, 40000, 0, 0, 40000))
+        doc = sale_document(_sale(lines=lines, subtotal=140000, line_discount=5000,
+                                  invoice_discount=10000, total=125000), _shop())
+        self.assertEqual([100000, 40000], [line.total for line in doc.lines])
+        self.assertEqual(140000, sum(line.total for line in doc.lines))
+        self.assertEqual(["الإجمالي", "الخصم", "الصافي"], [label for label, _v in doc.totals])
+
     def test_what_came_back_is_taken_off_the_net(self):
         from morv.ui.printing import sale_document
         doc = sale_document(_sale(returned=380000), _shop())
