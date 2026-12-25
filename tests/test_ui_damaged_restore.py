@@ -55,7 +55,11 @@ class DamagedRestoreDialogTest(DamagedRestoreBase):
         dlg = self.dialog()
         self.assertEqual(1, dlg.model.rowCount())
         self.assertEqual(self.source, dlg.selected_path())
-        self.assertIn(self.source.name, dlg.chosen.text())
+        from morv.core.text import ltr
+        from morv.infra import vault
+        created = vault.read_header(self.source)["created_at"]
+        self.assertIn(ltr(self.source.name), dlg.chosen.text(), "the file name keeps its direction")
+        self.assertIn(ltr(created), dlg.chosen.text(), "so does the date")
 
     def test_a_wrong_secret_is_explained_and_nothing_changes(self):
         before = self.snapshot()

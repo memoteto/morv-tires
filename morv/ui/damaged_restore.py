@@ -4,6 +4,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QAbstractItemView, QApplication, QFileDialog, QHeaderView, QPushButton, QTableView
 
+from morv.core.text import ltr
 from morv.infra import backup, vault
 from morv.ui import tokens
 from morv.ui.models import BackupsModel
@@ -84,13 +85,13 @@ class DamagedRestoreDialog(Modal):
         if path is None:
             self.chosen.setText("")
             return
-        text = path.name
+        text = ltr(path.name)
         if path.suffix == vault.EXT:
             try:
                 hdr = vault.read_header(path)
-                text = f"{path.name} · نسخة من {hdr.get('created_at', '?')} · {hdr.get('db_detail', '')}"
+                text = f"{ltr(path.name)} · نسخة من {ltr(hdr.get('created_at', '?'))} · {hdr.get('db_detail', '')}"
             except vault.VaultError as e:
-                text = f"{path.name} · {e}"
+                text = f"{ltr(path.name)} · {e}"
         self.chosen.setText(text)
 
     def pick_file(self) -> None:
