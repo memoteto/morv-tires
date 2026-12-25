@@ -657,6 +657,10 @@ class HistoryDialog(DocumentTableDialog):
         self._reload_pending = None
         self.set_records([])
 
+    def reverse_selected(self) -> None:
+        """Read-only histories never enable the button; a history with reversible records overrides this."""
+        raise NotImplementedError
+
     def _apply_screen_limits(self, screen):
         center = self.frameGeometry().center() if self.isVisible() else None
         super()._apply_screen_limits(screen)
