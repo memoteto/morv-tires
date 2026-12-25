@@ -13,7 +13,7 @@ from morv.infra.stock_adjustments import AdjustLine, StockAdjustError
 from morv.ui.document_table import DocumentDraftDialog, HistoryDialog, HistoryRecord
 from morv.ui.table_model import TupleModel
 from morv.ui.modal import Modal
-from morv.ui.widgets import DateEdit, field, ltr_edit, muted
+from morv.ui.widgets import int_edit, whole_number, DateEdit, field, ltr_edit, muted
 
 ACCOUNT_TEXT = {"5270": "5270 فروق الجرد", "1490": "1490 مخصص انخفاض قيمة المخزون", "1410": "1410 المخزون",
                 "4220": "4220 زيادة الجرد"}
@@ -44,7 +44,7 @@ class StockAdjustmentDialog(DocumentDraftDialog):
         self.direction = QComboBox()
         self.direction.addItem("عجز أو تلف", "loss")
         self.direction.addItem("زيادة", "gain")
-        self.qty = ltr_edit("1")
+        self.qty = int_edit("1")
         self.qty.setText("1")
         self.dot = ltr_edit("DOT للزيادة مثل 2024")
         self.cost = ltr_edit("0.00")
@@ -101,7 +101,7 @@ class StockAdjustmentDialog(DocumentDraftDialog):
         self.qty.parentWidget().set_error("")
         self.cost.parentWidget().set_error("")
         try:
-            qty = int(self.qty.text().strip())
+            qty = whole_number(self.qty.text())
         except ValueError:
             self.field_error(self.qty, "الكمية عدد صحيح")
             return

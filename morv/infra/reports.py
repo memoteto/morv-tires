@@ -13,12 +13,13 @@ from pathlib import Path
 
 from morv.core import item_kinds, report_access
 from morv.core.money import fmt
+from morv.core.sales_rules import PAYMENT_ACCOUNT
 from morv.core.text import account_display_name
 from morv.core import dot as dot_rules
 from morv.infra import (installment_report, installment_view, inventory_report, profit_report, purchase_report, balance_sheet as balance_sheet_report, bank_report, cash_flow as cash_flow_report, customer_receipts,
                         deposit_report, distribution_report, income_statement, stock_asof, suspended_balances, users)
 from morv.infra.db.connection import read_snapshot
-from morv.infra import item_kind_sql
+from morv.infra import item_kind_sql, old_goods
 
 TEXT, CODE, MONEY, DATE = "text", "code", "money", "date"
 # The catalogue in reading order, grouped: a flat list of twenty mixed reports is not scannable,
@@ -58,6 +59,38 @@ class Table:
     kinds: tuple[str, ...]                   # one of TEXT/CODE/MONEY/DATE per column
     rows: tuple[tuple[str, tuple], ...]      # (row kind: head/line/total/grand, cells)
     stretch: int = 0                         # the column that takes the spare width
+    centered: tuple[int, ...] = ()           # columns printed centred under their headings
+
+
+WHOLE, PERCENT = "whole", "percent"
+# Columns of a report that hold a count or a percentage as text, declared per report and header so Excel gets real numbers.
+# Codes, barcodes, phones and document numbers are never listed; a cell that is not a plain number stays text.
+TYPED_COLUMNS: dict[str, dict[str, str]] = {
+    "daily_sales": {"الفواتير": WHOLE},
+    "top_items": {"الترتيب": WHOLE, "الكمية الصافية": WHOLE, "النسبة": PERCENT, "التراكمي": PERCENT},
+    "income": {"النسبة": PERCENT},
+    "expenses": {"النسبة": PERCENT},
+    "slow_moving": {"الرصيد": WHOLE, "أيام بلا بيع": WHOLE},
+    "reorder_level": {"الرصيد المتاح": WHOLE, "الحد الأدنى": WHOLE, "العجز": WHOLE},
+    "dot_ages": {"الكمية": WHOLE, "النسبة": PERCENT},
+    "count_variances": {"زيادة (كمية)": WHOLE, "عجز (كمية)": WHOLE},
+    "stock_valuation": {"الكمية": WHOLE},
+    "purchases": {"الكمية": WHOLE, "الكمية السابقة": WHOLE},
+    "purchase_returns": {"مرتجعات": WHOLE, "عكوس": WHOLE, "الكمية": WHOLE},
+    "supplier_performance": {"الفواتير": WHOLE, "حصة المورد": PERCENT, "نسبة المرتجع": PERCENT, "كمية مرتجعة": WHOLE,
+                             "منها لفواتير قبل الفترة": WHOLE},
+    "returns": {"المرتجعات": WHOLE, "سليم": WHOLE, "معيب": WHOLE},
+    "item_card": {"الكمية": WHOLE, "الرصيد": WHOLE},
+    "sales_profit": {"الكمية الصافية": WHOLE, "الهامش": PERCENT, "تغير المبيعات": PERCENT, "تغير الربح": PERCENT},
+    "installment_expected": {"الأقساط": WHOLE},
+    "installment_late": {"الأقساط المتأخرة": WHOLE, "أيام التأخر": WHOLE},
+}
+
+
+def typed_columns(table: Table) -> tuple[str | None, ...]:
+    """Per column: WHOLE, PERCENT or None for the report's declared count and percentage columns."""
+    declared = TYPED_COLUMNS.get(table.key, {})
+    return tuple(declared.get(header) for header in table.headers)
 
 
 class ReportError(ValueError):
@@ -428,7 +461,9 @@ def installment_aging(con, end: str) -> Table:
     column_totals = [sum(r[1][2 + i] for r in rows) for i in range(len(BUCKETS) + 1)]
     rows.append(("grand", ("", "الإجمالي", *column_totals)))
     waiting = sum(1 for invoice in installment_view.invoices_without_contract(con) if invoice[3] <= end)
-    note = f" · {waiting} فواتير تقسيط بانتظار استكمال العقد غير مشمولة هنا" if waiting else ""
+    count_text = {1: "فاتورة تقسيط واحدة", 2: "فاتورتا تقسيط"}.get(waiting, f"{waiting} فواتير تقسيط")
+    note = (f" · {count_text} بانتظار استكمال العقد غير {'مشمولة' if waiting != 2 else 'مشمولتين'} هنا"
+            if waiting else "")
     return Table("aging", TITLES["aging"], f"حتى {end} · حسب عمر القسط المستحق{note}",
                  ("العقد", "العميل", *(t for _l, t in BUCKETS), "الإجمالي"),
                  (CODE, TEXT, *([MONEY] * (len(BUCKETS) + 1))), tuple(rows), 1)
@@ -707,13 +742,16 @@ def journal_csv_for(con, actor, start: str, end: str, path: str) -> None:
     journal_csv(con, start, end, path, authorize=lambda: _cost_access(con, actor, "journal"))
 
 
+RECEIVABLE_ACCOUNTS = (PAYMENT_ACCOUNT["credit"], PAYMENT_ACCOUNT["installment"])
+
+
 def daily_sales(con, start: str, end: str) -> Table:
-    """Per day: invoices, sales, returns and net, with sales split by how they were paid."""
+    """Per day: invoices, sales, returns, net, and sales split by payment; old goods is its own column."""
     start, end = _range(start, end)
     days: dict[str, list] = {}
 
     def day(d):
-        return days.setdefault(d, [0, 0, 0, 0, 0, 0])      # invoices, sales, returns, cash, electronic, credit
+        return days.setdefault(d, [0] * 8)      # invoices, sales, returns, cash, electronic, credit, old goods, old goods handed back
 
     for d, count, total in con.execute("SELECT sale_date, count(*), sum(total) FROM sales "
                                        "WHERE sale_date BETWEEN ? AND ? GROUP BY sale_date", (start, end)):
@@ -721,20 +759,31 @@ def daily_sales(con, start: str, end: str) -> Table:
     for d, method, amount in con.execute(
             "SELECT s.sale_date, p.method, sum(p.amount) FROM sale_payments p JOIN sales s ON s.id = p.sale_id "
             "WHERE s.sale_date BETWEEN ? AND ? GROUP BY s.sale_date, p.method", (start, end)):
-        day(d)[{"cash": 3, "credit": 5}.get(method, 4)] += amount
+        account = PAYMENT_ACCOUNT[method]       # the sale ledger's own class: till, receivables, or a bank/wallet
+        day(d)[3 if account == PAYMENT_ACCOUNT["cash"] else 5 if account in RECEIVABLE_ACCOUNTS else 4] += amount
+    if old_goods.enabled(con):          # Received old goods settle part of the due: the ledger's 1420 debit on the sale
+        for d, value in con.execute(
+                "SELECT s.sale_date, sum(t.value) FROM sale_trade_ins t JOIN sales s ON s.id = t.sale_id "
+                "WHERE s.sale_date BETWEEN ? AND ? GROUP BY s.sale_date", (start, end)):
+            day(d)[6] = value
+        # Handing the old item itself back is its own movement (ledger 1420 credit); a refund of its value is not.
+        for d, value in con.execute(
+                "SELECT r.return_date, sum(t.value) FROM sale_return_trade_ins t JOIN sale_returns r ON r.id = t.return_id "
+                "WHERE t.handling = 'item' AND r.return_date BETWEEN ? AND ? GROUP BY r.return_date", (start, end)):
+            day(d)[7] = value
     for d, total in con.execute("SELECT return_date, sum(total) FROM sale_returns "
                                 "WHERE return_date BETWEEN ? AND ? GROUP BY return_date", (start, end)):
         day(d)[2] = total
-    rows, totals = [], [0] * 6
+    rows, totals = [], [0] * 8
     for d in sorted(days):
-        invoices, sales, returns, cash, electronic, credit = days[d]
-        rows.append(("line", (d, str(invoices), sales, returns, sales - returns, cash, electronic, credit)))
+        invoices, sales, returns, cash, electronic, credit, old, handed_back = days[d]
+        rows.append(("line", (d, str(invoices), sales, returns, sales - returns, cash, electronic, credit, old, handed_back)))
         totals = [a + b for a, b in zip(totals, days[d], strict=True)]
     rows.append(("grand", ("الإجمالي", str(totals[0]), totals[1], totals[2], totals[1] - totals[2],
-                           totals[3], totals[4], totals[5])))
-    return Table("daily_sales", TITLES["daily_sales"], f"من {start} إلى {end} · مبالغ الفواتير شاملة الضريبة إن وجدت · الصافي بعد المرتجعات",
-                 ("التاريخ", "الفواتير", "المبيعات", "المرتجعات", "الصافي", "نقدي", "بطاقة وتحويل ومحفظة", "آجل وتقسيط"),
-                 (DATE, CODE, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY), tuple(rows), 0)
+                           totals[3], totals[4], totals[5], totals[6], totals[7])))
+    return Table("daily_sales", TITLES["daily_sales"], f"من {start} إلى {end} · مبالغ الفواتير شاملة الضريبة إن وجدت · الصافي بعد المرتجعات · القديم المستلم يسدّد جزءًا من المستحق فهو غير داخل في طرق الدفع · القديم المردود بعينه حركة مستقلة تخفض صافي القديم، ورد قيمته نقدًا يظهر في تسويات المرتجع لا هنا",
+                 ("التاريخ", "الفواتير", "المبيعات", "المرتجعات", "الصافي", "نقدي", "بطاقة وتحويل ومحفظة", "آجل وتقسيط", "قديم مستلم", "قديم مردود"),
+                 (DATE, CODE, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY), tuple(rows), 0)
 
 
 def top_items(con, start: str, end: str) -> Table:

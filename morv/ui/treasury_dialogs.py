@@ -348,6 +348,10 @@ class CloseDialog(Modal):
             self.notice.show_message(f"العد الفعلي: {e}")
             return
         diff = counted - self._book
+        refusal = cash_closing.belated_difference_refusal(self.session.con, self.date.text().strip(), diff)
+        if refusal:
+            self.notice.show_message(refusal)
+            return
         if diff and not ask(self, "تأكيد الفرق", f"الفرق {ltr(fmt(diff))} سيُرحَّل على حساب "
                             + ("عجز الصندوق" if diff < 0 else "زيادة الصندوق قيد التحقيق") + ". المتابعة؟", danger=True):
             return

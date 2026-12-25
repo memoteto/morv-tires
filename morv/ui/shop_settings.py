@@ -357,10 +357,10 @@ class PrintingTab(FormBody):
         identity, doc, shape = self._preview_document()
         try:
             print_doc.to_printer(identity, doc, printer, shape)
-        except RuntimeError as error:
+        except (OSError, RuntimeError) as error:
             self.notice.show_message(str(error))
             return
-        self.notify_success("أُرسلت صفحة تجريبية", chosen.printerName())
+        self.notify_success("أُرسلت صفحة تجريبية إلى الطابعة", chosen.printerName())
 
     def save(self):
         try:

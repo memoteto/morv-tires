@@ -18,7 +18,7 @@ from morv.ui.rfq_line_model import QuoteDraftEditor, QuoteDraftModel
 from morv.ui.modal import Modal, ask
 from morv.ui.item_search import ItemSearch
 from morv.ui.party_search import MultiPartySearch, PartySearch, create_party_from_search
-from morv.ui.widgets import DateEdit, field, icon_button, ltr_edit, space_button_icon, action_row, section_card
+from morv.ui.widgets import int_edit, whole_number, DateEdit, field, icon_button, ltr_edit, space_button_icon, action_row, section_card
 
 
 class RequestDialog(DocumentDraftDialog):
@@ -43,7 +43,7 @@ class RequestDialog(DocumentDraftDialog):
         self.draft_fields([("التاريخ", self.issued), ("انتهاء الطلب", self.expires)])
         self.summary_layout.insertWidget(1, field("الموردون المدعوون — بحث واختيار متعدد", self.parties))
         self.item = ItemSearch(self, lambda: item_kinds.STOCKED)
-        self.qty = ltr_edit("الكمية")
+        self.qty = int_edit("الكمية")
         self.qty.setText("1")
         self.minimum_year = ltr_edit("اختياري")
         self.line_notes = QLineEdit()
@@ -93,7 +93,7 @@ class RequestDialog(DocumentDraftDialog):
             if self.selected_item is None:
                 raise RfqError("اختر الصنف من نتائج البحث")
             line = RequestLine(self.lines[self.editing].key if self.editing is not None else uuid.uuid4().hex,
-                               self.selected_item, int(self.qty.text()),
+                               self.selected_item, whole_number(self.qty.text()),
                                int(self.minimum_year.text()) if self.minimum_year.text().strip() else None,
                                self.line_notes.text())
             line.validate()
@@ -357,7 +357,7 @@ class QuoteDialog(DocumentDraftDialog):
             QShortcut(QKeySequence('Alt+A'), self, activated=self.item_search.setFocus)
         self.lot_key = QLineEdit()
         self.lot_key.setPlaceholderText("هوية الدفعة — تلقائية إن تركت فارغة")
-        self.qty = ltr_edit()
+        self.qty = int_edit()
         self.price = ltr_edit(submit=True)
         self.price.setToolTip("اترك السعر فارغًا إذا لم يقدمه المورد")
         self.dot = ltr_edit("WWYY",submit=True)
@@ -731,7 +731,7 @@ class QuoteDialog(DocumentDraftDialog):
             original = self.lines[self.editing] if self.editing is not None else QuoteLine(
                 self.request_line.currentData() if self.request else None, self.lot_key.text().strip() or uuid.uuid4().hex, 0)
             line = replace(original, request_line_id=self.request_line.currentData() if self.request else None,
-                lot_key=self.lot_key.text().strip() or original.lot_key, available_qty=int(self.qty.text()),
+                lot_key=self.lot_key.text().strip() or original.lot_key, available_qty=whole_number(self.qty.text()),
                 unit_price=parse_money(self.price.text()) if self.price.text().strip() else None,
                 offered_item_id=self.offered_item_id or (self.selected_item if self.request is None else None), tiers=tuple(self.line_tiers), tier_mode=self.line_tier_mode,
                 dot=self.dot.text().strip() or None, discount=Discount(self.discount_kind.currentData(),
@@ -959,7 +959,7 @@ class TierDialog(DocumentDraftDialog):
         self.quantity = quantity
         self.tiers = list(tiers)
         self.editing = None
-        self.minimum_qty = ltr_edit()
+        self.minimum_qty = int_edit()
         self.minimum_value = ltr_edit()
         self.minimum_value.setParent(self)
         self.minimum_value.setVisible(not quantity)
@@ -994,7 +994,7 @@ class TierDialog(DocumentDraftDialog):
         from morv.core.money import parse_money
         from morv.core.rfq import QuantityPrice, OrderDiscount, Discount
         try:
-            qty, value = int(self.minimum_qty.text()), parse_money(self.amount.text())
+            qty, value = whole_number(self.minimum_qty.text()), parse_money(self.amount.text())
             tier = QuantityPrice(qty,value) if self.quantity else OrderDiscount(
                 parse_money(self.minimum_value.text() or '0'),qty,Discount(self.discount_kind.currentData(),value))
             proposed = list(self.tiers)

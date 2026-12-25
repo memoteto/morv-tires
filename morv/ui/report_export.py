@@ -1,7 +1,7 @@
 """Compact Arabic report pages with fixed print metadata, shared by PDF and preview."""
 import re
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from functools import lru_cache
 from html import escape
@@ -12,7 +12,7 @@ from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QImage, QPageLayout, QP
                            QTextDocument, QTextLength)
 
 from morv.core.money import fmt
-from morv.infra.reports import CODE, DATE, MONEY, Table
+from morv.infra.reports import CODE, DATE, MONEY, PERCENT, WHOLE, Table, typed_columns
 from morv.infra.shop import Shop
 from morv.ui import theme
 from morv.ui.tokens import LIGHT, REPORT_ROW_BACKGROUND
@@ -26,6 +26,10 @@ _LAYOUT_ROWS = 300
 _RENDER_YIELD_SECONDS = 0.001
 _LOGO = "morv:report-logo"
 _NUMBER = re.compile(r"([+-]?\d[\d,.\-:/]*)")
+_ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_WHOLE = re.compile(r"-?[0-9]+")
+_PERCENT = re.compile(r"-?[0-9]+(?:\.[0-9]+)?%")
+_ISO_DATE_TIME = re.compile(r"\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?P<sec>:\d{2})?")
 _CELL = f"padding: 2px 5px; border: 1px solid {LIGHT['border']};"
 
 
@@ -101,23 +105,27 @@ def table_html(table: Table, *, shop: Shop | None = None, logo: bool = False,
         if kind == "grand":
             style += f"color:{LIGHT['total_text']};"
         tds = []
-        for value, col in zip(reversed(cells), reversed(table.kinds), strict=True):
+        for index, value, col in reversed(list(zip(range(len(cells)), cells, table.kinds, strict=True))):
             text = _display_cell(value, col)
             if col in (MONEY, CODE, DATE):
-                tds.append(f"<td dir='ltr' align='left' style='{style}'>{_ltr(text) if text else ''}</td>")
+                align = "center" if index in table.centered else "left"
+                tds.append(f"<td dir='ltr' align='{align}' style='{style}'>{_ltr(text) if text else ''}</td>")
             else:
-                tds.append(f"<td dir='rtl' align='right' style='{style}'>{_rich(text)}</td>")
+                align = "center" if index in table.centered else "right"
+                tds.append(f"<td dir='rtl' align='{align}' style='{style}'>{_rich(text)}</td>")
         out.append("<tr>" + "".join(tds) + "</tr>")
     out.append("</table>")
     return _shell("".join(out))
 
 
-def _footer_html(printed_at: str, operator: str, page: int, pages: int) -> str:
+def _footer_html(printed_at: str, operator: str, page: int, pages: int, title: str = "") -> str:
     user = f" · بواسطة: {operator}" if operator else ""
     right = _rich(f"تاريخ ووقت الطباعة: {printed_at}{user}")
-    left = _rich(f"صفحة {page} من {pages}")
+    # The title carries the document number, so a loose later page still says which document it belongs to.
+    left = _rich(f"{title} · صفحة {page} من {pages}" if title else f"صفحة {page} من {pages}")
     return _shell("<table dir='ltr' width='100%' cellspacing='0' cellpadding='0'><tr>"
-                  f"<td dir='rtl' align='left' width='25%' style='font-size:8pt;color:{LIGHT['muted']}'>{left}</td>"
+                  f"<td dir='rtl' align='left' width='{50 if title else 25}%' "
+                  f"style='font-size:8pt;color:{LIGHT['muted']}'>{left}</td>"
                   f"<td dir='rtl' align='right' style='font-size:8pt;color:{LIGHT['muted']}'>{right}</td>"
                   "</tr></table>")
 
@@ -228,7 +236,7 @@ def _page_documents(table: Table, shop: Shop, printed_at: str, operator: str, wi
                                        for value in columns])
         grid.setFormat(fmt)
     # Reserve the footer before paginating. Long user names may wrap rather than overlap the data.
-    footer = _document(_footer_html(printed_at, operator, 999999, 999999), width)
+    footer = _document(_footer_html(printed_at, operator, 999999, 999999, table.title), width)
     footer_height = footer.size().height()
     body_height = height - footer_height - 10
     body.setPageSize(QSizeF(width, body_height))
@@ -319,7 +327,7 @@ def _draw_page(painter, part, width, height, index, absolute, pages, printed_at,
     painter.translate(0, -index * body_height)
     body.drawContents(painter, QRectF(0, index * body_height, width, body_height))
     painter.restore()
-    foot = _document(_footer_html(printed_at, operator, absolute + 1, pages), width)
+    foot = _document(_footer_html(printed_at, operator, absolute + 1, pages, part.table.title), width)
     painter.save()
     painter.setPen(QColor(LIGHT["border_strong"]))
     painter.drawLine(0, round(height - footer_height - 5), round(width), round(height - footer_height - 5))
@@ -500,6 +508,27 @@ def _spreadsheet_logo(path):
     return QtLogo(payload, image_format, image.width(), image.height())
 
 
+def _date_cell(text):
+    """(value, number format) of a date or timestamp in a DATE column; None keeps a placeholder as text."""
+    if _ISO_DATE.fullmatch(text):
+        return date.fromisoformat(text), "yyyy-mm-dd"
+    stamp = _ISO_DATE_TIME.fullmatch(text)
+    if stamp:
+        seconds = stamp.group("sec") is not None
+        value = datetime.fromisoformat(text.replace("T", " "))
+        return value, "yyyy-mm-dd hh:mm:ss" if seconds else "yyyy-mm-dd hh:mm"
+    return None
+
+
+def _declared_cell(text, declared):
+    """(value, number format) of a count or percentage in a declared column, else None to keep the text."""
+    if declared == WHOLE and _WHOLE.fullmatch(text):
+        return int(text), "0"
+    if declared == PERCENT and _PERCENT.fullmatch(text):
+        return Decimal(text[:-1]).scaleb(-2), "0.0%"
+    return None
+
+
 def export_xlsx(table: Table, path: str, *, shop: Shop | None = None, operator: str = "") -> None:
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -579,23 +608,31 @@ def export_xlsx(table: Table, path: str, *, shop: Shop | None = None, operator: 
         cell = put(header_row, col, header, bold=True, fill="border", align="center")
         cell.border = border
     sheet.row_dimensions[header_row].height = 30
+    declared_types = typed_columns(table)
     for row, (kind, values) in enumerate(table.rows, start=header_row + 1):
         height = 17
         for col, (value, field) in enumerate(zip(values, table.kinds, strict=True), start=1):
             money = field == MONEY and type(value) is int
             numeric = money or type(value) is int
+            number_format = "#,##0.00;-#,##0.00;0.00" if money else None
             if money:
                 if abs(value) >= 10**15:
                     raise ValueError("المبلغ أكبر من دقة Excel الرقمية المضمونة")
                 display = Decimal(value).scaleb(-2)
+            elif field == DATE and isinstance(value, str) and (typed := _date_cell(value.strip())):
+                display, number_format = typed      # only a declared DATE column; codes and phones are never sniffed
+                numeric = True
+            elif isinstance(value, str) and (typed := _declared_cell(value.strip(), declared_types[col - 1])):
+                display, number_format = typed      # only a column the report declares as a count or a percentage
+                numeric = True
             else:
                 display = value if numeric else "" if value is None else str(value)
             cell = put(row, col, display, bold=kind in REPORT_ROW_BACKGROUND,
                        color="total_text" if kind == "grand" else "text",
                        align="left" if numeric or field in (CODE, DATE) else "right",
                        numeric=numeric or field in (CODE, DATE), fill=REPORT_ROW_BACKGROUND.get(kind))
-            if money:
-                cell.number_format = "#,##0.00;-#,##0.00;0.00"
+            if number_format:
+                cell.number_format = number_format
             cell.border = border
             if isinstance(display, str):
                 height = max(height, text_height(display, widths[col - 1]))
