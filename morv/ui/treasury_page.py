@@ -12,7 +12,8 @@ from morv.ui.widgets import danger_button, info as show_info, kpi_tile, muted
 
 ACCOUNT_NAMES = {"1110": "الصندوق", "1130": "الخزنة", "1210": "بنك التحويلات", "1220": "بنك البطاقات", "1230": "المحافظ الإلكترونية"}
 SOURCE_LABELS = {**reports.SOURCE_TEXT, "sale": "فاتورة بيع", "sale_return": "مرتجع بيع", "purchase_invoice": "فاتورة شراء",
-                 "installment_payment": "تحصيل قسط", "customer_receipt": "سند قبض عميل", "installment_contract": "عقد تقسيط",
+                 "installment_payment": "تحصيل قسط", "installment_payment_reversal": "عكس تحصيل قسط",
+                 "old_goods_sale_reversal": "عكس بيع قديم", "customer_receipt": "سند قبض عميل", "installment_contract": "عقد تقسيط",
                  "treasury_movement": "حركة خزينة", "cash_closing": "فرق إقفال الصندوق", "safe_count": "فرق جرد الخزنة",
                  "personal_funding": "مستحقات مسؤول"}
 

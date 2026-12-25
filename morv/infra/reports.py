@@ -411,8 +411,8 @@ def installment_aging(con, end: str) -> Table:
     per: dict[str, list] = {}
     for number, name, due, remaining in con.execute(
             "SELECT c.number, cu.name, r.due_date, r.amount + r.tax - "
-            "coalesce((SELECT sum(l.amount) FROM installment_payment_lines l JOIN installment_payments p "
-            "ON p.id = l.payment_id WHERE l.row_id = r.id AND p.payment_date <= ?), 0) - "
+            "coalesce((SELECT sum(l.amount) FROM installment_line_events l "
+            "WHERE l.row_id = r.id AND l.event_date <= ?), 0) - "
             "coalesce((SELECT sum(a.amount) FROM installment_return_allocations a JOIN sale_returns sr "
             "ON sr.id = a.return_id WHERE a.row_id = r.id AND sr.return_date <= ?), 0) "
             "FROM installment_rows r JOIN installment_contracts c ON c.id = r.contract_id "
@@ -463,7 +463,7 @@ def installment_efficiency(con, start: str, end: str) -> Table:
              ("متبقٍ من مستحقات الفترة", e.remaining, ""), ("تحصيل متأخرات من فترات سابقة", e.arrears, ""),
              ("سداد مبكر لأقساط لاحقة", e.early, ""))
     rows = [("line", line) for line in lines]
-    ledger = _ledger_net(con, "1320", start, end, "installment_payment", credit=True)
+    ledger = _ledger_net(con, "1320", start, end, ("installment_payment", "installment_payment_reversal"), credit=True)
     note = "يطابق الدفتر" if e.all_paid == ledger else f"لا يطابق الدفتر 1320: {fmt(ledger)}"
     rows.append(("total", ("إجمالي التحصيل في الفترة", e.all_paid, "")))
     return Table("installment_efficiency", TITLES["installment_efficiency"],
@@ -602,6 +602,7 @@ def partner_statement(con, account: str, start: str, end: str) -> Table:
 SOURCE_TEXT = {"sale": "بيع", "old_goods_sale": "بيع قديم", "sale_return": "مرتجع بيع", "purchase_invoice": "فاتورة شراء",
                "treasury_movement": "حركة خزينة", "cash_closing": "إقفال صندوق", "safe_count": "جرد خزنة",
                "installment_contract": "عقد تقسيط", "installment_payment": "تحصيل قسط",
+               "installment_payment_reversal": "عكس تحصيل قسط", "old_goods_sale_reversal": "عكس بيع قديم",
                "customer_receipt": "سند قبض",
                "interest_recognition": "فوائد تقسيط", "interest_recognition_reversal": "عكس فوائد تقسيط", "opening_balance": "رصيد افتتاحي", "stock_adjustment": "تسوية جرد",
                "customer_deposit": "عربون عميل", "purchase_return": "مرتجع مورد", "profit_distribution": "توزيع أرباح",
@@ -936,15 +937,17 @@ def _tie(ledger_value: int, report_value: int, label: str) -> str:
     return "يطابق الدفتر" if ledger_value == report_value else f"تحذير: الدفتر {label} = {fmt(ledger_value)}"
 
 
-def _ledger_net(con, account: str, start: str, end: str, source: str | None = None, credit: bool = False) -> int:
-    """Net posted movement of one account in the range, optionally of one source type only."""
+def _ledger_net(con, account: str, start: str, end: str, source: str | tuple | None = None,
+                credit: bool = False) -> int:
+    """Net posted movement of one account in the range, optionally of one source type or several."""
     sign = "l.credit - l.debit" if credit else "l.debit - l.credit"
     sql = (f"SELECT coalesce(sum({sign}), 0) FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id "
            "WHERE e.status = 'posted' AND l.account_code = ? AND e.entry_date BETWEEN ? AND ?")
     args = [account, start, end]
     if source:
-        sql += " AND e.source_type = ?"
-        args.append(source)
+        kinds = (source,) if isinstance(source, str) else tuple(source)
+        sql += f" AND e.source_type IN ({','.join('?' * len(kinds))})"
+        args += kinds
     return con.execute(sql, args).fetchone()[0]
 
 
@@ -1016,8 +1019,8 @@ def collections(con, start: str, end: str) -> Table:
             "FROM customer_receipts WHERE receipt_date BETWEEN ? AND ? GROUP BY receipt_date, method", (start, end)):
         add(day, 0, method, amount)
     for day, method, amount in con.execute(
-            "SELECT payment_date, method, sum(amount) FROM installment_payments WHERE payment_date BETWEEN ? AND ? "
-            "GROUP BY payment_date, method", (start, end)):
+            "SELECT event_date, method, sum(amount) FROM installment_payment_events WHERE event_date BETWEEN ? AND ? "
+            "GROUP BY event_date, method", (start, end)):
         add(day, 1, method, amount)
     deposit_money = applied = 0
     for day, method, kind, original, amount in con.execute(
@@ -1033,7 +1036,8 @@ def collections(con, start: str, end: str) -> Table:
     totals = [sum(r[1][i] for r in rows) for i in range(1, 7)]
     rows.append(("grand", ("الإجمالي", *totals)))
     ok_receipts = _ledger_net(con, "1310", start, end, "customer_receipt", credit=True) == totals[0]
-    ok_instal = _ledger_net(con, "1320", start, end, "installment_payment", credit=True) == totals[1]
+    ok_instal = _ledger_net(con, "1320", start, end, ("installment_payment", "installment_payment_reversal"),
+                            credit=True) == totals[1]
     ok_deposits = _ledger_net(con, "2340", start, end, "customer_deposit", credit=True) + applied == deposit_money
     tie = "يطابق الدفتر" if ok_receipts and ok_instal and ok_deposits else "تحذير: لا يطابق الدفتر"
     return Table("collections", TITLES["collections"], f"من {start} إلى {end} · {tie}",
@@ -1376,14 +1380,23 @@ _VAT_RECONCILIATION = """
 
 def _vat_reconciliation(con) -> str:
     """The document query; the old-goods arm exists only once its table does (older fixtures lack it)."""
-    present = con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='old_goods_sales'").fetchone()
-    return _VAT_RECONCILIATION.replace("--OLD_GOODS_ARM--\n", _OLD_GOODS_VAT_ARM if present else "")
+    def has(table):
+        return con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
+    arm = (_OLD_GOODS_VAT_ARM + (_OLD_GOODS_VAT_REVERSAL_ARM if has("old_goods_sale_reversals") else "")
+           if has("old_goods_sales") else "")
+    return _VAT_RECONCILIATION.replace("--OLD_GOODS_ARM--\n", arm)
 
 
 _OLD_GOODS_VAT_ARM = """            UNION ALL
             SELECT e.id, 'old_goods_sale', g.number, 0, g.tax_total
             FROM old_goods_sales g JOIN period_entries e
                 ON e.id=g.journal_entry_id AND e.source_type='old_goods_sale' AND e.source_id=g.id
+            WHERE g.tax_total > 0
+"""
+_OLD_GOODS_VAT_REVERSAL_ARM = """            UNION ALL
+            SELECT e.id, 'old_goods_sale', v.number, 0, -g.tax_total
+            FROM old_goods_sale_reversals v JOIN old_goods_sales g ON g.id=v.sale_id JOIN period_entries e
+                ON e.id=v.journal_entry_id AND e.source_type='old_goods_sale_reversal' AND e.source_id=v.id
             WHERE g.tax_total > 0
 """
 

@@ -858,12 +858,22 @@ def ask(parent, title: str, text: str, danger: bool = False) -> bool:
     return _ask(parent, title, text, danger)
 
 
-def confirm_discard_invoice(parent, *, dirty: bool, busy: bool) -> bool:
+def confirm_discard_invoice(parent, *, dirty: bool, busy: bool, restore: bool = False) -> bool:
     """Protect unposted invoice data using the shared confirmation dialog."""
     if busy:
+        if restore:
+            info(parent, "استعادة نسخة", "هناك فاتورة قيد الترحيل الآن؛ انتظر حتى تكتمل ثم أعد المحاولة.", error=True)
         return False
     if not dirty:
         return True
+    if restore:
+        return ask(
+            parent,
+            "فواتير غير مرحّلة",
+            "توجد فاتورة غير مرحّلة. الاستعادة تُغلق البرنامج وتُعيد تشغيله فتضيع مدخلاتها نهائيًا. "
+            "هل تريد المتابعة؟",
+            danger=True,
+        )
     return ask(
         parent,
         "إلغاء الفاتورة",

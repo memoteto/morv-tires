@@ -64,7 +64,10 @@ def period_range(period: str, today: date | None = None) -> tuple[str, str]:
 def _sales_days(con: sqlite3.Connection, start: str, end: str) -> dict:
     # Resales of old goods are sales of their own; a trade-in invoice is counted once, in sales.
     resales = ("UNION ALL SELECT sale_date, sum(total), count(*) FROM old_goods_sales "
-               "WHERE sale_date BETWEEN ? AND ? GROUP BY sale_date " if old_goods.enabled(con) else "")
+               "WHERE sale_date BETWEEN ? AND ? GROUP BY sale_date "
+               "UNION ALL SELECT v.reversal_date, -sum(g.total), -count(*) FROM old_goods_sale_reversals v "
+               "JOIN old_goods_sales g ON g.id = v.sale_id WHERE v.reversal_date BETWEEN ? AND ? "
+               "GROUP BY v.reversal_date " if old_goods.enabled(con) else "")
     return {day: (total, count) for day, total, count in con.execute(
         "SELECT day, sum(amount), sum(n) FROM ("
         "SELECT sale_date day, sum(total) amount, count(*) n FROM sales "
@@ -72,7 +75,7 @@ def _sales_days(con: sqlite3.Connection, start: str, end: str) -> dict:
         f"{resales}"
         "UNION ALL SELECT return_date, -sum(total), 0 FROM sale_returns "
         "WHERE return_date BETWEEN ? AND ? GROUP BY return_date) GROUP BY day",
-        (start, end, *((start, end) if resales else ()), start, end))}
+        (start, end, *((start, end, start, end) if resales else ()), start, end))}
 
 
 def _collections_in(con: sqlite3.Connection, start: str, end: str) -> tuple:
@@ -81,7 +84,8 @@ def _collections_in(con: sqlite3.Connection, start: str, end: str) -> tuple:
         "JOIN journal_entries e ON e.id = l.entry_id "
         "WHERE e.status = 'posted' AND e.entry_date BETWEEN ? AND ? "
         "AND e.source_type IN ('sale', 'sale_return', 'installment_contract', 'installment_payment', "
-        "'customer_receipt', 'customer_deposit', 'old_goods_sale') "
+        "'customer_receipt', 'customer_deposit', 'old_goods_sale', 'installment_payment_reversal', "
+        "'old_goods_sale_reversal') "
         "AND l.account_code IN ('1110', '1210', '1220', '1230') "
         "GROUP BY l.account_code HAVING sum(l.debit - l.credit) <> 0 "
         "ORDER BY sum(l.debit - l.credit) DESC, l.account_code", (start, end)).fetchall()

@@ -97,10 +97,15 @@ _LAST_VALUATION = ("SELECT max(w.valuation_date) FROM inventory_writedown_lines 
                    "JOIN inventory_writedowns w ON w.id = l.writedown_id WHERE l.layer_id = ? AND w.status = 'posted'")
 
 
+def last_valuation(con, layer_id: int) -> str | None:
+    """Date of the newest posted valuation document of the layer, a voiding one included."""
+    return con.execute(_LAST_VALUATION, (layer_id,)).fetchone()[0]
+
+
 def _check_history(con, layer_id: int, received: str, day: str) -> None:
     """Movements or valuations dated after the valuation date make it describe a vanished state."""
     moved = con.execute(_LAST_MOVEMENT, (layer_id,)).fetchone()[0]
-    valued = con.execute(_LAST_VALUATION, (layer_id,)).fetchone()[0]
+    valued = last_valuation(con, layer_id)
     for label, when in (("استلام الطبقة", received), ("حركة على الطبقة", moved), ("تقييم سابق للطبقة", valued)):
         if when and when > day:
             raise WritedownError(f"طبقة {layer_id}: {label} بتاريخ {when} بعد تاريخ التقييم {day}")

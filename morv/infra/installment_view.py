@@ -100,7 +100,7 @@ def collection_view(con: sqlite3.Connection, contract_id: int, today: str | None
         raise LookupError("العقد غير موجود")
     number, sale_number, cust_name, cust_mobile, nid, months, instalments_total = head
     raw = con.execute(
-        "SELECT r.id, r.no, r.due_date, r.amount + r.tax, coalesce((SELECT sum(l.amount) FROM installment_payment_lines l "
+        "SELECT r.id, r.no, r.due_date, r.amount + r.tax, coalesce((SELECT sum(l.amount) FROM installment_line_events l "
         "WHERE l.row_id = r.id), 0), coalesce((SELECT sum(a.amount) FROM installment_return_allocations a "
         "WHERE a.row_id=r.id),0) FROM installment_rows r WHERE r.contract_id=? ORDER BY r.no", (contract_id,)
     ).fetchall()
@@ -182,6 +182,8 @@ class ReceiptDocument:
     contract_number: str = ""
     allocations: tuple[tuple[int, str, int], ...] = ()
     at: str = ""
+    original_number: str = ""
+    reason: str = ""
 
 
 def payment_receipt(con, by, payment_id):
@@ -206,6 +208,29 @@ def payment_receipt(con, by, payment_id):
         return ReceiptDocument("installment_receipt", *row[:-2], allocations, at=row[-1])
 
 
+def payment_reversal_receipt(con, by, reversal_id):
+    """Read one posted collection-reversal document; it shows the amounts the original receipt took."""
+    with nullcontext() if con.in_transaction else read_snapshot(con):
+        users.require(con, by, "installments.manage", ReceiptError)
+        if type(reversal_id) is not int or reversal_id <= 0:
+            raise ReceiptError("هوية مستند العكس غير صالحة")
+        row = con.execute(
+            "SELECT v.id,v.number,k.customer_id,c.name,v.reversal_date,p.method,p.amount,k.number,k.id,v.at,"
+            "p.number,v.reason,p.id FROM installment_payment_reversals v JOIN installment_payments p ON p.id=v.payment_id "
+            "JOIN installment_contracts k ON k.id=p.contract_id JOIN customers c ON c.id=k.customer_id "
+            "WHERE v.id=?", (reversal_id,)).fetchone()
+        if row is None:
+            raise ReceiptError("مستند العكس غير موجود")
+        allocations = tuple(con.execute(
+            "SELECT r.no,r.due_date,l.amount FROM installment_payment_lines l "
+            "JOIN installment_rows r ON r.id=l.row_id WHERE l.payment_id=? AND r.contract_id=? ORDER BY r.no",
+            (row[12], row[8])).fetchall())
+        if not allocations or sum(line[2] for line in allocations) != row[6] or row[5] not in METHOD_LABELS:
+            raise ReceiptError("توزيع التحصيل لا يطابق مبلغ مستند العكس؛ راجع المستند")
+        return ReceiptDocument("installment_receipt_reversal", *row[:8], allocations, at=row[9],
+                               original_number=row[10], reason=row[11])
+
+
 def payment_receipts(con, by, contract_id, *, offset=0, limit=100,
                      oldest=None, start="", end="", query=""):
     with nullcontext() if con.in_transaction else read_snapshot(con):
@@ -221,7 +246,8 @@ def payment_receipts(con, by, contract_id, *, offset=0, limit=100,
             raise ReceiptError("نطاق سجل التحصيل غير صالح")
         from morv.infra.party_ledger import _dates
         start, end = _dates(start, end)
-        where, params = ["contract_id=?"], [contract_id]
+        where, params = ["contract_id=?", "NOT EXISTS (SELECT 1 FROM installment_payment_reversals v "
+                         "WHERE v.payment_id=installment_payments.id)"], [contract_id]
         if start:
             where.append("payment_date>=?")
             params.append(start)
@@ -294,7 +320,7 @@ _NET = "(r.amount + r.tax - coalesce(canc.amt, 0) - coalesce(paid.amt, 0))"
 _DUE = "(r.amount + r.tax - coalesce(canc.amt, 0))"
 
 _AGG_CTE = f"""
-WITH paid AS (SELECT row_id, sum(amount) AS amt FROM installment_payment_lines GROUP BY row_id),
+WITH paid AS (SELECT row_id, sum(amount) AS amt FROM installment_line_events GROUP BY row_id),
 canc AS (SELECT row_id, sum(amount) AS amt FROM installment_return_allocations GROUP BY row_id),
 back AS (SELECT contract_id, sum(principal) AS principal
          FROM installment_return_adjustments GROUP BY contract_id),

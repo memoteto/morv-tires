@@ -79,7 +79,7 @@ class DistributionDialog(Modal):
         super().__init__("توزيع أرباح فترة مقفلة", parent, size="medium")
         self.session, self.saved = session, None
         self._key = uuid.uuid4().hex
-        self._preview = None
+        self._preview, self._plan = None, ()
         con = session.con
         locked = ledger.locked_through(con)
         last = profit.latest_distribution(con)
@@ -98,8 +98,9 @@ class DistributionDialog(Modal):
         f.addRow("المبلغ الموزَّع *", self.amount)
         f.addRow("البيان *", self.memo)
         self.body.addLayout(f)
-        self.share_model = TupleModel([("الشريك", lambda row: row[0]), ("الحصة", lambda row: row[1])])
-        self.share_table = DocumentTableDialog.read_only_table(self.share_model, self.body, {0: 3, 1: 1})
+        self.share_model = TupleModel([("الشريك", lambda row: row[0]), ("الحصة", lambda row: row[1]),
+                                       ("المبلغ", lambda row: row[2]), ("المستند", lambda row: row[3])])
+        self.share_table = DocumentTableDialog.read_only_table(self.share_model, self.body, {0: 3, 1: 1, 2: 2, 3: 1})
         self.share_table.setMaximumHeight(LAYOUT["summary_table_row_height"] *
                                          (LAYOUT["summary_table_visible_rows"] + 1))
         self.through.textChanged.connect(self._refresh)
@@ -114,7 +115,8 @@ class DistributionDialog(Modal):
         self._refresh()
 
     def _refresh(self) -> None:
-        self._preview = None
+        self._preview, self._plan = None, ()
+        self.amount.setReadOnly(False)
         self.submit_btn.setEnabled(False)
         self.notice.show_message("")
         self.share_model.reset_rows([])
@@ -125,28 +127,56 @@ class DistributionDialog(Modal):
                               "لا يُوزَّع ربح فترة غير مقفلة؛ اقفل الفترة أولًا")
             return
         try:
-            p = profit.preview(self.session.con, self.through.text().strip())
+            self._plan = profit.plan(self.session.con, self.through.text().strip())
         except ProfitError as e:
             self.info.setText(str(e))
             return
-        self._preview = p
-        reserve = f"\nالاحتياطي {profit_rules.fmt_percent(p.reserve_bp)}%: {ltr(fmt(p.reserve_amount))}" if p.reserve_bp else ""
-        self.share_model.reset_rows([(name, profit_rules.fmt_percent(bp) + "%") for _, name, bp in p.shares])
+        p = self._preview = self._plan[-1]
         self.share_table.setVisible(bool(p.shares))
         self.share_table.columns.schedule()
-        self.info.setText(f"الفترة من {ltr(p.from_date)} · نتيجة الفترة {ltr(fmt(p.period_net))}\n"
-                          f"الحد الأقصى القابل للتوزيع {ltr(fmt(p.max_amount))}{reserve}")
+        if len(self._plan) > 1:                 # each document takes all the profit of its days, so nothing to edit
+            self.info.setText("تغيّرت الحصص داخل الفترة؛ يُرحَّل مستند مستقل لكل حصص:\n"
+                              + "\n".join(self._document_text(n, part) for n, part in enumerate(self._plan, start=1)))
+            self.amount.setText(fmt(self._total()).replace(",", ""))
+            self.amount.setReadOnly(True)
+            self._sync_submit()
+            return
+        reserve = f"\nالاحتياطي {profit_rules.fmt_percent(p.reserve_bp)}%: {ltr(fmt(p.reserve_amount))}" if p.reserve_bp else ""
+        changed = (f"\nالحصص هي السارية من {ltr(p.shares_from)}: لا ربح قابل للتوزيع قبلها"
+                   if p.shares_from > p.from_date else "")
+        self.info.setText(f"الفترة من {ltr(p.from_date)} إلى {ltr(p.through_date)} · نتيجة الفترة {ltr(fmt(p.period_net))}\n"
+                          f"الحد الأقصى القابل للتوزيع {ltr(fmt(p.max_amount))}{reserve}{changed}")
         self.amount.setText(fmt(p.max_amount).replace(",", ""))
         self._sync_submit()
+
+    @staticmethod
+    def _document_text(number: int, part) -> str:
+        reserve = f" · الاحتياطي {ltr(fmt(part.reserve_amount))}" if part.reserve_amount else ""
+        return (f"المستند {number}: من {ltr(part.from_date)} إلى {ltr(part.through_date)} · النتيجة "
+                f"{ltr(fmt(part.period_net))} · الموزَّع {ltr(fmt(part.max_amount))}{reserve}")
+
+    def _total(self) -> int:
+        return sum(part.max_amount for part in self._plan)
+
+    def _show_shares(self, amount: int | None) -> None:
+        """Every partner's part of every document; amount is what the only document distributes."""
+        rows = []
+        for n, part in enumerate(self._plan, start=1):
+            value = part.max_amount if len(self._plan) > 1 else amount
+            amounts = dict(profit_rules.split(value, [(pid, bp) for pid, _, bp in part.shares])) if value else {}
+            rows += [(name, profit_rules.fmt_percent(bp) + "%", fmt(amounts[pid]) if amounts else "—", str(n))
+                     for pid, name, bp in part.shares]
+        self.share_model.reset_rows(rows)
 
     def _sync_submit(self, *_args) -> None:
         p = self._preview
         if p is None:
             self.submit_btn.setEnabled(False)
             return
+        amount = None
         if not self.session.can("profit.manage"):
             reason = "لا تملك صلاحية توزيع الأرباح"
-        elif p.max_amount <= 0:
+        elif self._total() <= 0:
             reason = "لا يوجد ربح قابل للتوزيع"
         else:
             try:
@@ -156,12 +186,13 @@ class DistributionDialog(Modal):
             else:
                 if amount <= 0:
                     reason = "المبلغ المطلوب للتوزيع يجب أن يكون موجبًا"
-                elif amount > p.max_amount:
+                elif amount > self._total():
                     reason = "المبلغ يتجاوز الربح القابل للتوزيع"
                 elif not self.memo.text().strip():
                     reason = "البيان مطلوب"
                 else:
                     reason = ""
+        self._show_shares(amount if amount and 0 < amount <= self._total() else None)
         self.submit_btn.setEnabled(not reason)
         self.notice.show_message(reason, "warn")
 
@@ -174,13 +205,21 @@ class DistributionDialog(Modal):
         except MoneyError as e:
             self.notice.show_message(f"المبلغ: {e}")
             return
-        if not ask(self, "تأكيد التوزيع",
-                   f"سيُسجَّل توزيع {fmt(amount)} على الشركاء بنسبهم في حساباتهم الجارية. المتابعة؟",
-                   danger=True):
+        documents = len(self._plan)
+        text = (f"سيُسجَّل توزيع {fmt(amount)} على الشركاء بنسبهم في حساباتهم الجارية. المتابعة؟" if documents == 1 else
+                f"ستُسجَّل {documents} مستندات توزيع مستقلة بمجموع {fmt(amount)}، كلٌّ بحصص أيامه. المتابعة؟"
+                if documents > 2 else
+                f"سيُسجَّل مستندا توزيع مستقلان بمجموع {fmt(amount)}، كلٌّ بحصص أيامه. المتابعة؟")
+        if not ask(self, "تأكيد التوزيع", text, danger=True):
             return
         try:
+            if documents > 1:
+                self.saved = profit.distribute_plan(self.session.con, self.session.user, request_key=self._key,
+                                                    expected=self._plan, memo=self.memo.text())
+                self.accept()
+                return
             self.saved = profit.distribute(self.session.con, self.session.user, request_key=self._key,
-                                           through_date=self.through.text().strip(), amount=amount,
+                                           through_date=self._preview.through_date, amount=amount,
                                            memo=self.memo.text())
         except (ProfitError, ledger.LedgerError) as e:
             self.notice.show_message(str(e))

@@ -574,6 +574,32 @@ def _capture_sale_print_old_goods(win, session, app, out, tag, report, screen_h)
             _settle(app)
 
 
+def _capture_reversals(win, session, app, out, tag, report, screen_h):
+    """Old-goods resale history with its reverse dialog, and the instalment receipt reversal dialog."""
+    from morv.infra import old_goods
+    from morv.ui.receipt_dialogs import ReverseInstallmentReceiptDialog
+    from morv.ui.trade_in_dialog import OldGoodsHistoryDialog, ReverseOldGoodsSaleDialog
+    from morv.ui.widgets import dispose
+
+    con = session.con
+    held = old_goods.stock(con)
+    if not held:
+        raise RuntimeError("audit: no held old goods to resell")
+    done = old_goods.sell(con, session.user, request_key=f"audit-og-resale-{tag}", lines=[(held[0].id, 1, 90000)],
+                          method="cash")
+    payment = con.execute("SELECT coalesce(max(id), 1) FROM installment_payments").fetchone()[0]
+    for slug, make in (("history", lambda: OldGoodsHistoryDialog(session, win)),
+                       ("reverse", lambda: ReverseOldGoodsSaleDialog(session, done.id, win)),
+                       ("instalment_reverse", lambda: ReverseInstallmentReceiptDialog(session, payment, win))):
+        dlg = make()
+        try:
+            dlg.show()
+            _settle(app)
+            _capture_checked(dlg, app, out, f"dlg_reversal_{slug}_{tag}", report, dialog=True, screen_h=screen_h)
+        finally:
+            dispose(dlg, app)
+
+
 def _capture_return_old_goods(win, session, app, out, tag, report, screen_h):
     """The return dialog of an invoice that took old goods: the extra choice, whole-invoice and partial."""
     from morv.infra import sale_view
@@ -1522,6 +1548,9 @@ def _capture_guidance(win, app, out, tag, report, screen_h):
         ("guidance_old_confirm", Confirm("تأكيد الحركة", "• رصيد الحساب الدافع لا يكفي: «الصندوق» رصيده 3,500.00 "
                                          "والمطلوب 5,000.00 والعجز 1,500.00؛ ألغِ واختر حسابًا آخر أو عدّل المبلغ، أو "
                                          "تابع ليصبح الرصيد سالبًا\n\nهل تريد المتابعة؟", win, danger=True)),
+        ("restore_draft_confirm", Confirm(
+            "فواتير غير مرحّلة", "توجد فاتورة غير مرحّلة. الاستعادة تُغلق البرنامج وتُعيد تشغيله فتضيع مدخلاتها "
+            "نهائيًا. هل تريد المتابعة؟", win, danger=True)),
     ]
     for name, dlg in cases:
         try:
@@ -2079,7 +2108,7 @@ def _capture_damaged_restore(win, app, out, tag, report, height):
     items = [backup.BackupInfo(folder / f"morv_tires_20261224_09{n}000_000001_{kind}.mtb",
                                datetime(2026, 12, 24, 9, n), kind, True, 4_200_000 + n)
              for n, kind in ((30, "daily"), (15, "manual"), (0, "pre_migration"))]
-    for state in ("list", "error", "empty"):
+    for state in ("list", "error", "identity", "empty"):
         dlg = DamagedRestoreDialog(folder / "morv_tires.db", "الملف ليس قاعدة بيانات سليمة")
         try:
             dlg.model.beginResetModel()
@@ -2090,6 +2119,9 @@ def _capture_damaged_restore(win, app, out, tag, report, height):
                                f"{ltr(first.name)} · نسخة من {ltr('2026-12-24 09:30:00')} · سليمة · ترقية 80 · 99 جدول")
             if state == "error":
                 dlg.notice.show_message("لم تتم الاستعادة ولم يتغيّر شيء في بياناتك: كلمة المرور أو مفتاح الاسترداد غير صحيح")
+            if state == "identity":     # The unmatched-identity warning and the second explicit button
+                dlg.identity_warning.show_message(backup.IDENTITY_UNMATCHED, "warn")
+                dlg.restore_btn.setText(dlg.CONFIRM_TEXT)
             dlg.show()
             _capture_checked(dlg, app, out, f"dlg_damaged_restore_{state}_{tag}", report, dialog=True, screen_h=height)
         finally:
@@ -2265,6 +2297,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                         _capture_sale_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_sale_print_old_goods(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_return_old_goods(win, session, app, out, f"{w}x{h}_{mode}", report, h)
+                        _capture_reversals(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_purchase_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_purchase_requests(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_offer_search(win, session, app, out, f"{w}x{h}_{mode}", report, h)
@@ -2342,7 +2375,7 @@ def validate_capture_report(out, report, size, *, documents_only=False):
         if not documents_only:
             for state in ("normal", "error"):
                 required.add(f"dlg_login_{state}_{tag}")
-            for state in ("list", "error", "empty"):
+            for state in ("list", "error", "identity", "empty"):
                 required.add(f"dlg_damaged_restore_{state}_{tag}")
             for state in ("empty", "results", "no_match"):
                 required.add(f"dlg_global_search_{state}_{tag}")

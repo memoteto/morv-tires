@@ -2,10 +2,11 @@
 import hashlib
 import json
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import astuple, dataclass
 from datetime import date, timedelta
 
 from morv.core import profit_rules
+from morv.core.money import fmt
 from morv.core.text import ltr
 from morv.infra import income_statement, ledger, period_lock, settings
 from morv.infra.db.connection import transaction
@@ -33,6 +34,7 @@ class Preview:
     max_amount: int                # what may still go to partners after the reserve
     share_set_id: int
     shares: tuple[tuple[int, str, int], ...]     # (partner id, name, share bp)
+    shares_from: str = ""          # first day of the range whose profit these shares take
 
 
 @dataclass(frozen=True)
@@ -174,27 +176,56 @@ def _refuse_left_over_under_other_shares(con: sqlite3.Connection, last: tuple, e
                       f"ثم وزّع هذه الفترة{hint}")
 
 
-def _refuse_new_shares_inside(con: sqlite3.Connection, split: str, last: tuple | None) -> None:
-    """One set of shares serves a whole range, so the part before the change must be distributed first."""
-    cut = (date.fromisoformat(split) - timedelta(days=1)).isoformat()
-    head = f"اعتُمدت حصص جديدة تسري من {ltr(split)} داخل الفترة؛ لا يُوزَّع ربح فترتين بحصص واحدة. "
-    try:
-        before_change = preview(con, cut)
-    except ProfitError as e:
-        raise ProfitError(f"{head}ويمنع توزيع ما قبلها حتى {ltr(cut)} الآن: {e}. أزل هذا المانع ثم وزّع حتى "
-                          f"{ltr(cut)} كل الربح القابل للتوزيع، ثم وزّع الباقي") from e
-    if before_change.max_amount > 0:
-        raise ProfitError(f"{head}وزّع أولًا حتى {ltr(cut)} كل الربح القابل للتوزيع ثم وزّع الباقي")
-    nothing = f"{head}ولا يوجد ربح قابل للتوزيع حتى {ltr(cut)} (تستغرقه خسائر سابقة أو توزيعات سابقة). "
-    if last is None:
-        raise ProfitError(nothing + "ولا يوجد توزيع سابق يمكن عكسه، فلا يمكن توزيع ربح هذه الفترة قبل أن يقرر "
-                          "المالك طريقة تقطيعها بحسب الحصص؛ ويبقى الربح محفوظًا غير موزَّع")
-    raise ProfitError(nothing + f"اعكس آخر توزيع {ltr(last[1])} (حتى {ltr(last[2])}) ثم وزّع حتى {ltr(cut)} "
-                      "كل الربح القابل للتوزيع، ثم وزّع الباقي")
+def _day_before(day: str) -> str:
+    return (date.fromisoformat(day) - timedelta(days=1)).isoformat()
 
 
-def preview(con: sqlite3.Connection, through_date: str) -> Preview:
-    """What a distribution through that date would be; raises ProfitError when it cannot be made."""
+def _head(split: str) -> str:
+    return f"اعتُمدت حصص جديدة تسري من {ltr(split)} داخل الفترة؛ لا يُوزَّع ربح فترتين بحصص واحدة. "
+
+
+def _refuse_loss(head: str, loss: int, when: str, last: tuple | None = None, cut: str = "") -> None:
+    """Decision 100 (B): the partners agree who bears a trading loss; the program never decides."""
+    redo = ""
+    if last:
+        redo = (f". إن حمّلها الاتفاق لأصحاب الحصص السابقة: اعكس آخر توزيع {ltr(last[1])} (حتى {ltr(last[2])}) ثم "
+                f"وزّع حتى {ltr(cut)} ثم الباقي")
+    raise ProfitError(f"{head}بقيت خسارة قدرها {ltr(fmt(loss))} {when}، ولا تُحمَّل على شركاء آخرين تلقائيًا. يُمنع هذا "
+                      "التوزيع ويبقى الربح محفوظًا حتى تُحدَّد المسؤولية عن الخسارة وفق اتفاق الشركاء ويعتمدها "
+                      f"المحاسب{redo}")
+
+
+def _shares_in_use(con: sqlite3.Connection, effective: tuple, later: bool) -> tuple:
+    stopped = [name for _, name, _ in effective[2] if not con.execute(
+        "SELECT active FROM partners WHERE name = ?", (name,)).fetchone()[0]]
+    if stopped:
+        way = "فعّله قبل التوزيع وأوقفه بعده" if later else "اعتمد حصصًا جديدة"
+        raise ProfitError("في الحصص شريك موقوف (" + "، ".join(stopped) + f")؛ {way}")
+    return effective
+
+
+def _refuse_beyond_available(con: sqlite3.Connection, parts: tuple[Preview, ...], taken: int, opening_loss: int,
+                             through: str, locked: str) -> None:
+    """Decision 100 (E): a new distribution never exceeds the profit that is really available at approval.
+
+    A loss booked after the chosen end date, inside the closed periods, lowers what may be posted now; earlier
+    posted distributions are left alone and the loss is charged to nobody.
+    """
+    if through >= locked:
+        return
+    now = income_statement.build(con, BEGINNING, locked).net_result + opening_loss - taken
+    wanted = sum(p.reserve_amount + p.max_amount for p in parts)
+    if wanted > now:
+        raise ProfitError(f"الربح المتاح فعليًا حتى {ltr(locked)} هو {ltr(fmt(max(now, 0)))} وهو أقل من "
+                          f"{ltr(fmt(wanted))} المطلوب توزيعه حتى {ltr(through)} بسبب خسارة لاحقة. لا يُرحَّل توزيع "
+                          "جديد يتجاوز الربح المتاح؛ اختر نهاية الفترة المقفلة الأخيرة أو انتظر قرار المحاسب عن الخسارة")
+
+
+def plan(con: sqlite3.Connection, through_date: str) -> tuple[Preview, ...]:
+    """The distributions through that date, one per set of shares that earned a profit; or a refusal.
+
+    Each one takes the whole profit of its own days, so a later one assumes the earlier ones are posted in full.
+    """
     try:
         through = ledger.valid_date(through_date, "تاريخ نهاية الفترة")
     except ledger.LedgerError as e:
@@ -217,31 +248,62 @@ def preview(con: sqlite3.Connection, through_date: str) -> Preview:
     effective = shares_effective(con, from_date)
     if effective is None:
         raise ProfitError("لا توجد حصص شركاء معتمدة تسري على هذه الفترة")
-    stopped = [name for _, name, _ in effective[2] if not con.execute(
-        "SELECT active FROM partners WHERE name = ?", (name,)).fetchone()[0]]
-    if stopped:
-        raise ProfitError("في الحصص شريك موقوف (" + "، ".join(stopped) + ")؛ اعتمد حصصًا جديدة")
-    period_net = income_statement.build(con, from_date, through).net_result
-    cumulative = income_statement.build(con, BEGINNING, through).net_result
-    before = con.execute("SELECT coalesce(sum(amount + reserve_amount), 0) FROM profit_distributions d "
-                         "WHERE kind = 'distribution' AND NOT EXISTS "
-                         "(SELECT 1 FROM profit_distributions r WHERE r.reverses_id = d.id)").fetchone()[0]
-    # An opening loss sits on 3200, outside the income statement, and is absorbed before any distribution.
-    retained = con.execute("SELECT coalesce(sum(amount), 0) FROM active_opening_lines "
-                           "WHERE kind = 'retained'").fetchone()[0]
+    taken = con.execute("SELECT coalesce(sum(amount + reserve_amount), 0) FROM profit_distributions d "
+                        "WHERE kind = 'distribution' AND NOT EXISTS "
+                        "(SELECT 1 FROM profit_distributions r WHERE r.reverses_id = d.id)").fetchone()[0]
+    # An opening loss sits on 3200, outside the income statement, and is absorbed before any distribution. An
+    # opening profit is left alone: its owners are not recorded anywhere (decision 100, D).
+    opening_loss = min(0, con.execute("SELECT coalesce(sum(amount), 0) FROM active_opening_lines "
+                                      "WHERE kind = 'retained'").fetchone()[0])
     bp = reserve_bp(con)
-    pool = cumulative + min(retained, 0) - before
-    available = max(pool, 0)
-    reserve = min(profit_rules.reserve_for(period_net, bp), available)
-    max_amount = max(available - reserve, 0)
-    # A pool above the period result is profit left over from earlier ranges, distributed under earlier shares.
-    if max_amount and last and pool > period_net:
+    base = income_statement.build(con, BEGINNING, _day_before(from_date)).net_result
+    total = income_statement.build(con, BEGINNING, through).net_result
+    if total + opening_loss <= taken:
+        return (Preview(from_date, through, total - base, total, taken, bp, 0, 0, effective[0], effective[2], from_date),)
+    # Profit left over from earlier ranges is distributed under the shares of those ranges.
+    if last and base + opening_loss > taken:
         _refuse_left_over_under_other_shares(con, last, effective)
-    split = _split_day(con, effective[0], from_date, through) if max_amount else None
-    if split:
-        _refuse_new_shares_inside(con, split, last)
-    return Preview(from_date, through, period_net, cumulative, before, bp, reserve, max_amount, effective[0],
-                   effective[2])
+    parts: list[Preview] = []
+    start, start_net, reserve_net, held = from_date, base, base, 0
+    taken_before = taken
+    while True:
+        split = _split_day(con, effective[0], start, through)
+        end = _day_before(split) if split else through
+        problems = period_lock.blockers(con, end) if split else []
+        if problems:
+            raise ProfitError(f"{_head(split)}ويمنع حساب ما قبلها حتى {ltr(end)} الآن: " + "؛ ".join(problems)
+                              + ". أزل هذا المانع أولًا")
+        net = income_statement.build(con, BEGINNING, end).net_result
+        pool = net + opening_loss - taken - held
+        reserve = min(profit_rules.reserve_for(net - reserve_net, bp), max(pool, 0))
+        if pool < 0 and not split:
+            _refuse_loss(_head(start), -pool, f"من {ltr(start)} بعد تغيّر الحصص")
+        if pool < 0 and net < start_net:        # only an opening loss may pass from one set of shares to the next
+            _refuse_loss(_head(split), -pool, f"حتى {ltr(end)} من قبل تغيّر الحصص", None if parts else last, end)
+        if pool > reserve or not (split or parts):
+            effective = _shares_in_use(con, effective, bool(split)) if pool > reserve else effective
+            parts.append(Preview(from_date, end, net - base, net, taken, bp, held + reserve, max(pool - reserve, 0),
+                                 effective[0], effective[2], start))
+            taken, held = taken + held + pool, 0
+            from_date, base, reserve_net = split, net, net
+        elif pool > 0:
+            # The approved reserve takes all the profit of these days: the next document carries it to the reserve.
+            held, reserve_net = held + pool, net
+        if not split:
+            _refuse_beyond_available(con, tuple(parts), taken_before, opening_loss, through, locked)
+            return tuple(parts)
+        effective, start, start_net = shares_effective(con, split), split, net
+
+
+def preview(con: sqlite3.Connection, through_date: str) -> Preview:
+    """The one document of a range; refused when the range needs a document per set of shares (see plan)."""
+    parts = plan(con, through_date)
+    first = parts[0]
+    if len(parts) > 1 or first.through_date != through_date:
+        split = (date.fromisoformat(first.through_date) + timedelta(days=1)).isoformat()
+        raise ProfitError(f"{_head(split)}ربح قابل للتوزيع قدره {ltr(fmt(first.max_amount))} تحقّق قبل تغيّر الحصص ويخص "
+                          f"الحصص السابقة. وزّع أولًا حتى {ltr(first.through_date)} كل الربح القابل للتوزيع ثم وزّع الباقي")
+    return first
 
 
 def distribute(con: sqlite3.Connection, by, *, request_key: str, through_date: str, amount: int,
@@ -265,30 +327,58 @@ def distribute(con: sqlite3.Connection, by, *, request_key: str, through_date: s
         p = preview(con, through_date)
         if amount > p.max_amount:
             raise ProfitError("المبلغ يتجاوز الربح القابل للتوزيع بعد الخسائر السابقة والتوزيعات والاحتياطي")
-        accounts = dict(con.execute("SELECT id, current_account FROM partners").fetchall())
-        parts = profit_rules.split(amount, [(pid, bp) for pid, _, bp in p.shares])
-        today = date.today().isoformat()
-        new_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM profit_distributions").fetchone()[0]
-        number = f"PD-{today[:4]}-{new_id:06d}"
-        lines = [(EARNINGS, amount + p.reserve_amount, 0)]
-        if p.reserve_amount:
-            lines.append((RESERVE_ACCOUNT, 0, p.reserve_amount))
-        lines += [(accounts[pid], 0, part) for pid, part in parts if part]
-        try:
-            entry_id = ledger.post_entry(con, by, today, "profit_distribution", new_id,
-                                         f"توزيع أرباح {number} عن {p.from_date} إلى {p.through_date}: {memo}", lines)
-        except ledger.LedgerError as e:
-            raise ProfitError(str(e)) from e
-        con.execute(
-            "INSERT INTO profit_distributions (id, number, request_key, payload_hash, kind, from_date, through_date, "
-            "period_net, reserve_bp, reserve_amount, amount, share_set_id, memo, journal_entry_id, user_id) "
-            "VALUES (?,?,?,?,'distribution',?,?,?,?,?,?,?,?,?,?)",
-            (new_id, number, key, h, p.from_date, p.through_date, p.period_net, p.reserve_bp, p.reserve_amount,
-             amount, p.share_set_id, memo, entry_id, by.id))
-        bps = {pid: bp for pid, _, bp in p.shares}
-        con.executemany("INSERT INTO profit_distribution_lines (distribution_id, partner_id, share_bp, amount) "
-                        "VALUES (?,?,?,?)", [(new_id, pid, bps[pid], part) for pid, part in parts])
-        audit(con, by, "profit.distribute", "profit_distribution", new_id, f"{number} · {amount}")
+        return _post_document(con, by, key, h, p, amount, memo)
+
+
+def distribute_plan(con: sqlite3.Connection, by, *, request_key: str, expected: tuple[Preview, ...],
+                    memo: str) -> tuple[Posted, ...]:
+    """Posts every document of a reviewed plan in full, all or none; each one is reversed on its own."""
+    _require(con, by)
+    key = _key(request_key)
+    memo = (memo or "").strip()
+    if not memo:
+        raise ProfitError("البيان مطلوب")
+    if not expected or any(p.max_amount <= 0 for p in expected):
+        raise ProfitError("لا يوجد ربح قابل للتوزيع")
+    keys = [f"{key}:{n}" for n in range(1, len(expected) + 1)]
+    with transaction(con):
+        h = _digest("distribution-plan", [astuple(p) for p in expected], memo)
+        old = con.execute("SELECT id, number, amount, payload_hash FROM profit_distributions "
+                          f"WHERE request_key IN ({','.join('?' * len(keys))}) ORDER BY id", keys).fetchall()
+        if old:
+            if len(old) != len(keys) or any(row[3] != h for row in old):
+                raise ProfitError("مفتاح الطلب سبق استخدامه لتوزيع مختلف")
+            return tuple(Posted(row[0], row[1], row[2], True) for row in old)
+        if plan(con, expected[-1].through_date) != expected:
+            raise ProfitError("تغيّر حساب التوزيع بعد المعاينة؛ راجع المستندات من جديد قبل الاعتماد")
+        return tuple(_post_document(con, by, k, h, p, p.max_amount, memo) for k, p in zip(keys, expected, strict=True))
+
+
+def _post_document(con: sqlite3.Connection, by, key: str, h: str, p: Preview, amount: int, memo: str) -> Posted:
+    accounts = dict(con.execute("SELECT id, current_account FROM partners").fetchall())
+    parts = profit_rules.split(amount, [(pid, bp) for pid, _, bp in p.shares])
+    today = date.today().isoformat()
+    new_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM profit_distributions").fetchone()[0]
+    number = f"PD-{today[:4]}-{new_id:06d}"
+    lines = [(EARNINGS, amount + p.reserve_amount, 0)]
+    if p.reserve_amount:
+        lines.append((RESERVE_ACCOUNT, 0, p.reserve_amount))
+    lines += [(accounts[pid], 0, part) for pid, part in parts if part]
+    try:
+        entry_id = ledger.post_entry(con, by, today, "profit_distribution", new_id,
+                                     f"توزيع أرباح {number} عن {p.from_date} إلى {p.through_date}: {memo}", lines)
+    except ledger.LedgerError as e:
+        raise ProfitError(str(e)) from e
+    con.execute(
+        "INSERT INTO profit_distributions (id, number, request_key, payload_hash, kind, from_date, through_date, "
+        "period_net, reserve_bp, reserve_amount, amount, share_set_id, memo, journal_entry_id, user_id) "
+        "VALUES (?,?,?,?,'distribution',?,?,?,?,?,?,?,?,?,?)",
+        (new_id, number, key, h, p.from_date, p.through_date, p.period_net, p.reserve_bp, p.reserve_amount,
+         amount, p.share_set_id, memo, entry_id, by.id))
+    bps = {pid: bp for pid, _, bp in p.shares}
+    con.executemany("INSERT INTO profit_distribution_lines (distribution_id, partner_id, share_bp, amount) "
+                    "VALUES (?,?,?,?)", [(new_id, pid, bps[pid], part) for pid, part in parts])
+    audit(con, by, "profit.distribute", "profit_distribution", new_id, f"{number} · {amount}")
     return Posted(new_id, number, amount, False)
 
 

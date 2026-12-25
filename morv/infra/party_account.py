@@ -12,6 +12,7 @@ LABELS = {
     "customer_deposit": "العربون",
     "installment_contract": "عقود التقسيط",
     "installment_receipt": "تحصيلات الأقساط",
+    "installment_receipt_reversal": "عكس تحصيلات الأقساط",
     "purchase_invoice": "فواتير الشراء",
     "purchase_return": "مرتجعات الشراء",
     "supplier_payment": "سندات السداد",
@@ -27,6 +28,7 @@ _CUSTOMER = {
     "customer_deposit": (),
     "installment_contract": ("installments.manage",),
     "installment_receipt": ("installments.manage",),
+    "installment_receipt_reversal": ("installments.manage",),
     "opening_balance": (),
 }
 _SUPPLIER = {
@@ -73,9 +75,15 @@ _SQL = {
         "FROM installment_contracts c JOIN sales s ON s.id=c.sale_id WHERE c.customer_id=:party"
     ),
     "installment_receipt": (
-        "SELECT 'installment_receipt',p.id,p.number,p.payment_date,p.amount,'receipt',p.method,c.number,0,0,'',p.journal_entry_id "
+        "SELECT 'installment_receipt',p.id,p.number,p.payment_date,p.amount,'receipt',p.method,c.number,"
+        "EXISTS(SELECT 1 FROM installment_payment_reversals x WHERE x.payment_id=p.id),0,'',p.journal_entry_id "
         "FROM installment_contracts c JOIN installment_payments p ON p.contract_id=c.id "
         "WHERE c.customer_id=:party"
+    ),
+    "installment_receipt_reversal": (
+        "SELECT 'installment_receipt_reversal',v.id,v.number,v.reversal_date,p.amount,'reversal',p.method,p.number,0,0,"
+        "v.reason,v.journal_entry_id FROM installment_contracts c JOIN installment_payments p ON p.contract_id=c.id "
+        "JOIN installment_payment_reversals v ON v.payment_id=p.id WHERE c.customer_id=:party"
     ),
     "purchase_invoice": (
         "SELECT 'purchase_invoice',p.id,p.number,p.invoice_date,p.total,'invoice','',p.supplier_invoice_no,0,"
@@ -139,7 +147,8 @@ class Record:
         labels = {
             "sale": "فاتورة بيع", "sale_return": "مرتجع بيع",
             "customer_receipt": "سند قبض", "installment_contract": "عقد تقسيط",
-            "installment_receipt": "تحصيل قسط", "purchase_invoice": "فاتورة شراء",
+            "installment_receipt": "تحصيل قسط", "installment_receipt_reversal": "تحصيل قسط",
+            "purchase_invoice": "فاتورة شراء",
             "purchase_return": "مرتجع شراء", "supplier_payment": "سند سداد",
             "supplier_direct": "سداد مورد مباشر", "opening_balance": "رصيد افتتاحي",
         }
@@ -159,7 +168,7 @@ class Record:
 
     @property
     def reversible(self):
-        return (self.kind in ("customer_receipt", "customer_deposit", "purchase_return")
+        return (self.kind in ("customer_receipt", "customer_deposit", "purchase_return", "installment_receipt")
                 and self.variant != "reversal" and not self.reversed)
 
 
