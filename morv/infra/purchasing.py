@@ -8,7 +8,7 @@ from datetime import date, timedelta
 from morv.core import dot as dotmod, item_kinds
 from morv.core import money
 from morv.core import tax as taxmod
-from morv.infra import ledger, settings
+from morv.infra import items, ledger, settings
 from morv.infra import document_seals
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission
@@ -374,12 +374,15 @@ def _post_checked(con: sqlite3.Connection, by, c: _Checked) -> PostedInvoice:
 def _receive_line(con, by, inv_id: int, number: str, no: int, ln: PurchaseLine, recv_date: str,
                   invoice_share: int, freight_share: int, net_total: int, tax: LineTax) -> None:
     gross = ln.qty * ln.unit_cost
-    line_id = con.execute(
-        "INSERT INTO purchase_lines (invoice_id, line_no, item_id, dot, qty, unit_cost, line_total, "
-        "line_discount, invoice_share, freight_share, net_total, tax_base, tax_rate, tax_amount, "
-        "deductible_tax_amount) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        (inv_id, no, ln.item_id, ln.dot, ln.qty, ln.unit_cost, gross, ln.line_discount, invoice_share,
-         freight_share, net_total, tax.tax_base, tax.rate_bp, tax.tax_amount, tax.deductible_amount)).lastrowid
+    columns = ("invoice_id, line_no, item_id, dot, qty, unit_cost, line_total, line_discount, invoice_share, "
+               "freight_share, net_total, tax_base, tax_rate, tax_amount, deductible_tax_amount")
+    values = (inv_id, no, ln.item_id, ln.dot, ln.qty, ln.unit_cost, gross, ln.line_discount, invoice_share,
+              freight_share, net_total, tax.tax_base, tax.rate_bp, tax.tax_amount, tax.deductible_amount)
+    if items.has_name_snapshot(con, "purchase_lines"):
+        columns += ", item_name"
+        values += (items.live_name(con, ln.item_id),)
+    line_id = con.execute(f"INSERT INTO purchase_lines ({columns}) VALUES ({','.join('?' * len(values))})",
+                          values).lastrowid
     lot_id = con.execute(
         "INSERT INTO stock_lots (ref_no, item_id, purchase_line_id, dot, mfg_key, received_date, qty_received, "
         "qty_on_hand, purchase_unit_cost) VALUES (?,?,?,?,?,?,?,?,?)",

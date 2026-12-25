@@ -64,6 +64,15 @@ class IncomeStatementTest(unittest.TestCase):
         self.assertEqual(st.net_result, -1_500)
         self.assertEqual({line.code: line.amount for line in st.suspense}, {"2320": 700, "2330": 300})
 
+    def test_suspense_balances_are_those_at_the_end_of_the_period_not_today(self):
+        self.post("2026-11-04", "1110", "2320", 700)
+        self.post("2026-12-20", "1130", "2330", 300)       # a later movement must not reach November
+        self.post("2026-12-21", "2320", "1110", 200)       # a later release of part of the November overage
+        november = inc.build(self.con, "2026-11-01", "2026-11-30")
+        self.assertEqual({line.code: line.amount for line in november.suspense}, {"2320": 700})
+        december = inc.build(self.con, "2026-12-01", "2026-12-31")
+        self.assertEqual({line.code: line.amount for line in december.suspense}, {"2320": 500, "2330": 300})
+
     def test_balance_sheet_accounts_never_enter_the_statement(self):
         self.post("2026-11-03", "1210", "1110", 9_000)
         st = inc.build(self.con, "2026-11-01", "2026-11-30")

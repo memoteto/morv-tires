@@ -61,7 +61,11 @@ class FinancialDocumentSealsTest(unittest.TestCase):
         return tuple(self.con.iterdump())
 
     def business_rows(self):
-        return {t: self.con.execute(f"SELECT * FROM {t} ORDER BY id").fetchall() for t in PARENTS + CHILDREN}
+        """Every stored column except the item-name snapshot a later upgrade adds as an empty column."""
+        def columns(table):
+            return ",".join(r[1] for r in self.con.execute(f"PRAGMA table_info({table})") if r[1] != "item_name")
+        return {t: self.con.execute(f"SELECT {columns(t)} FROM {t} ORDER BY id").fetchall()
+                for t in PARENTS + CHILDREN}
 
     def clone(self, con, table):
         cols = [r[1] for r in con.execute(f"PRAGMA table_info({table})") if r[1] != "id"]

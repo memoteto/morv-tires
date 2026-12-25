@@ -57,6 +57,10 @@ class NrvAccountsMigrationTest(unittest.TestCase):
         for table in ("cost_allocations", "sale_return_lines"):
             cols[table] = ", ".join(r[1] for r in self.con.execute(f"PRAGMA table_info({table})")
                                     if r[1] != "writedown_released")
+        for table in ("sale_lines", "purchase_lines", "purchase_return_lines"):    # item_name: migration 0081
+            cols[table] = ", ".join(r[1] for r in self.con.execute(f"PRAGMA table_info({table})")
+                                    if r[1] != "item_name")
+        cols["sale_return_lines"] = ", ".join(c for c in cols["sale_return_lines"].split(", ") if c != "item_name")
         data = {t: self.con.execute(f"SELECT {cols.get(t, '*')} FROM {t} ORDER BY 1").fetchall() for t in TABLES}
         balances = self.con.execute(
             "SELECT l.account_code, sum(l.debit), sum(l.credit) FROM journal_lines l GROUP BY l.account_code "

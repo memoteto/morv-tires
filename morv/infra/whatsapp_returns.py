@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from morv.core.money import fmt
 from morv.core.whatsapp import WhatsAppError
 from morv.core.whatsapp_policy import configured_message, require_enabled
-from morv.infra import old_goods, shop, users, whatsapp, whatsapp_consents
+from morv.infra import items, old_goods, shop, users, whatsapp, whatsapp_consents
 from morv.infra.db.connection import read_snapshot
 from morv.infra.whatsapp_receipts import METHOD_LABELS
 
@@ -84,7 +84,7 @@ def _sale_document(con, document_id, *, historical=False):
         raise WhatsAppError("مرتجع البيع غير موجود أو لا يخص عميلًا مسجلًا ونشطًا")
     identity, number, party_id, name, day, total, tax, invoice, method, credit = row
     lines = tuple(ReturnItem(*r) for r in con.execute(
-        "SELECT i.name,l.qty,s.number,l.tax_amount,l.value "
+        f"SELECT {items.name_sql(con, 'sale_return_lines', 'l', 'i')},l.qty,s.number,l.tax_amount,l.value "
         "FROM sale_return_lines l JOIN sale_lines sl ON sl.id=l.sale_line_id "
         "JOIN items i ON i.id=sl.item_id JOIN sales s ON s.id=sl.sale_id "
         "WHERE l.return_id=? ORDER BY l.line_no", (document_id,)))
@@ -139,7 +139,8 @@ def _purchase_document(con, document_id, *, historical=False):
         raise WhatsAppError("مرتجع المشتريات غير موجود أو معكوس أو المورد موقوف")
     identity, number, party_id, name, day, amount, tax, credit_note, kind, reversed_ = row
     lines = tuple(ReturnItem(*r) for r in con.execute(
-        "SELECT i.name,l.qty,coalesce(nullif(p.supplier_invoice_no,''),p.number),l.tax_amount,NULL,coalesce(pl.dot,'') "
+        f"SELECT {items.name_sql(con, 'purchase_return_lines', 'l', 'i')},l.qty,"
+        "coalesce(nullif(p.supplier_invoice_no,''),p.number),l.tax_amount,NULL,coalesce(pl.dot,'') "
         "FROM purchase_return_lines l JOIN purchase_lines pl ON pl.id=l.purchase_line_id "
         "JOIN purchase_invoices p ON p.id=pl.invoice_id JOIN items i ON i.id=pl.item_id "
         "WHERE l.return_id=? ORDER BY l.line_no", (document_id,)))
