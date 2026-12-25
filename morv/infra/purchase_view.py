@@ -40,6 +40,7 @@ class InvoiceView:
     tax_total: int = 0
     prices_tax_inclusive: bool = False
     returned_book: int = 0       # value of the returned lines plus their deductible VAT share, reversals netted
+    unallocated_difference: int = 0   # settlement gap of returns that span several invoices; never split
 
     @property
     def settlement_difference(self) -> int:
@@ -47,15 +48,15 @@ class InvoiceView:
         return self.returned - self.returned_book
 
 
-def returned_amounts(con, invoice_ids) -> dict[int, tuple[int, int]]:
-    """Invoice -> (credited by the supplier, book value plus deductible VAT of its returned lines).
+def returned_amounts(con, invoice_ids) -> dict[int, tuple[int, int, int]]:
+    """Invoice -> (supplier credit, book value plus deductible VAT, unallocated gap) of its returns.
 
-    A return's settlement gap (credit minus book value and VAT) goes to the invoices of its lines in
-    proportion to their book value and VAT, rounded cumulatively in line order so the parts add up
-    exactly. A reversal subtracts what its original added.
+    A return on one invoice is exact: its settlement gap (credit minus book value and VAT) belongs to that
+    invoice. A return over several invoices is never split by an estimate: its lines count at book value
+    and its whole gap is reported as unallocated. A reversal subtracts what its original added.
     """
     wanted = set(invoice_ids)
-    out = {i: (0, 0) for i in wanted}
+    out = {i: (0, 0, 0) for i in wanted}
     if not wanted:
         return out
     marks = ",".join("?" * len(wanted))
@@ -71,15 +72,15 @@ def returned_amounts(con, invoice_ids) -> dict[int, tuple[int, int]]:
         by_return.setdefault(return_id, [kind, gap, []])[2].append((invoice_id, credit))
     for kind, gap, lines in by_return.values():
         sign = 1 if kind == "return" else -1
-        weight = sum(credit for _i, credit in lines)
-        before = running = 0
-        for no, (invoice_id, credit) in enumerate(lines):
-            running += credit
-            share = (gap * running // weight - gap * before // weight) if weight else (gap if no == 0 else 0)
-            before = running
+        shared = len({invoice_id for invoice_id, _c in lines}) > 1
+        for invoice_id, credit in lines:
             if invoice_id in out:
-                actual, book = out[invoice_id]
-                out[invoice_id] = (actual + sign * (credit + share), book + sign * credit)
+                actual, book, open_gap = out[invoice_id]
+                out[invoice_id] = (actual + sign * (credit + (0 if shared else gap)), book + sign * credit, open_gap)
+        if shared:
+            for invoice_id in {i for i, _c in lines} & wanted:
+                actual, book, open_gap = out[invoice_id]
+                out[invoice_id] = (actual, book, open_gap + sign * gap)
     return out
 
 
@@ -94,7 +95,7 @@ def list_invoices(con, query: str = "", limit: int = 300, offset: int = 0) -> li
         "FROM purchase_invoices p JOIN suppliers s ON s.id = p.supplier_id" + where +
         " ORDER BY p.id DESC LIMIT ? OFFSET ?", (*params, limit, offset)).fetchall()
     amounts = returned_amounts(con, [r[0] for r in rows])
-    return [(*r, *amounts[r[0]]) for r in rows]
+    return [(*r, *amounts[r[0]]) for r in rows]   # ..., returned, returned_book, unallocated_difference
 
 
 def count(con) -> int:
@@ -114,9 +115,9 @@ def get_invoice(con, invoice_id: int) -> InvoiceView:
         "l.line_discount, l.invoice_share, l.freight_share, l.net_total, l.tax_amount "
         "FROM purchase_lines l JOIN items i ON i.id = l.item_id WHERE l.invoice_id = ? ORDER BY l.line_no",
         (invoice_id,))]
-    returned, book = returned_amounts(con, [invoice_id])[invoice_id]
+    returned, book, unallocated = returned_amounts(con, [invoice_id])[invoice_id]
     return InvoiceView(h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], h[8] or "",
-                       returned, h[9], h[10], h[11], lines, h[12], bool(h[13]), book)
+                       returned, h[9], h[10], h[11], lines, h[12], bool(h[13]), book, unallocated)
 
 
 def supplier_totals(con, supplier_id: int) -> tuple[int, int]:
@@ -149,6 +150,9 @@ def invoice_document(con, identity, *, include_returns=False):
         if inv.settlement_difference:
             rows += [("total", ("فرق التسوية عن القيمة الدفترية", "", "", None, inv.settlement_difference)),
                      ("total", ("اعتماد المورد الفعلي", "", "", None, inv.returned))]
+        if inv.unallocated_difference:
+            rows.append(("total", ("فرق تسوية مرتجع يشمل فواتير أخرى غير موزع على الفواتير", "", "", None,
+                                   inv.unallocated_difference)))
         rows.append(("grand", ("الصافي بعد المرتجعات", "", "", None, inv.total - inv.returned)))
     table = reports.Table("email_purchase", f"بيان فاتورة شراء {inv.number}",
                    f"{inv.supplier_name} · مرجع المورد {inv.supplier_invoice_no} · {inv.invoice_date}"

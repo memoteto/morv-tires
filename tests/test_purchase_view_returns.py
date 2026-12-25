@@ -109,19 +109,35 @@ class PurchaseViewSettlementTest(Base):
         view = purchase_view.get_invoice(self.con, inv.id)
         self.assertEqual((view.returned, view.returned_book, view.settlement_difference), (0, 0, 0))
 
-    def test_one_return_over_two_invoices_splits_its_settlement_exactly(self):
+    def test_a_return_over_two_invoices_never_splits_its_settlement_gap(self):
         first = self.buy(self.tire, 3, 100000)
         line_a = self.line_id(self.tire)
         second = self.buy(self.tire, 4, 100000)
         line_b = self.line_id(self.tire)
-        purchase_returns.post_return(self.con, self.admin, request_key="vset-key-0005", supplier_id=self.sup,
-                                     lines=[ReturnLine(line_a, 1), ReturnLine(line_b, 2)], reason="عيب تصنيع",
-                                     return_date="2026-11-10", settlement_amount=299999,
-                                     settlement_reason="خصم متفق عليه")
+        r = purchase_returns.post_return(self.con, self.admin, request_key="vset-key-0005", supplier_id=self.sup,
+                                         lines=[ReturnLine(line_a, 1), ReturnLine(line_b, 2)], reason="عيب تصنيع",
+                                         return_date="2026-11-10", settlement_amount=299999,
+                                         settlement_reason="خصم متفق عليه")
         a, b = (purchase_view.get_invoice(self.con, i.id) for i in (first, second))
-        self.assertEqual((a.returned_book, b.returned_book), (100000, 200000))
-        self.assertEqual(a.returned + b.returned, 299999)
-        self.assertEqual((a.total - a.returned) + (b.total - b.returned), treasury.supplier_owed(self.con, self.sup))
+        # at book value, with the unallocated gap of the whole return named, never an estimated share of it
+        self.assertEqual((a.returned, a.returned_book, a.settlement_difference), (100000, 100000, 0))
+        self.assertEqual((b.returned, b.returned_book, b.settlement_difference), (200000, 200000, 0))
+        self.assertEqual((a.unallocated_difference, b.unallocated_difference), (-1, -1))
+        table = purchase_view.invoice_document(self.con, first.id, include_returns=True)[2]
+        self.assertTrue(any("غير موزع" in c[0] for _k, c in table.rows))
+        row = next(x for x in purchase_view.list_invoices(self.con) if x[0] == first.id)
+        self.assertEqual((row[6], row[7], row[8]), (100000, 100000, -1))
+        purchase_returns.reverse_return(self.con, self.admin, request_key="vset-rev-0005", return_id=r.id,
+                                        reason="رفض المورد")
+        self.assertEqual(purchase_view.get_invoice(self.con, first.id).unallocated_difference, 0)
+
+    def test_a_single_invoice_return_has_nothing_unallocated(self):
+        inv = self.buy(self.tire, 10, 100000)
+        purchase_returns.post_return(self.con, self.admin, request_key="vset-key-0006", supplier_id=self.sup,
+                                     lines=[ReturnLine(self.line_id(self.tire), 5)], reason="عيب تصنيع",
+                                     return_date="2026-11-10", settlement_amount=400000,
+                                     settlement_reason="خصم متفق عليه")
+        self.assertEqual(purchase_view.get_invoice(self.con, inv.id).unallocated_difference, 0)
 
 
 class PurchaseViewVatSettlementTest(VatBase):
