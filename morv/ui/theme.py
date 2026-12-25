@@ -134,7 +134,7 @@ QPushButton {{ background:{t['surface']}; border:1px solid {t['border_strong']};
 QPushButton#primary {{ background:{t['primary']}; color:{t['on_primary']}; border:0; font-weight:600; }}
 QPushButton#primary:disabled {{ background:{t['border']}; color:{t['muted']}; }}
 QPushButton#segment {{ min-height:34px; padding:0 12px; border-color:{t['border']}; color:{t['muted']}; }}
-QPushButton#segment:checked {{ background:{t['primary_soft']}; color:{t['primary']}; border-color:{t['primary']}; font-weight:600; }}
+QPushButton#segment:checked {{ background:{t['primary_soft']}; color:{t['total_text']}; border-color:{t['primary']}; font-weight:600; }}
 QPushButton#itemResult:checked {{ background:{t['primary_soft']}; border:1px solid {t['primary']}; }}
 QPushButton#choice {{ text-align:left; padding:0 16px; }}
 QPushButton#choice:checked {{ background:{t['primary_soft']}; border:2px solid {t['primary']}; color:{t['text']}; font-weight:600; }}
@@ -239,7 +239,7 @@ QLabel#noticeWarn {{ background:{t['warn_soft']}; color:{t['warn']}; border-radi
 QLabel#guidanceHeadline {{ font-size:17px; font-weight:700; }}
 QLabel#guidanceHeadline[kind="error"] {{ color:{t['danger']}; }}
 QLabel#guidanceHeadline[kind="warning"] {{ color:{t['warn']}; }}
-QLabel#guidanceHeadline[kind="info"] {{ color:{t['primary']}; }}
+QLabel#guidanceHeadline[kind="info"] {{ color:{t['total_text']}; }}
 QLabel#guidanceSubject {{ font-weight:700; }}
 QFrame#guidanceTile, QFrame#guidanceRows {{ background:{t['surface2']}; border:1px solid {t['border']}; border-radius:8px; }}
 QFrame#guidanceTile[emphasis="true"] {{ background:{t['danger_soft']}; border-color:{t['danger']}; }}
@@ -256,7 +256,7 @@ QLabel#costDown {{ color:{t['success']}; font-size:{t['fs']-2}px; }}
 QPushButton#stepperBtn {{ min-width:28px; max-width:28px; min-height:28px; max-height:28px;
                          padding:0; font-weight:700; }}
 QPushButton#stepperBtn[percentToggle="true"]:checked {{ background:{t['primary_soft']};
-                         color:{t['primary']}; border-color:{t['primary']}; }}
+                         color:{t['total_text']}; border-color:{t['primary']}; }}
 QLabel#keybox {{ font-family:'Courier New',monospace; font-size:22px; font-weight:700; letter-spacing:2px;
                  background:{t['surface2']}; border:2px dashed {t['border_strong']}; border-radius:12px; padding:16px; }}
 QWidget#wizSide {{ background:{t['side']}; }}
@@ -365,7 +365,7 @@ QLabel#kbd {{ background:{t['surface2']}; color:{t['muted']}; border:1px solid {
               padding:1px 6px; font-size:{t['fs']-3}px; }}
 QLabel#kbdOnPrimary {{ background:rgba(255,255,255,0.18); color:{t['on_primary']}; border:1px solid rgba(255,255,255,0.45);
                        border-radius:5px; padding:1px 6px; font-size:{t['fs']-3}px; }}
-QPushButton#link {{ background:transparent; border:0; color:{t['primary']}; min-height:28px; padding:0 6px; font-weight:600; }}
+QPushButton#link {{ background:transparent; border:0; color:{t['total_text']}; min-height:28px; padding:0 6px; font-weight:600; }}
 QPushButton#dangerLink {{ background:transparent; border:0; color:{t['danger']}; padding:0 8px; }}
 QFrame#segBar {{ background:{t['surface2']}; border:1px solid {t['border']}; border-radius:10px; }}
 QPushButton#tab {{ background:transparent; border:0; border-radius:8px; min-height:34px; padding:0 14px; color:{t['muted']}; }}
