@@ -29,6 +29,7 @@ class OpeningBalancesDialog(DocumentDraftDialog):
         self._key = uuid.uuid4().hex
         self.lines: list[OpeningLine] = []
         self._draft_rows = []
+        self._added_entry = None
         self.form.addWidget(muted("الأصول − الالتزامات = حقوق الملكية"))
         self.kind = QComboBox()
         for key, label in TYPES:
@@ -56,6 +57,10 @@ class OpeningBalancesDialog(DocumentDraftDialog):
         ])
         self.add_totals(["الأصول", "الالتزامات", "حقوق الملكية", "الفرق"])
         self.kind.currentIndexChanged.connect(self._fill_targets)
+        for editor in (self.amount, self.qty, self.unit_cost, self.dot):
+            editor.textChanged.connect(self._entry_edited)
+        for combo in (self.kind, self.target):
+            combo.currentIndexChanged.connect(self._entry_edited)
         self.undo_button = icon_button("حذف آخر سطر", "fa6-trash-can")
         self.undo_button.clicked.connect(self.remove_last)
         self.line_actions.addWidget(self.undo_button)
@@ -83,6 +88,12 @@ class OpeningBalancesDialog(DocumentDraftDialog):
         self.columns.schedule()
         self.summary.setText(f"أسطر الأرصدة: {len(self.lines)}" if self.lines else "لم تُضف أسطر بعد.")
 
+    def _entry(self) -> tuple:
+        """What the entry fields hold now: kind, target and the value fields that apply to the kind."""
+        kind = self.kind.currentData()
+        editors = (self.qty, self.unit_cost, self.dot) if kind == "inventory" else (self.amount,)
+        return kind, self.target.currentData(), *(editor.text().strip() for editor in editors)
+
     def add_line(self) -> None:
         kind, key = self.kind.currentData(), self.target.currentData()
         if key is None and kind != "retained":
@@ -109,6 +120,7 @@ class OpeningBalancesDialog(DocumentDraftDialog):
             self.field_error(self.unit_cost if kind == "inventory" else self.amount, str(e))
             return
         self.lines.append(line)
+        self._added_entry = self._entry()
         amount = line.qty * line.unit_cost if kind == "inventory" else line.amount
         detail = (f"{line.qty} × {fmt(line.unit_cost)} · DOT {line.dot or '—'}"
                   if kind == "inventory" else "—")
@@ -124,7 +136,23 @@ class OpeningBalancesDialog(DocumentDraftDialog):
             self._draft_rows.pop()
             self._invalidate()
 
+    def _refuse_unadded_line(self) -> bool:
+        """A line typed but never added would be left out of the review or the posting: stop and say so."""
+        entry = self._entry()
+        if not (self.lines and any(entry[2:]) and entry != self._added_entry):
+            return False
+        self._invalidate()
+        self.notice.show_message("في الحقول سطر مكتوب لم يُضف إلى الأرصدة؛ اضغط «إضافة السطر» لتضمينه "
+                                 "أو امسح قيمته ثم عاين")
+        return True
+
+    def _entry_edited(self, *_args) -> None:
+        if self.previewed:
+            self._invalidate()
+
     def review(self) -> None:
+        if self._refuse_unadded_line():
+            return
         if not self.lines:
             self.add_line()
         if not self.lines:
@@ -149,6 +177,8 @@ class OpeningBalancesDialog(DocumentDraftDialog):
         self.post_btn.setEnabled(self.previewed)
 
     def save(self) -> None:
+        if self._refuse_unadded_line():
+            return
         if not self.previewed:
             self.notice.show_message("عاين القيود وتأكد من التوازن أولًا")
             return

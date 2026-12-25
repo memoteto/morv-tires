@@ -66,6 +66,33 @@ def _cannot_back_up(argv, error) -> int:
                           "وأبلغ الدعم الفني.")
 
 
+def _restore_damaged(argv, license_gate, reason) -> int:
+    """Before login: offers the verified restore of a damaged database, then starts the program again."""
+    from PySide6.QtWidgets import QApplication, QDialog
+
+    from morv.infra import paths
+    from morv.infra.logs import log
+    from morv.ui import theme
+    from morv.ui.damaged_restore import DamagedRestoreDialog
+    from morv.ui.widgets import dispose
+
+    log.error("قاعدة بيانات المحل تالفة: %s", reason)
+    app = QApplication.instance() or QApplication(argv)
+    theme.load_bundled_fonts()
+    theme.apply(app)
+    dlg = DamagedRestoreDialog(paths.db_path(), reason, license_gate)
+    try:
+        accepted = dlg.exec() == QDialog.DialogCode.Accepted
+        kept = dlg.kept
+    finally:
+        dispose(dlg, app)
+    if not accepted:
+        return 1
+    log.info("استُعيدت بيانات تالفة؛ نسخة الفحص: %s", kept)
+    _relaunch()
+    return 0
+
+
 def _relaunch() -> None:
     if getattr(sys, "frozen", False):
         subprocess.Popen([sys.executable])
@@ -199,7 +226,7 @@ def _run(argv, license_gate) -> int:
 
     from morv.core.licensing import LicenseError
     from morv.infra import paths
-    from morv.infra.backup import BackupError
+    from morv.infra.backup import BackupError, database_damage, recover_interrupted_restore
     from morv.infra.db.bootstrap import open_main_db
     from morv.infra.db.connection import UnsafeDatabase
     from morv.infra.db.migrator import MigrationError
@@ -216,6 +243,13 @@ def _run(argv, license_gate) -> int:
                               "نسخة أخرى من البرنامج تعمل على بيانات المحل نفسها. أغلقها أولًا، "
                               "فتشغيل نسختين قد يُتلف البيانات.")
     _mark(log, "logging_ready")
+    try:
+        recovered = recover_interrupted_restore(paths.db_path())
+    except BackupError as e:
+        log.exception("تعذّر إكمال استعادة منقطعة")
+        return _startup_error(argv, "استعادة غير مكتملة", f"{e}\n\nلم يتغيّر شيء في بياناتك.")
+    if recovered:
+        log.warning("استعادة انقطعت في المرة السابقة: %s", recovered)
     from morv.infra.license_state import trial_data_dir
 
     trial_demo = license_gate is not None and paths.data_dir().resolve() == trial_data_dir().resolve()
@@ -233,6 +267,10 @@ def _run(argv, license_gate) -> int:
             log.info("Abandoned WhatsApp PDF staging folders removed: %s", removed)
     except WhatsAppError:
         log.warning("تعذر تنظيف بعض ملفات واتساب المؤقتة؛ لم تُمس ملفات المستخدم")
+    offer_restore = not selfcheck and not trial_demo
+    damage = database_damage(paths.db_path()) if offer_restore else None
+    if damage:
+        return _restore_damaged(argv, license_gate, damage)
     try:
         con = open_main_db(license_gate=license_gate)
     except LicenseError as e:
@@ -244,6 +282,9 @@ def _run(argv, license_gate) -> int:
         return _cannot_back_up(argv, e)
     except (MigrationError, UnsafeDatabase, sqlite3.DatabaseError, OSError) as e:
         log.exception("تعذّر فتح قاعدة البيانات")
+        damage = database_damage(paths.db_path()) if offer_restore else None
+        if damage:
+            return _restore_damaged(argv, license_gate, damage)
         return _cannot_open(argv, e)
     _mark(log, "db_opened")
     if selfcheck:

@@ -117,7 +117,7 @@ class ItemsPage(ListPage):
 
     def fetch(self, con, query, filter_key, offset):
         kind = filter_key if filter_key in items.KINDS else None
-        return items.search(con, query, kind=kind, include_inactive=filter_key == "inactive", offset=offset)
+        return items.search(con, query, kind=kind, only_inactive=filter_key == "inactive", offset=offset)
 
     def total(self) -> str:
         return f"{items.count(self.session.con)} صنف نشط"

@@ -1,6 +1,7 @@
 """Backup engine: encrypted copies, retention, USB, restore test and real restore."""
 import errno
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -38,6 +39,22 @@ PROOF_CANDIDATES = 3      # How many old backups to try when proving the device 
 _RELINK_HINT = "أعد ربط الجهاز بكلمة مرور النسخ من الإعدادات ← النسخ الاحتياطي"
 _BUSY = "قاعدة البيانات مفتوحة في نافذة أو برنامج آخر؛ أغلقه ثم أعد المحاولة"
 _SAFETY_UNVERIFIED = "تعذّر التحقق من نسخة الأمان التي حُفظت قبل الاستعادة؛ بقيت للفحص في مجلد النسخ"
+_RESTORE_DISK_FULL = "لا توجد مساحة كافية على القرص لإتمام الاستعادة؛ لم يتغيّر شيء في بياناتك"
+_OTHER_SHOP = ("هذه النسخة تخص محلًّا آخر أو جهازًا بمفتاح مختلف، فلم تُستعد ولم يتغيّر شيء في بياناتك. "
+               "اختر نسخة هذا المحل")
+IDENTITY_UNMATCHED = ("تحذير: تعذّر التأكد أن هذه النسخة تخص هذا المحل، لأن مفتاح الجهاز مفقود وبيانات المحل الحالية "
+                      "لا يمكن قراءتها. كلمة المرور صحيحة لكن لا دليل آخر على المحل. "
+                      "لا تتابع إلا إن كنت متأكدًا أنها نسخة هذا المحل؛ يُحفظ الملف التالف كما هو")
+RESTORE_HELD = ("تعذّر الوصول إلى ملف البيانات أو سجله لأن برنامجًا آخر يستخدمه (كمضاد الفيروسات أو نسخة أخرى "
+                "من البرنامج)؛ أغلقه ثم أعد المحاولة. لم يتغيّر شيء في بياناتك")
+SWAP_PENDING = ("تعذّر إكمال آخر خطوة من الاستعادة الآن وبياناتك محفوظة؛ أغلق ما يحتجز الملفات وأعد تشغيل "
+                "البرنامج فيُكمل ما بقي تلقائيًا")
+PLAIN_REFUSED = ("الاستعادة قبل الدخول تقبل النسخ المشفّرة (.mtb) فقط، لأن النسخة غير المشفّرة لا يمكن التحقق "
+                  "أنها من هذا المحل. اختر نسخة مشفّرة؛ لم يتغيّر شيء في بياناتك")
+_NOT_DAMAGED = "قاعدة بيانات المحل سليمة؛ لا حاجة للاستعادة قبل الدخول"
+_ASIDE = ".restore-aside"
+_INTENT = ".restore-intent"
+_INTENT_UNREADABLE = "تعذّر إكمال استعادة انقطعت أو التراجع عنها؛ لم تُفتح القاعدة. أبلغ الدعم الفني"
 RESTORE_TEST_DAYS = 7
 STALE_DAYS = 2
 OFF_DEVICE_STALE_DAYS = 7      # RPO for the copy that survives losing the machine
@@ -110,7 +127,7 @@ def verify_db_file(path) -> tuple:
             row = con.execute("SELECT v FROM app_meta WHERE k='app_id'").fetchone()
             if not row or row[0] != APP_ID:
                 return False, "ليست نسخة من قاعدة Morv Tires"
-            broken = con.execute("PRAGMA foreign_key_check").fetchall()
+            broken = migrator.foreign_key_problems(con)
             if broken:
                 where = "، ".join(sorted({str(r[0]) for r in broken})[:3])
                 return False, f"علاقات مكسورة في {ltr(str(len(broken)))} سطرًا ({where})"
@@ -125,6 +142,12 @@ def verify_db_file(path) -> tuple:
             con.close()
     except sqlite3.DatabaseError as e:
         return False, f"الملف تالف أو ليس قاعدة SQLite: {e}"
+
+
+def dangling_audit_rows(con) -> int:
+    """Old audit rows whose user is absent from the data: reported only, the trail is never rewritten."""
+    return con.execute("SELECT count(*) FROM audit_log a WHERE a.user_id IS NOT NULL "
+                       "AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = a.user_id)").fetchone()[0]
 
 
 def _record(con, action, kind, started, result: BackupResult, username=None) -> None:
@@ -334,6 +357,13 @@ def _write_backup(con, kind, dest, key_material) -> BackupResult:
         _discard(tmp)
         _discard(part)
         _in_flight.difference_update(mine)
+
+
+def _held(e: BaseException) -> bool:
+    """A file another program holds open without sharing: Windows sharing violation, or no access."""
+    return isinstance(e, PermissionError) or (
+        isinstance(e, OSError) and (e.errno in (errno.EACCES, errno.EPERM, errno.EBUSY)
+                                    or getattr(e, "winerror", None) in (5, 32, 33)))
 
 
 def _disk_full(e: BaseException) -> bool:
@@ -843,7 +873,8 @@ def _sweep_restore_leftovers(con) -> list[Path]:
         return []
     staged = Path(source).with_name(Path(source).name + ".restore-new")
     removed = []
-    for p in (staged, vault.part_path(staged), *_sidecars(staged)):
+    asides = [f.with_name(f.name + _ASIDE) for f in _sidecars(Path(source))]
+    for p in (staged, vault.part_path(staged), *_sidecars(staged), *asides):
         try:
             if p.resolve() in _in_flight:
                 continue
@@ -906,11 +937,61 @@ def _settle_live_db(db: Path) -> bool:
     return True
 
 
-def _keep_damaged(db: Path, stamp: str) -> None:
+def database_damage(db) -> str | None:
+    """Why the shop database cannot be trusted; None when whole, absent, or another program's file."""
+    path = Path(db)
+    try:
+        if not path.is_file() or path.stat().st_size == 0:
+            return None
+        with open(path, "rb") as f:
+            header = f.read(16)
+        if header != b"SQLite format 3\x00":
+            return "الملف ليس قاعدة بيانات سليمة"
+        with closing(sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True, timeout=3)) as con:
+            check = con.execute("PRAGMA quick_check").fetchone()[0]
+            if check != "ok":
+                return f"فحص السلامة فشل: {check}"
+            con.execute("SELECT v FROM app_meta WHERE k='app_id'").fetchone()
+    except sqlite3.OperationalError as e:
+        return None if _locked_or_foreign(e) else f"الملف تالف: {e}"
+    except sqlite3.DatabaseError as e:
+        return f"الملف تالف: {e}"
+    except OSError:
+        return None
+    return None
+
+
+def _locked_or_foreign(e: sqlite3.OperationalError) -> bool:
+    """A busy file, or a database with no Morv tables, is not proof of damage."""
+    text = str(e).lower()
+    return any(word in text for word in ("locked", "busy", "no such table", "unable to open", "disk i/o"))
+
+
+def _discard_partial(path: Path) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _keep_damaged(db: Path, stamp: str) -> Path:
+    """Copies the damaged files into backups and reads each back; one retry, then the restore stops."""
     sdir = private_files.directory(db.parent / "backups")
-    for f in (db, *_sidecars(db)):
-        if f.exists():
-            private_files.copy_plain(f, sdir / f"damaged_{stamp}_{f.name}", metadata=True)
+    for attempt in (stamp, datetime.now().strftime("%Y%m%d_%H%M%S_%f")):
+        whole = True
+        for f in (db, *_sidecars(db)):
+            if not f.exists():
+                continue
+            out = sdir / f"damaged_{attempt}_{f.name}"
+            try:
+                private_files.copy_plain(f, out, metadata=True)
+            except BaseException:                          # A half copy would only fill the disk further
+                _discard_partial(out)
+                raise
+            whole = whole and _sha256(out) == _sha256(f)
+        if whole:
+            return sdir / f"damaged_{attempt}_{db.name}"
+    raise BackupError(_SAFETY_UNVERIFIED)
 
 
 def _protect_restored_consents(staged: Path) -> None:
@@ -1017,27 +1098,175 @@ def _save_safety(db: Path, sdir: Path, stamp: str, encrypted: bool, dek, ring) -
     return safety, _sha256(safety) == _sha256(db)           # The way back, even if the live data are themselves damaged
 
 
+def _shop_fingerprint(db: Path) -> str | None:
+    """The key fingerprint kept in the live data, when its settings can still be read."""
+    try:
+        with closing(sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True, timeout=3)) as con:
+            raw = settings.get(con, "backup.keyring", "")
+        return json.loads(raw).get("fp") if raw else None
+    except (sqlite3.Error, ValueError, AttributeError, OSError):
+        return None
+
+
+class IdentityUnmatched(BackupError):
+    """The secret is right but nothing left can prove the copy belongs to this shop: confirm to go on."""
+
+
+def _require_same_shop(dek: bytes, db: Path, confirmed: bool = False) -> bool:
+    """Refuses another shop's copy; False means the identity was unmatched and the user confirmed it."""
+    device = keystore.load_dek()
+    if device is not None:
+        same = hmac.compare_digest(device, dek)
+    else:
+        known = _shop_fingerprint(db)
+        if known is None:
+            if not confirmed:
+                raise IdentityUnmatched(IDENTITY_UNMATCHED)
+            return False
+        same = hmac.compare_digest(known, vault.fingerprint(dek))
+    if not same:
+        raise BackupError(_OTHER_SHOP)
+    return True
+
+
+def _record_recovery(staged: Path, src: Path, kept: Path, matched: bool = True) -> None:
+    """The restore's audit row goes into the staged copy, so the swap carries it atomically."""
+    detail = f"استعادة قاعدة تالفة قبل الدخول من {src.name} (نسخة الفحص: {kept.name})"
+    if not matched:
+        detail += " - لم تُطابَق هوية المحل وأكّد المستخدم المتابعة"
+    with closing(open_db(staged)) as con:
+        with transaction(con):
+            users_db.audit(con, None, "backup.restore", None, None, detail)
+    if not _settle_live_db(staged):
+        raise BackupError("تعذّر تثبيت سجل الاستعادة في النسخة المستعادة")
+    ok, why = verify_db_file(staged)
+    if not ok:
+        raise BackupError(why)
+
+
+def _intent_path(db: Path) -> Path:
+    return db.with_name(db.name + _INTENT)
+
+
+def _write_intent(db: Path, digest: str, names: list[str]) -> None:
+    """The durable note, written before any live file moves, that lets start-up finish or undo a swap."""
+    marker = _intent_path(db)
+    part = marker.with_name(marker.name + ".part")
+    try:
+        with private_files.open_output(part, "w", encoding="utf-8") as out:
+            json.dump({"sha256": digest, "aside": names}, out)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(part, marker)
+    except BaseException:
+        _discard_partial(part)
+        raise
+    _fsync_dir(db.parent)
+
+
+def _forget_intent(db: Path) -> None:
+    _intent_path(db).unlink(missing_ok=True)
+    _fsync_dir(db.parent)
+
+
+def _finish_swap(db: Path) -> None:
+    """After the swap: no log file of the old database may stay beside the new one, then the note goes."""
+    for f in _sidecars(db):
+        f.unlink(missing_ok=True)
+        f.with_name(f.name + _ASIDE).unlink(missing_ok=True)
+    _fsync_dir(db.parent)
+    _forget_intent(db)
+
+
+def _undo_swap(db: Path) -> None:
+    for f in _sidecars(db):
+        aside = f.with_name(f.name + _ASIDE)
+        if aside.exists():
+            os.replace(aside, f)               # The old log wins over anything created since
+    _fsync_dir(db.parent)
+    _discard(db.with_name(db.name + ".restore-new"))
+    _forget_intent(db)
+
+
+def recover_interrupted_restore(db) -> str | None:
+    """Finishes or undoes a swap a stop interrupted; runs before anything opens the database."""
+    db = Path(db)
+    marker = _intent_path(db)
+    if not marker.exists():
+        return None
+    try:
+        digest = json.loads(marker.read_text(encoding="utf-8"))["sha256"]
+        if not isinstance(digest, str):
+            raise ValueError("digest")
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        raise BackupError(_INTENT_UNREADABLE) from e
+    staged = db.with_name(db.name + ".restore-new")
+    done = not staged.exists() and db.is_file() and _sha256(db) == digest
+    try:
+        if done:
+            _finish_swap(db)
+        else:
+            _undo_swap(db)
+    except OSError as e:
+        raise BackupError(f"{_INTENT_UNREADABLE}: {e}") from e
+    return "completed" if done else "rolled_back"
+
+
+def _swap_in(db: Path, staged: Path) -> None:
+    """Journals the swap, sets the log files aside, swaps the file in; a failure undoes or finishes it."""
+    present = [f for f in _sidecars(db) if f.exists()]
+    _write_intent(db, _sha256(staged), [f.name for f in present])
+    swapped = False
+    try:
+        for f in present:
+            os.replace(f, f.with_name(f.name + _ASIDE))
+        _fsync_dir(db.parent)
+        os.replace(staged, db)
+        swapped = True
+        _fsync_dir(db.parent)
+    except BaseException:
+        try:
+            if swapped:
+                _finish_swap(db)
+            else:
+                _undo_swap(db)
+        except OSError as stuck:                 # The note stays, so the next start completes it
+            raise BackupError(SWAP_PENDING) from stuck
+        raise
+    _finish_swap(db)
+
+
 def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | None = None,
-                 *, license_gate: LicenseGate | None = None, by: User | None = None) -> Path | None:
+                 *, license_gate: LicenseGate | None = None, by: User | None = None,
+                 recovery: bool = False, identity_confirmed: bool = False) -> Path | None:
+    """recovery: a damaged live database, replaced on the typed secret alone and never settled."""
     license_gate = resolve_license_gate(db_path, license_gate)
     _require_restore_license(license_gate)
     db = Path(db_path)
-    _require_restore_permission(db, by)
+    recover_interrupted_restore(db)
+    if not recovery:
+        _require_restore_permission(db, by)
     src = Path(backup_path)
     encrypted = src.suffix == vault.EXT
+    if recovery and not encrypted:
+        raise BackupError(PLAIN_REFUSED)
     staged = db.with_name(db.name + ".restore-new")
-    mine = {p.resolve() for p in (staged, vault.part_path(staged), *_sidecars(staged))}
+    mine = {p.resolve() for p in (staged, vault.part_path(staged), *_sidecars(staged),
+                                  *(f.with_name(f.name + _ASIDE) for f in _sidecars(db)))}
     _in_flight.update(mine)
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     safety = None
     try:
         _discard(staged)                                   # Leftovers of an interrupted attempt
         ring = None
+        matched = True
         if encrypted:
             header = vault.open_vault(src, staged, dek=dek, secret=secret)
             ring = header["keyring"]
             if dek is None:
                 dek = vault.unlock(ring, secret)
+            if recovery:
+                matched = _require_same_shop(dek, db, identity_confirmed)
         else:
             private_files.copy_plain(src, staged)
         ok, detail = verify_db_file(staged)
@@ -1047,10 +1276,15 @@ def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | N
         _protect_restored_email(staged)
         for f in _sidecars(staged):
             f.unlink(missing_ok=True)
-        _fsync(staged)
         # Admit the replacement before touching live files; once admitted, complete it atomically.
         _require_restore_license(license_gate)
-        if db.exists():
+        if recovery:
+            if db.exists():
+                safety = _keep_damaged(db, stamp)
+                _record_recovery(staged, src, safety, matched)
+                for f in _sidecars(staged):
+                    f.unlink(missing_ok=True)
+        elif db.exists():
             if not _settle_live_db(db):
                 _keep_damaged(db, stamp)
             elif _has_users(db):                           # A database with no users is a new device: no safety copy needed
@@ -1061,11 +1295,14 @@ def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | N
                                                   encrypted, dek, ring)
                 if not sealed:
                     raise BackupError(_SAFETY_UNVERIFIED)
-            for f in _sidecars(db):                        # Empty after the merge, or kept beside the corrupt one
-                f.unlink(missing_ok=True)
-        os.replace(staged, db)
+        _fsync(staged)
+        _swap_in(db, staged)
     except BaseException as e:
         _discard(staged)
+        if _disk_full(e):
+            raise BackupError(_RESTORE_DISK_FULL) from e
+        if _held(e):
+            raise BackupError(RESTORE_HELD) from e
         if isinstance(e, (OSError, sqlite3.Error)):
             raise BackupError(f"تعذّرت الاستعادة: {e}") from e
         raise
@@ -1077,8 +1314,26 @@ def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | N
             _save_device_key(dek)
         except BackupError as e:
             log.warning("استُعيدت البيانات لكن تعذّر حفظ مفتاح الجهاز: %s", e)
-    _record_restore(db, by, src, safety)                   # Last: its failure is reported only after the restore is whole
+    if not recovery:
+        _record_restore(db, by, src, safety)               # Last: its failure is reported only after the restore is whole
     return safety
+
+
+def restore_damaged(db_path, backup_path, secret: str, *, license_gate: LicenseGate | None = None,
+                    identity_confirmed: bool = False) -> Path:
+    """Swaps a damaged shop database for a verified copy and returns the kept damaged copy."""
+    if database_damage(db_path) is None:
+        try:
+            open(db_path, "rb").close()          # A file held without sharing cannot be diagnosed: not "healthy"
+        except OSError as e:
+            if _held(e):
+                raise BackupError(RESTORE_HELD) from e
+        raise BackupError(_NOT_DAMAGED)
+    kept = restore_file(db_path, backup_path, secret=secret or None, license_gate=license_gate,
+                        recovery=True, identity_confirmed=identity_confirmed)
+    if kept is None:
+        raise BackupError(_NOT_DAMAGED)
+    return kept
 
 
 def _has_users(db_path) -> bool:
@@ -1230,6 +1485,11 @@ def health(con) -> tuple[str, str]:
     if odd:
         more = f" (و{ltr(str(len(odd) - 1))} غيره)" if len(odd) > 1 else ""
         note = f"ملف نسخة باسم غير صالح: {ltr(odd[0].name)}{more}؛ لا يُحتسب ولم يُحذف"
+
+    dangling = dangling_audit_rows(con)
+    if dangling:
+        note += (" · " if note else "") + (f"سجل العمليات فيه {ltr(str(dangling))} سطرًا لمستخدم غير موجود في البيانات؛ "
+                                           "بقي كما كُتب ولا يمنع النسخ")
 
     def warned(level: str, text: str) -> tuple[str, str]:
         return level, f"{text} · {note}" if note else text

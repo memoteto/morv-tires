@@ -14,7 +14,8 @@ from morv.infra import inventory, items
 from morv.ui import icons
 from morv.ui.inventory_page import ItemDialog
 from morv.ui.invoice_lines import wrapping_line_label
-from morv.ui.widgets import ICON_MUTED, SEARCH_RESULTS, PopupEscape, chip, more_results_hint, muted, trail_icon
+from morv.ui.widgets import (ICON_MUTED, SEARCH_RESULTS, PopupEscape, PressTracking, chip, more_results_hint, muted,
+                             trail_icon)
 
 KIND_ICON = {key: key for key in item_kinds.KEYS}
 
@@ -27,7 +28,7 @@ def _extra_spec(name, spec):
     return "" if re.search(r"(?<![a-z0-9])" + pattern + r"(?![a-z0-9])", norm_ar(name)) else spec
 
 
-class _ItemPopup(QFrame):
+class _ItemPopup(PressTracking, QFrame):
     """Floating list that appears under the item search field."""
 
     def __init__(self, parent=None):
@@ -56,9 +57,12 @@ class _ItemPopup(QFrame):
             item = self._layout.takeAt(0)
             if item.widget():
                 item.widget().deleteLater()
+        self.pressing = False
         price_labels, stock_labels = [], []
         if extra is not None:
-            self._layout.addWidget(self._extra_button(*extra))
+            extra_button = self._extra_button(*extra)
+            self.track_press(extra_button)
+            self._layout.addWidget(extra_button)
         for row in rows[:SEARCH_RESULTS]:
             item_id, kind, _code, name = row[0], row[1], row[2], row[3]
             spec = _extra_spec(name, row[4])
@@ -98,6 +102,7 @@ class _ItemPopup(QFrame):
                 inner.addWidget(stock, 0, Qt.AlignmentFlag.AlignVCenter)
                 inner.addWidget(price, 0, Qt.AlignmentFlag.AlignVCenter)
             btn.clicked.connect(lambda _, iid=item_id, ik=kind, iname=name: on_pick(iid, ik, iname))
+            self.track_press(btn)
             self._layout.addWidget(btn)
         for labels in (price_labels, stock_labels):
             for label in labels:
@@ -114,6 +119,7 @@ class _ItemPopup(QFrame):
             new_btn.setFlat(True)
             new_btn.setFixedHeight(38)
             new_btn.clicked.connect(on_new)
+            self.track_press(new_btn)
             self._layout.addWidget(new_btn)
         self.selected = -1
 
@@ -244,7 +250,7 @@ class ItemSearch(PopupEscape, QLineEdit):
         self.timer = QTimer(self, singleShot=True, interval=200)
         self.timer.timeout.connect(self.search)
         self.close_timer = QTimer(self, singleShot=True, interval=150)
-        self.close_timer.timeout.connect(self.popup.hide)
+        self.close_timer.timeout.connect(self.close_unless_pressed)
         self.textChanged.connect(self._changed)
 
     def _changed(self, text):

@@ -172,9 +172,9 @@ class RestoreSafetyCopyTest(test_backup_crypto._Device):
         vault.open_vault(self.source, plain, secret=PW)
         return plain
 
-    def _dangling_audit_row(self) -> None:
-        raw = sqlite3.connect(self.live)                    # foreign keys are off here: what the #477 data look like
-        raw.execute("INSERT INTO audit_log (user_id, username, action) VALUES (999, 'ghost', 'x')")
+    def _broken_live_link(self) -> None:
+        raw = sqlite3.connect(self.live)                    # foreign keys are off here: a live database that fails its own checks
+        raw.execute("INSERT INTO user_permissions (user_id, perm, allowed) VALUES (999, 'ghost.perm', 1)")
         raw.commit()
         raw.close()
 
@@ -195,7 +195,7 @@ class RestoreSafetyCopyTest(test_backup_crypto._Device):
         self.assertEqual(2, len(list((self.dir / "backups").glob("*_safety.db"))))
 
     def test_a_live_database_that_fails_its_own_checks_is_still_restored_from_a_plain_backup(self):
-        self._dangling_audit_row()
+        self._broken_live_link()
         self.assertFalse(backup.verify_db_file(self.live)[0], "the live data really fail the integrity check")
         safety = backup.restore_file(self.live, self._plain_source(), by=self.admin)
         self.assertEqual(["Fake Before"], self._names(self.live))
@@ -204,12 +204,12 @@ class RestoreSafetyCopyTest(test_backup_crypto._Device):
                          "reading the copy back leaves no -shm or -wal behind")
         con = sqlite3.connect(safety)
         try:
-            self.assertEqual(1, con.execute("SELECT count(*) FROM audit_log WHERE username='ghost'").fetchone()[0])
+            self.assertEqual(1, con.execute("SELECT count(*) FROM user_permissions WHERE perm='ghost.perm'").fetchone()[0])
         finally:
             con.close()
 
     def test_a_live_database_that_fails_its_own_checks_is_still_restored_from_an_encrypted_backup(self):
-        self._dangling_audit_row()
+        self._broken_live_link()
         self._restore()
         self.assertEqual(["Fake Before"], self._names(self.live))
         self.assertEqual(1, len(self._safety_files()))

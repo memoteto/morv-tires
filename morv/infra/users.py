@@ -198,10 +198,16 @@ def set_permission(con, by: User, user_id: int, perm: str, allowed: bool, limit_
         _guard_manager_scope(con, by, get_user(con, user_id))
         if allowed:
             _guard_permission_grant(con, by, perm, limit_value)
+        old = con.execute("SELECT limit_value FROM user_permissions WHERE user_id=? AND perm=?",
+                          (user_id, perm)).fetchone()
         con.execute("INSERT INTO user_permissions (user_id, perm, allowed, limit_value) VALUES (?,?,?,?) "
                     "ON CONFLICT(user_id, perm) DO UPDATE SET allowed=excluded.allowed, limit_value=excluded.limit_value",
                     (user_id, perm, int(allowed), limit_value))
-        audit(con, by, "user.permission", "user", user_id, f"{perm}={'1' if allowed else '0'}")
+        detail = f"{perm}={'1' if allowed else '0'}"
+        before, after = (old[0] if old else 0) or 0, limit_value or 0
+        if before != after:   # a cap change keeps its old and new value in the same audit row
+            detail += f" · الحد {before} → {after}"
+        audit(con, by, "user.permission", "user", user_id, detail)
 
 
 def _permission_rows(con, user: User):
@@ -247,8 +253,8 @@ def require(con, by, perm: str, error=AuthError) -> None:
 def _permission_limit(con, user: User, perm: str, effective: bool) -> int | None:
     row = con.execute(
         "SELECT u.role, u.active, p.limit_value, u.must_change_pw FROM users u LEFT JOIN user_permissions p "
-        "ON p.user_id=u.id AND p.perm=? AND p.allowed=1 WHERE u.id=?",
-        (perm, user.id)).fetchone()
+        "ON p.user_id=u.id AND p.perm=? AND (p.allowed=1 OR ?=0) WHERE u.id=?",
+        (perm, int(effective), user.id)).fetchone()
     if not row or (effective and (not row[1] or row[3])):
         return 0
     return None if row[0] == "manager" else (row[2] or 0)
@@ -260,7 +266,7 @@ def permission_limit(con, user: User, perm: str) -> int | None:
 
 
 def configured_permission_limit(con, user: User, perm: str) -> int | None:
-    """Display the saved cap even for an inactive account."""
+    """Display the saved cap even for an inactive account or a disabled right."""
     return _permission_limit(con, user, perm, effective=False)
 
 

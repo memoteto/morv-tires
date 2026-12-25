@@ -2,7 +2,7 @@
 import sqlite3
 from dataclasses import dataclass
 from morv.core.money import fmt
-from morv.infra import customer_receipts, old_goods
+from morv.infra import customer_receipts, items, old_goods
 
 
 
@@ -122,8 +122,8 @@ def get_sale(con: sqlite3.Connection, sale_id: int) -> SaleView:
     if not h:
         raise LookupError("الفاتورة غير موجودة")
     lines = con.execute(
-        "SELECT l.line_no, i.name, l.qty, l.unit_price, l.line_discount, l.invoice_share, l.net_total, "
-        "l.tax_treatment, l.tax_rate, l.tax_amount, l.prices_tax_inclusive "
+        f"SELECT l.line_no, {items.name_sql(con, 'sale_lines', 'l')}, l.qty, l.unit_price, l.line_discount, "
+        "l.invoice_share, l.net_total, l.tax_treatment, l.tax_rate, l.tax_amount, l.prices_tax_inclusive "
         "FROM sale_lines l JOIN items i ON i.id = l.item_id WHERE l.sale_id=? ORDER BY l.line_no", (sale_id,)).fetchall()
     pays = con.execute("SELECT method, amount, received, reference FROM sale_payments WHERE sale_id=? ORDER BY id",
                        (sale_id,)).fetchall()
@@ -140,7 +140,7 @@ def get_sale(con: sqlite3.Connection, sale_id: int) -> SaleView:
 
 def returnable_lines(con: sqlite3.Connection, sale_id: int) -> list[ReturnableLine]:
     rows = con.execute(
-        "SELECT l.id, l.line_no, i.name, l.qty, "
+        f"SELECT l.id, l.line_no, {items.name_sql(con, 'sale_lines', 'l')}, l.qty, "
         "(SELECT coalesce(sum(x.qty), 0) FROM sale_return_lines x WHERE x.sale_line_id = l.id), l.net_total, l.tax_amount "
         "FROM sale_lines l JOIN items i ON i.id = l.item_id WHERE l.sale_id=? ORDER BY l.line_no",
         (sale_id,))

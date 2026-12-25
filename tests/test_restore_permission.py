@@ -44,6 +44,20 @@ class RestorePermissionTest(unittest.TestCase):
             backup.restore_file(self.db, self.backup, secret=PW, by=self.cashier)
         self.assertEqual(self.db.read_bytes(), before)
 
+    def test_the_normal_restore_is_unchanged_by_the_damaged_database_path(self):
+        import inspect
+        self.assertFalse(inspect.signature(backup.restore_file).parameters["recovery"].default)
+        before = self.db.read_bytes()
+        with self.assertRaisesRegex(backup.BackupError, "صلاحية"):
+            backup.restore_file(self.db, self.backup, secret=PW, by=self.cashier)
+        self.assertEqual(self.db.read_bytes(), before)
+        self.assertEqual(list((self.dir / "backups").glob("*_safety*")), [])
+        self.assertEqual(list((self.dir / "backups").glob("damaged_*")), [])
+        backup.restore_file(self.db, self.backup, secret=PW, by=self.admin)
+        self.assertNotIn("later", self._names())
+        self.assertTrue(list((self.dir / "backups").glob("*_safety*")))
+        self.assertEqual(list((self.dir / "backups").glob("damaged_*")), [])
+
     def test_anonymous_restore_over_a_database_with_users_is_refused(self):
         with self.assertRaisesRegex(backup.BackupError, "صلاحية"):
             backup.restore_file(self.db, self.backup, secret=PW)

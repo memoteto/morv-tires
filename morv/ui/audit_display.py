@@ -405,9 +405,15 @@ def detail_text(action, detail):
             if _AMOUNT.fullmatch(gain) and _AMOUNT.fullmatch(loss):
                 return f"{ltr(parts[0])} · زيادة: {_money(gain)} · عجز: {_money(loss)}"
     if action == "user.permission":
-        permission, sep, allowed = detail.partition("=")
-        if sep and permission in PERMISSIONS and allowed in ("0", "1"):
-            return f"{PERMISSIONS[permission]}: {'سماح' if allowed == '1' else 'منع'}"
+        permission, sep, allowed = parts[0].partition("=")
+        if sep and permission in PERMISSIONS and allowed in ("0", "1") and len(parts) <= 2:
+            shown = f"{PERMISSIONS[permission]}: {'سماح' if allowed == '1' else 'منع'}"
+            cap = re.fullmatch(r"الحد (\d+) → (\d+)", parts[1]) if len(parts) == 2 else None
+            if cap:
+                unit = (lambda v: f"{ltr(v)}٪") if permission == "sales.discount" else _money
+                return f"{shown} · الحد: من {unit(cap[1])} إلى {unit(cap[2])}"
+            if len(parts) == 1:
+                return shown
     if action in ("whatsapp.consent.grant", "whatsapp.consent.revoke") and len(parts) == 2:
         if parts[0] in PURPOSES and parts[1].startswith("consent "):
             return f"{PURPOSES[parts[0]]} · مرجع الموافقة {ltr(parts[1][8:])}"
