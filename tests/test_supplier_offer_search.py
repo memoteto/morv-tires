@@ -6,6 +6,8 @@ from morv.core.text import norm_ar
 from morv.infra import rfq, search_sql, supplier_offers
 from tests import test_rfq as fixtures
 
+PAGE_SIZE = 300
+
 
 class SearchSqlTest(unittest.TestCase):
     def test_words_fold_digits_hamza_and_case(self):
@@ -134,6 +136,35 @@ class OfferSearchTest(unittest.TestCase):
         self.assertEqual(ids(offer_id=self.b), [self.b])
         self.assertEqual(ids(query="محمود", item_id=self.f.items[1]), [self.d])
         self.assertEqual(ids(query="%"), [])
+
+    def test_offers_of_one_item_are_every_offer_in_the_state_not_one_page(self):
+        item = self.f.items[1]
+        pinned = supplier_offers.offers_for_item(self.con, self.by, item)
+        self.assertEqual([offer for offer, _ in pinned], [self.b, self.d])
+        self.assertEqual(dict(pinned), supplier_offers.current_revisions(self.con, self.by, [self.b, self.d]))
+        for i in range(PAGE_SIZE + 20):      # more offers than one list page or one query limit
+            self.offer(3, 1, f"MANY-{i:03d}")
+        found = supplier_offers.offers_for_item(self.con, self.by, item)
+        self.assertEqual(len(found), PAGE_SIZE + 22)
+        self.assertEqual([offer for offer, _ in found], sorted(offer for offer, _ in found))
+        self.assertEqual(supplier_offers.offers_for_item(self.con, self.by, self.f.items[2]), [(self.c, dict(
+            supplier_offers.current_revisions(self.con, self.by, [self.c]))[self.c])])
+
+    def test_offers_of_one_item_ignore_other_items_of_the_same_size_and_follow_the_state(self):
+        twin = self.con.execute("INSERT INTO items(kind,code,name,name_norm,price_retail,price_wholesale,price_super)"
+                                " VALUES('tire','TR-1B','بريدجستون ثانٍ',?,100,100,100)",
+                                (norm_ar("بريدجستون ثانٍ"),)).lastrowid
+        self.con.execute("INSERT INTO item_attrs(item_id, field_key, value) VALUES(?,?,?)", (twin, "size", "215/60R17"))
+        self.f.items = (*self.f.items, twin)
+        other = self.offer(1, len(self.f.items) - 1, "TWIN-1")
+        self.assertEqual([o for o, _ in supplier_offers.offers_for_item(self.con, self.by, twin)], [other])
+        self.assertEqual([o for o, _ in supplier_offers.offers_for_item(self.con, self.by, self.f.items[1])],
+                         [self.b, self.d])
+        self.assertEqual(supplier_offers.offers_for_item(self.con, self.by, twin, state="withdrawn"), [])
+        with self.assertRaises(RfqError):
+            supplier_offers.offers_for_item(self.con, self.by, twin, state="bad")
+        with self.assertRaises(RfqError):
+            supplier_offers.offers_for_item(self.con, self.f.cashier, twin)
 
     def test_arabic_digits_in_a_stored_reference_are_found_and_selected_exactly(self):
         e = self.offer(3, 0, "ألف-٢١٥")

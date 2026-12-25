@@ -669,7 +669,7 @@ def _capture_sale_quote(win, session, app, out, tag, report, screen_h):
         settings.put(con, "tax.rate", rate)
 
 
-def _capture_offer_search(win, session, app, out, tag, report):
+def _capture_offer_search(win, session, app, out, tag, report, screen_h):
     """Supplier offers page with live suggestions open, then narrowed by a chosen size."""
     import time
     from datetime import date, timedelta
@@ -716,13 +716,30 @@ def _capture_offer_search(win, session, app, out, tag, report):
     report["pages"][f"page_offer_search_{tag}"] = _measure(win)
     if not popup.grab().save(str(out / f"popup_offer_search_{tag}.png")):
         raise RuntimeError("audit: cannot capture the suggestion list")
-    report["pages"][f"popup_offer_search_{tag}"] = {"rows": popup.model().rowCount()}
+    report["pages"][f"popup_offer_search_{tag}"] = {**_measure(popup), "rows": popup.model().rowCount()}
     model = popup.model()
     row = next(i for i in range(model.rowCount()) if model.index(i, 0).data(Qt.ItemDataRole.UserRole + 1)[0][0] == "size")
     offers.search.completer().activated[type(model.index(row, 0))].emit(model.index(row, 0))
     popup.hide()
     _settle(app)
     _capture_checked(win, app, out, f"page_offer_search_chosen_{tag}", report)
+    from morv.infra import supplier_offers
+    from morv.ui.rfq_decision import DecisionDialog
+
+    found = supplier_offers.offers_for_item(con, session.user, goods[1])
+    dlg = DecisionDialog(session, found, win, advisory=True, item=dict(id=goods[1], name="إطار بريدجستون"))
+    try:
+        dlg.show()
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and not (dlg.data is not None and dlg.ready_serial == dlg.serial):
+            _wait_for_events()
+        if dlg.data is None or dlg.matrix.rowCount() != 1 or len(found) != 2:
+            raise RuntimeError("audit: the one-item comparison did not load")
+        _capture_checked(dlg, app, out, f"dlg_offer_item_compare_{tag}", report, dialog=True, screen_h=screen_h)
+    finally:
+        dlg.close()
+        dlg.deleteLater()
+        _settle(app)
     page.tabs.setCurrentIndex(0)
 
 
@@ -2250,7 +2267,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                         _capture_return_old_goods(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_purchase_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_purchase_requests(win, session, app, out, f"{w}x{h}_{mode}", report, h)
-                        _capture_offer_search(win, session, app, out, f"{w}x{h}_{mode}", report)
+                        _capture_offer_search(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_vat_report(win, app, out, f"{w}x{h}_{mode}", report)
                         _capture_balance_sheet(win, app, out, f"{w}x{h}_{mode}", report)
                         _capture_cash_flow(win, app, out, f"{w}x{h}_{mode}", report)
@@ -2331,7 +2348,8 @@ def validate_capture_report(out, report, size, *, documents_only=False):
                 required.add(f"dlg_global_search_{state}_{tag}")
             for state in ("empty", "one", "many", "end"):
                 required.add(f"dlg_sale_quote_{state}_{tag}")
-            required.update((f"page_offer_search_{tag}", f"popup_offer_search_{tag}", f"page_offer_search_chosen_{tag}"))
+            required.update((f"page_offer_search_{tag}", f"popup_offer_search_{tag}", f"page_offer_search_chosen_{tag}",
+                             f"dlg_offer_item_compare_{tag}"))
             required.update((f"form_purchase_vat_details_{tag}", f"form_purchase_vat_detail_lines_{tag}"))
             for mode_name in ("exclusive", "inclusive"):
                 for freight in ("no_freight", "freight"):

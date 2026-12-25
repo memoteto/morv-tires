@@ -33,10 +33,13 @@ from morv.ui.workers import run_async
 class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
     release_on_close = True
 
-    def __init__(self, session, selection, parent=None, *, advisory=False):
+    def __init__(self, session, selection, parent=None, *, advisory=False, item=None):
         selection = tuple(sorted(selection))
         self.advisory = advisory
-        super().__init__('حساب عرض المورد' if advisory and len(selection)==1 else
+        # One item of the offers, matched by identity; the matrix then holds that single row.
+        self.focus_item = item['id'] if item else None
+        super().__init__('مقارنة صنف بين عروض الموردين' if item else
+                         'حساب عرض المورد' if advisory and len(selection)==1 else
                          'شراء من عرض مورد' if len(selection)==1 else 'مقارنة عروض الموردين',parent)
         self._init_state(session, selection)
         self._build_actions(session, advisory)
@@ -347,7 +350,8 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
         for source in data.sources.values():
             self.raw_cells.setdefault((source['revision_id'],source['item']['id']),[]).append(source)
         if not self.entries:
-            catalog = {v['item']['id']:v['item'] for v in data.sources.values()}
+            catalog = {v['item']['id']:v['item'] for v in data.sources.values()
+                       if self.focus_item in (None,v['item']['id'])}
             self.entries = [dict(item_id=i,item=item,qty=0,year=None) for i,item in catalog.items()]
         else:
             key = 0

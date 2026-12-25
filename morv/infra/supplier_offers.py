@@ -104,6 +104,22 @@ def list_offers(con, by, *, query='', state='offered', limit=300, offset=0, incl
              offer_total(lines[row[6]], terms[row[6]])) for row in rows]
 
 
+def offers_for_item(con, by, item_id, *, state='offered'):
+    """(offer, revision) of every latest sealed offer in the state that has this exact item.
+
+    Matched by the identity saved on the line, never by name or size, and never paged: a comparison
+    must include offers beyond the visible list page.
+    """
+    rfq._require(con, by, 'purchases.rfq.view')
+    integer(item_id, 'هوية الصنف', 1)
+    if state not in STATES:
+        raise RfqError('حالة العرض غير صالحة')
+    search_sql.register(con)
+    where, params = _scope(state, '', words=True, item_id=item_id)
+    return [(row[0], row[1]) for row in con.execute(
+        "SELECT s.id,q.id " + _FROM + "WHERE " + where + " ORDER BY s.id", params)]
+
+
 @dataclass(frozen=True)
 class Suggestion:
     kind: str       # supplier, item, code, size, ah, offer or reference

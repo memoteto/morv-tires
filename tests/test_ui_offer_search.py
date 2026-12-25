@@ -36,11 +36,10 @@ class OfferSuggestionPageTest(unittest.TestCase):
         return page.search.completer()
 
     def type(self, page, text):
-        from PySide6.QtTest import QTest
-
         page.search.clear()
         page.search.setFocus()
-        QTest.keyClicks(page.search, text)
+        for character in text:      # one edit per character, as typing; keyClicks aborts the Qt test on non-Latin text
+            page.search.insert(character)
 
     def pick(self, page, kind, key):
         """Choose a suggestion the way the popup does, by its kind and key."""
@@ -61,7 +60,7 @@ class OfferSuggestionPageTest(unittest.TestCase):
         suppliers = self.o.suggest("محمد")
         mine = next(s for s in suppliers if s.label == "محمد محمود علي")
         self.pick(page, "supplier", mine.key)
-        self.assertTrue(wait_until(lambda: self.ids(page) == [self.o.a]))
+        self.assertTrue(wait_until(lambda: self.ids(page) == sorted([self.o.a, self.o.d])))      # both offers of that supplier
         self.assertEqual(page.search.text(), "محمد محمود علي")
 
     def test_a_chosen_value_keeps_the_users_state_filter(self):

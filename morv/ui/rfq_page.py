@@ -2,7 +2,7 @@
 import uuid
 from datetime import date
 
-from PySide6.QtCore import QSignalBlocker
+from PySide6.QtCore import QSignalBlocker, QTimer
 from PySide6.QtWidgets import QComboBox, QFileDialog, QLineEdit, QStackedWidget, QWidget
 
 from morv.core.money import fmt
@@ -31,6 +31,9 @@ from morv.ui.workers import run_async
 # Badge shown beside each suggestion, and the narrowing each kind applies to the offers list.
 SUGGESTION_KINDS = {'supplier': 'مورد', 'item': 'صنف', 'code': 'كود', 'size': 'مقاس', 'ah': 'أمبير',
                     'offer': 'رقم عرض', 'reference': 'مرجع المورد'}
+
+
+ITEM_KINDS = ('item', 'code')
 
 
 def suggestion_target(kind, key, label) -> dict:
@@ -279,6 +282,23 @@ class RfqPage(ListPage):
         with QSignalBlocker(self.search):      # the label is shown, not searched again
             self.search.setText(label)
         self.reload(keep_id=key if kind == 'offer' else None)
+        if kind in ITEM_KINDS:      # an exact item opens the existing comparison for that item alone
+            QTimer.singleShot(0, lambda: self.compare_item(key, label))
+
+    def compare_item(self, item_id, name):
+        if self.requests_mode or self._history_open or not self.isVisible():
+            return
+        try:
+            found = supplier_offers.offers_for_item(self.session.con, self.session.user, item_id, state=self.filter_key)
+        except (ValueError, DatabaseFailure) as error:
+            info(self, 'تعذر جلب عروض الصنف', str(error), error=True)
+            return
+        if not found:
+            info(self, 'لا توجد عروض لهذا الصنف', 'لا يوجد عرض يحتوي هذا الصنف ضمن حالة العروض المختارة.')
+            return
+        from morv.ui.rfq_decision import DecisionDialog
+        dialog = DecisionDialog(self.session, found, self, advisory=True, item=dict(id=item_id, name=name))
+        dialog.exec()
 
     def _text_changed(self, _text):
         self._target = {}      # typing or clearing replaces a chosen suggestion
