@@ -223,6 +223,15 @@ def muted(text: str) -> QLabel:
     return lbl
 
 
+SEARCH_RESULTS = 8     # rows a suggestion list shows; one more is fetched to know whether it hides any
+
+
+def more_results_hint() -> QLabel:
+    label = muted("توجد نتائج أخرى؛ اكتب المزيد لتضييق البحث")
+    label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    return label
+
+
 def kpi_tile(title: str, *, danger: bool = False, clickable: bool = False, sub: bool = True,
              initial: str = "—"):
     """One metric card; clickable=True makes it a checkable button (dashboard/treasury/installments)."""
