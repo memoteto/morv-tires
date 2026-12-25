@@ -74,6 +74,14 @@ def _from_row(r) -> Customer:
                     email=email_contacts.row_values(r)[0], email_ok=email_contacts.row_values(r)[1])
 
 
+VEHICLE_YEARS = (1950, 2100)      # the same limits as the CHECK on customer_vehicles.year
+
+
+def check_vehicle_year(year: int | None) -> None:
+    if year is not None and not VEHICLE_YEARS[0] <= year <= VEHICLE_YEARS[1]:
+        raise CustomerError(f"سنة المركبة بين {VEHICLE_YEARS[0]} و{VEHICLE_YEARS[1]}")
+
+
 def _clean(c: Customer) -> Customer:
     c.name = (c.name or "").strip()
     if not c.name:
@@ -88,6 +96,8 @@ def _clean(c: Customer) -> Customer:
         raise CustomerError("نوع العميل أو فئة السعر غير معروفة")
     if c.credit_limit < 0 or c.credit_days < 0:
         raise CustomerError("حد الآجل ومدته لا يكونان سالبين")
+    for vehicle in c.vehicles:
+        check_vehicle_year(vehicle.year)
     return c
 
 

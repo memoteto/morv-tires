@@ -51,5 +51,61 @@ class StoppedFilterTest(_Shop):
         self.assertEqual([row[1] for row in page.model.rows], ["أحمد نشط"])
 
 
+class VehicleYearTest(_Shop):
+    def _customer(self, year):
+        from morv.infra.customers import Customer, Vehicle
+        return Customer(None, "أحمد", "01012345678", vehicles=[Vehicle("تويوتا", "كورولا", year, "ق س ط 4826")])
+
+    def test_a_year_outside_the_stored_range_is_refused_with_a_message_not_a_database_error(self):
+        from morv.infra import customers
+        for year in (1949, 1800, 2101, 20190):
+            with self.subTest(year=year), self.assertRaisesRegex(customers.CustomerError, "1950"):
+                customers.create(self.con, self.admin, self._customer(year))
+        self.assertEqual(customers.count(self.con), 0)
+
+    def test_the_ends_of_the_range_and_no_year_are_accepted(self):
+        from morv.infra import customers
+        for n, year in enumerate((1950, 2100, None)):
+            c = self._customer(year)
+            c.mobile = f"0101234567{n}"
+            self.assertEqual(customers.create(self.con, self.admin, c).vehicles[0].year, year)
+
+    def test_an_update_with_a_bad_year_is_refused_too(self):
+        from morv.infra import customers
+        saved = customers.create(self.con, self.admin, self._customer(2019))
+        saved.vehicles[0].year = 1800
+        with self.assertRaises(customers.CustomerError):
+            customers.update(self.con, self.admin, saved)
+
+    @require_qt()
+    def test_the_vehicle_dialog_refuses_the_year_at_once_and_reads_arabic_digits(self):
+        from morv.ui.customers_page import VehicleDialog
+        get_app()
+        dialog = own_widget(self, VehicleDialog())
+        dialog.make.setText("تويوتا")
+        dialog.year.setText("1800")
+        dialog.go()
+        self.assertIsNone(dialog.vehicle)
+        self.assertIn("1950", dialog.notice.text())
+        dialog.year.setText("٢٠١٩")
+        dialog.go()
+        self.assertEqual(dialog.vehicle.year, 2019)
+
+    @require_qt()
+    def test_the_customer_dialog_shows_the_message_when_a_bad_year_reaches_save(self):
+        from morv.infra import customers
+        from morv.infra.customers import Vehicle
+        from morv.ui.customers_page import CustomerDialog
+        get_app()
+        dialog = own_widget(self, CustomerDialog(self.session, None))
+        dialog.name.setText("سامي")
+        dialog.mobile.setText("01012345678")
+        dialog.vehicles.append(Vehicle("كيا", "سيراتو", 1800, "ب هـ ج 7310"))
+        dialog.save()
+        self.assertIsNone(dialog.saved)
+        self.assertIn("1950", dialog.notice.text())
+        self.assertEqual(customers.count(self.con), 0)
+
+
 if __name__ == "__main__":
     unittest.main()
