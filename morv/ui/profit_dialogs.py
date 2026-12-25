@@ -134,8 +134,10 @@ class DistributionDialog(Modal):
         self.share_model.reset_rows([(name, profit_rules.fmt_percent(bp) + "%") for _, name, bp in p.shares])
         self.share_table.setVisible(bool(p.shares))
         self.share_table.columns.schedule()
+        changed = (f"\nالحصص هي السارية من {ltr(p.shares_from)}: لا ربح قابل للتوزيع قبلها"
+                   if p.shares_from > p.from_date else "")
         self.info.setText(f"الفترة من {ltr(p.from_date)} · نتيجة الفترة {ltr(fmt(p.period_net))}\n"
-                          f"الحد الأقصى القابل للتوزيع {ltr(fmt(p.max_amount))}{reserve}")
+                          f"الحد الأقصى القابل للتوزيع {ltr(fmt(p.max_amount))}{reserve}{changed}")
         self.amount.setText(fmt(p.max_amount).replace(",", ""))
         self._sync_submit()
 

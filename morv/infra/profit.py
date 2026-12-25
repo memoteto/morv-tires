@@ -33,6 +33,7 @@ class Preview:
     max_amount: int                # what may still go to partners after the reserve
     share_set_id: int
     shares: tuple[tuple[int, str, int], ...]     # (partner id, name, share bp)
+    shares_from: str = ""          # first day of the range whose profit these shares take
 
 
 @dataclass(frozen=True)
@@ -174,21 +175,43 @@ def _refuse_left_over_under_other_shares(con: sqlite3.Connection, last: tuple, e
                       f"ثم وزّع هذه الفترة{hint}")
 
 
-def _refuse_new_shares_inside(con: sqlite3.Connection, split: str, last: tuple | None) -> None:
-    """One set of shares serves a whole range, so the part before the change must be distributed first."""
-    cut = (date.fromisoformat(split) - timedelta(days=1)).isoformat()
-    head = f"اعتُمدت حصص جديدة تسري من {ltr(split)} داخل الفترة؛ لا يُوزَّع ربح فترتين بحصص واحدة. "
-    try:
-        before_change = preview(con, cut)
-    except ProfitError as e:
-        raise ProfitError(f"{head}ويمنع توزيع ما قبلها حتى {ltr(cut)} الآن: {e}. أزل هذا المانع ثم وزّع حتى "
-                          f"{ltr(cut)} كل الربح القابل للتوزيع، ثم وزّع الباقي") from e
-    if before_change.max_amount > 0:
-        raise ProfitError(f"{head}وزّع أولًا حتى {ltr(cut)} كل الربح القابل للتوزيع ثم وزّع الباقي")
-    nothing = f"{head}ولا يوجد ربح قابل للتوزيع حتى {ltr(cut)} (تستغرقه خسائر سابقة أو توزيعات سابقة). "
+def _shares_that_earned(con: sqlite3.Connection, effective: tuple, from_date: str, through: str, last: tuple | None,
+                        retained: int) -> tuple[tuple, str]:
+    """(share set, first day) of the one part of the range that earned all its distributable profit.
+
+    A part before a change of shares is passed over only when it leaves nothing to share out: no profit, and no
+    loss but the opening one, which every distribution absorbs first. Anything else is refused, never estimated.
+    """
+    start = from_date
+    earlier_net = income_statement.build(con, BEGINNING, _day_before(from_date)).net_result
+    while split := _split_day(con, effective[0], start, through):
+        cut = _day_before(split)
+        head = f"اعتُمدت حصص جديدة تسري من {ltr(split)} داخل الفترة؛ لا يُوزَّع ربح فترتين بحصص واحدة. "
+        try:
+            before = preview(con, cut)
+        except ProfitError as e:
+            raise ProfitError(f"{head}ويمنع توزيع ما قبلها حتى {ltr(cut)} الآن: {e}. أزل هذا المانع ثم وزّع حتى "
+                              f"{ltr(cut)} كل الربح القابل للتوزيع، ثم وزّع الباقي") from e
+        if before.max_amount > 0:
+            raise ProfitError(f"{head}وزّع أولًا حتى {ltr(cut)} كل الربح القابل للتوزيع ثم وزّع الباقي")
+        carried = before.cumulative_net + min(retained, 0) - before.distributed_before
+        part_net, earlier_net = before.cumulative_net - earlier_net, before.cumulative_net
+        # A trading loss of earlier shares belongs to those partners; who bears it is the owner's decision.
+        if carried > 0 or (carried < 0 and part_net < 0):
+            _refuse_unsettled_part(head, cut, last)
+        effective, start = shares_effective(con, split), split
+    return effective, start
+
+
+def _day_before(day: str) -> str:
+    return (date.fromisoformat(day) - timedelta(days=1)).isoformat()
+
+
+def _refuse_unsettled_part(head: str, cut: str, last: tuple | None) -> None:
+    nothing = f"{head}ولا يوجد ربح قابل للتوزيع حتى {ltr(cut)} (تستغرقه خسائر أو توزيعات سابقة أو الاحتياطي). "
     if last is None:
         raise ProfitError(nothing + "ولا يوجد توزيع سابق يمكن عكسه، فلا يمكن توزيع ربح هذه الفترة قبل أن يقرر "
-                          "المالك طريقة تقطيعها بحسب الحصص؛ ويبقى الربح محفوظًا غير موزَّع")
+                          "المالك من يتحمل رصيد ما قبل تغيّر الحصص؛ ويبقى الربح محفوظًا غير موزَّع")
     raise ProfitError(nothing + f"اعكس آخر توزيع {ltr(last[1])} (حتى {ltr(last[2])}) ثم وزّع حتى {ltr(cut)} "
                       "كل الربح القابل للتوزيع، ثم وزّع الباقي")
 
@@ -217,10 +240,6 @@ def preview(con: sqlite3.Connection, through_date: str) -> Preview:
     effective = shares_effective(con, from_date)
     if effective is None:
         raise ProfitError("لا توجد حصص شركاء معتمدة تسري على هذه الفترة")
-    stopped = [name for _, name, _ in effective[2] if not con.execute(
-        "SELECT active FROM partners WHERE name = ?", (name,)).fetchone()[0]]
-    if stopped:
-        raise ProfitError("في الحصص شريك موقوف (" + "، ".join(stopped) + ")؛ اعتمد حصصًا جديدة")
     period_net = income_statement.build(con, from_date, through).net_result
     cumulative = income_statement.build(con, BEGINNING, through).net_result
     before = con.execute("SELECT coalesce(sum(amount + reserve_amount), 0) FROM profit_distributions d "
@@ -237,11 +256,15 @@ def preview(con: sqlite3.Connection, through_date: str) -> Preview:
     # A pool above the period result is profit left over from earlier ranges, distributed under earlier shares.
     if max_amount and last and pool > period_net:
         _refuse_left_over_under_other_shares(con, last, effective)
-    split = _split_day(con, effective[0], from_date, through) if max_amount else None
-    if split:
-        _refuse_new_shares_inside(con, split, last)
+    shares_from = from_date
+    if max_amount:
+        effective, shares_from = _shares_that_earned(con, effective, from_date, through, last, retained)
+        stopped = [name for _, name, _ in effective[2] if not con.execute(
+            "SELECT active FROM partners WHERE name = ?", (name,)).fetchone()[0]]
+        if stopped:
+            raise ProfitError("في الحصص شريك موقوف (" + "، ".join(stopped) + ")؛ اعتمد حصصًا جديدة")
     return Preview(from_date, through, period_net, cumulative, before, bp, reserve, max_amount, effective[0],
-                   effective[2])
+                   effective[2], shares_from)
 
 
 def distribute(con: sqlite3.Connection, by, *, request_key: str, through_date: str, amount: int,
