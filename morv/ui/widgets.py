@@ -609,6 +609,16 @@ class DateEdit(QDateEdit):
             obj.setCurrentPage(today.year(), today.month())
         return super().eventFilter(obj, e)
 
+    def keyPressEvent(self, e) -> None:
+        # Qt keeps the last valid date when the text is wiped, so an optional field could never be emptied
+        edit = self.lineEdit()
+        if (self.optional and e.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace)
+                and edit.hasSelectedText() and edit.selectedText() == edit.text()):
+            self.setDate(self._BLANK)
+            e.accept()
+            return
+        super().keyPressEvent(e)
+
     def stepBy(self, steps: int) -> None:
         if self.text() == "":      # arrows or the wheel on an empty field start from today, not year 2000
             self.setDate(QDate.currentDate())
