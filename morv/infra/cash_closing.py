@@ -155,7 +155,7 @@ def _belated_difference_message(day: str) -> str:
 
 
 def belated_difference_refusal(con: sqlite3.Connection, day: str, difference: int) -> str | None:
-    """The engine's refusal of a difference on a day at or before the last closing, so a UI can ask nothing first."""
+    """The refusal of a difference on a day at or before the last closing, for a UI to show first."""
     last = last_closed_date(con)
     return _belated_difference_message(day) if difference and last and day <= last else None
 

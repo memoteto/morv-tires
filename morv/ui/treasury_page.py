@@ -174,7 +174,7 @@ class TreasuryPage(ListPage):
         if self.close_note is not None:
             last = rows.closing
             text = f"آخر إقفال {ltr(last[2])} · {ltr(last[3])}" if last else "لم يُقفل الصندوق بعد"
-            text += f" · {rows.unclosed} يوم بلا إقفال" if rows.unclosed else ""
+            text += f" · أيام بلا إقفال: {ltr(str(rows.unclosed))}" if rows.unclosed else ""
             safe = f"آخر جرد للخزنة {ltr(rows.safe[2])}" if rows.safe else "لم تُجرد الخزنة بعد"
             self.close_note.setText(text + "\n" + safe)
 

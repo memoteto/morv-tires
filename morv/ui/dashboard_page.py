@@ -288,7 +288,7 @@ class DashboardPage(QWidget):
             text = "لم يُقفل الصندوق بعد"
         else:
             text = f"آخر إقفال {ltr(v.last_closing[0])} · {ltr(v.last_closing[1][11:16])}"
-        return text + (f" · {v.unclosed_days} يوم بلا إقفال" if v.unclosed_days else "")
+        return text + (f" · أيام بلا إقفال: {ltr(str(v.unclosed_days))}" if v.unclosed_days else "")
 
     def _fill_chart(self, v) -> None:
         self.chart_total.setText(ltr(fmt(v.chart_total)))
