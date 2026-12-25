@@ -385,3 +385,16 @@ class KeptCopyVerificationTest(DamagedRestoreBase):
         self.assertEqual(backup._SAFETY_UNVERIFIED, str(raised.exception))
         self.assert_original_intact(before)
         self.assertEqual(2, len(list((self.dir / "backups").glob("damaged_*morv_tires.db"))))
+
+
+class AsideSweepTest(DamagedRestoreBase):
+    def test_log_files_a_cut_off_restore_set_aside_are_swept_at_a_healthy_start(self):
+        aside = Path(str(self.live) + "-wal.restore-aside")
+        aside.write_bytes(b"old log")
+        con = open_main_db(self.live)
+        try:
+            removed = backup._sweep_restore_leftovers(con)
+        finally:
+            con.close()
+        self.assertIn(aside, removed)
+        self.assertFalse(aside.exists())
