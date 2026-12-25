@@ -352,6 +352,7 @@ class Confirm(Modal):
     def __init__(self, title: str, text: str, parent=None, danger: bool = False, yes_text: str = "نعم"):
         super().__init__(title, parent, size="small")
         lbl = QLabel(text)
+        lbl.setTextFormat(Qt.TextFormat.PlainText)
         lbl.setWordWrap(True)
         # A wrapped label's sizeHint is shorter than its height at the real width (measured 84 vs 105 px).
         lbl.setMinimumHeight(lbl.heightForWidth(self.width() - 44))

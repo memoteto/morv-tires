@@ -216,10 +216,13 @@ def trail_icon(edit: QLineEdit, name: str) -> None:
     edit.addAction(icons.icon(name, ICON_MUTED, 16), QLineEdit.ActionPosition.TrailingPosition)
 
 
-def muted(text: str) -> QLabel:
+def muted(text: str, *, plain: bool = False) -> QLabel:
+    """Pass plain=True for stored text such as a party name, which must never be read as markup."""
     lbl = QLabel(text)
     lbl.setObjectName("muted")
     lbl.setWordWrap(True)
+    if plain:
+        lbl.setTextFormat(Qt.TextFormat.PlainText)
     return lbl
 
 
