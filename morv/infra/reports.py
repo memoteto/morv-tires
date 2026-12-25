@@ -18,7 +18,7 @@ from morv.core import dot as dot_rules
 from morv.infra import (installment_report, installment_view, inventory_report, profit_report, purchase_report, balance_sheet as balance_sheet_report, bank_report, cash_flow as cash_flow_report, customer_receipts,
                         deposit_report, distribution_report, income_statement, stock_asof, suspended_balances, users)
 from morv.infra.db.connection import read_snapshot
-from morv.infra import item_kind_sql
+from morv.infra import item_kind_sql, old_goods
 
 TEXT, CODE, MONEY, DATE = "text", "code", "money", "date"
 # The catalogue in reading order, grouped: a flat list of twenty mixed reports is not scannable,
@@ -707,12 +707,12 @@ def journal_csv_for(con, actor, start: str, end: str, path: str) -> None:
 
 
 def daily_sales(con, start: str, end: str) -> Table:
-    """Per day: invoices, sales, returns and net, with sales split by how they were paid."""
+    """Per day: invoices, sales, returns, net, and sales split by payment; old goods is its own column."""
     start, end = _range(start, end)
     days: dict[str, list] = {}
 
     def day(d):
-        return days.setdefault(d, [0, 0, 0, 0, 0, 0])      # invoices, sales, returns, cash, electronic, credit
+        return days.setdefault(d, [0] * 7)      # invoices, sales, returns, cash, electronic, credit, old goods
 
     for d, count, total in con.execute("SELECT sale_date, count(*), sum(total) FROM sales "
                                        "WHERE sale_date BETWEEN ? AND ? GROUP BY sale_date", (start, end)):
@@ -721,19 +721,24 @@ def daily_sales(con, start: str, end: str) -> Table:
             "SELECT s.sale_date, p.method, sum(p.amount) FROM sale_payments p JOIN sales s ON s.id = p.sale_id "
             "WHERE s.sale_date BETWEEN ? AND ? GROUP BY s.sale_date, p.method", (start, end)):
         day(d)[{"cash": 3, "credit": 5}.get(method, 4)] += amount
+    if old_goods.enabled(con):          # Received old goods settle part of the due: the ledger's 1420 debit on the sale
+        for d, value in con.execute(
+                "SELECT s.sale_date, sum(t.value) FROM sale_trade_ins t JOIN sales s ON s.id = t.sale_id "
+                "WHERE s.sale_date BETWEEN ? AND ? GROUP BY s.sale_date", (start, end)):
+            day(d)[6] = value
     for d, total in con.execute("SELECT return_date, sum(total) FROM sale_returns "
                                 "WHERE return_date BETWEEN ? AND ? GROUP BY return_date", (start, end)):
         day(d)[2] = total
-    rows, totals = [], [0] * 6
+    rows, totals = [], [0] * 7
     for d in sorted(days):
-        invoices, sales, returns, cash, electronic, credit = days[d]
-        rows.append(("line", (d, str(invoices), sales, returns, sales - returns, cash, electronic, credit)))
+        invoices, sales, returns, cash, electronic, credit, old = days[d]
+        rows.append(("line", (d, str(invoices), sales, returns, sales - returns, cash, electronic, credit, old)))
         totals = [a + b for a, b in zip(totals, days[d], strict=True)]
     rows.append(("grand", ("الإجمالي", str(totals[0]), totals[1], totals[2], totals[1] - totals[2],
-                           totals[3], totals[4], totals[5])))
-    return Table("daily_sales", TITLES["daily_sales"], f"من {start} إلى {end} · مبالغ الفواتير شاملة الضريبة إن وجدت · الصافي بعد المرتجعات",
-                 ("التاريخ", "الفواتير", "المبيعات", "المرتجعات", "الصافي", "نقدي", "بطاقة وتحويل ومحفظة", "آجل وتقسيط"),
-                 (DATE, CODE, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY), tuple(rows), 0)
+                           totals[3], totals[4], totals[5], totals[6])))
+    return Table("daily_sales", TITLES["daily_sales"], f"من {start} إلى {end} · مبالغ الفواتير شاملة الضريبة إن وجدت · الصافي بعد المرتجعات · القديم المستلم يسدّد جزءًا من المستحق فهو غير داخل في طرق الدفع",
+                 ("التاريخ", "الفواتير", "المبيعات", "المرتجعات", "الصافي", "نقدي", "بطاقة وتحويل ومحفظة", "آجل وتقسيط", "قديم مستلم"),
+                 (DATE, CODE, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY), tuple(rows), 0)
 
 
 def top_items(con, start: str, end: str) -> Table:
