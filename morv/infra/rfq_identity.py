@@ -68,13 +68,22 @@ def prepare(con, by, revision_id, supplier_id, lines, items, *, independence_ref
     return quote, [lot for lot, *_ in lots]
 
 
-def require_quantity_confirmations(con, lines, lots, updates):
+def require_quantity_confirmations(con, quote, lines, lots, updates):
     """A previously unknown quantity cannot acquire confirmed stock from an edited number alone."""
     confirmed = {lot for lot, _, _ in updates}
     for line, lot in zip(lines, lots, strict=True):
+        if not line.quantity_known:
+            continue
+        # A commercial row can change its technical lot identity when its item or DOT is corrected.
+        prior_key = con.execute('SELECT l.lot_id,l.data_json FROM supplier_quote_lines l '
+                                'JOIN supplier_quote_revisions r ON r.id=l.quote_revision_id '
+                                'WHERE r.quote_id=? AND r.sealed=1 AND l.lot_key=? '
+                                'ORDER BY r.revision_no DESC LIMIT 1', (quote, line.lot_key)).fetchone()
+        if prior_key and prior_key[0] != lot and not decode_line(prior_key[1]).quantity_known:
+            raise RfqError('احفظ تغيير هوية السطر والكمية غير محددة أولًا، ثم أكد الكمية مع المورد')
         previous = con.execute('SELECT data_json FROM supplier_quote_lines WHERE lot_id=? '
                                'ORDER BY quote_revision_id DESC LIMIT 1', (lot,)).fetchone()
-        if line.quantity_known and previous and not decode_line(previous[0]).quantity_known and lot not in confirmed:
+        if previous and not decode_line(previous[0]).quantity_known and lot not in confirmed:
             raise RfqError('أكد الكمية مع المورد عند حفظ إصدار العرض')
 
 

@@ -9,7 +9,7 @@ from morv.core.rfq import RfqError, decode_line, integer
 from morv.infra import rfq, rfq_purchase, supplier_offers, suppliers
 from morv.infra.db.connection import read_snapshot
 from morv.infra.rfq_prices import BASIS
-from morv.infra.rfq_pricing import price_basket, quote_amounts
+from morv.infra.rfq_pricing import quote_amounts
 from morv.infra.reports import CODE, MONEY, TEXT, Table
 
 
@@ -76,10 +76,13 @@ def offer_table(con, by, offer_id, *, revision_id=None):
         f"{quote['reference']} · {quote['issued']} حتى {quote['expires']} · " +
         ('مسحوب' if quote['state'] == 'withdrawn' else 'محفوظ') + ' · ' + _terms(quote['terms']))
     try:
-        if any(not line.quantity_known for line in quote['lines']):
-            raise RfqError('كمية العرض غير محددة')
-        price = price_basket(quote['lines'], quote['terms'], tuple(l.available_qty for l in quote['lines']))
-        subtitle += f' · كميات العرض: المستحق {fmt(price.payable)} ج.م، الاقتصادي {fmt(price.economic)} ج.م'
+        if quote['terms'].unmodeled_conditions.strip():
+            raise RfqError('شروط العرض غير محسومة')
+        if any(line.unit_price is None for line in quote['lines']):
+            raise RfqError('سعر العرض غير محدد')
+        price = quote_amounts(quote['lines'], quote['terms'], tuple(l.available_qty for l in quote['lines']))
+        economic = 'غير محدد' if price.economic is None else f'{fmt(price.economic)} ج.م'
+        subtitle += f' · كميات العرض: المستحق {fmt(price.payable)} ج.م، الاقتصادي {economic}'
     except RfqError as error:
         subtitle += f' · الإجمالي غير مكتمل: {error}'
     return Table('supplier_offer', f'عرض المورد {offer_id} — نسخة محفوظة', subtitle,

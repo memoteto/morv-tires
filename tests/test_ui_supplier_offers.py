@@ -156,6 +156,154 @@ class IncomingUiTest(unittest.TestCase):
         self.assertEqual(current['lines'][0].available_qty, 3)
         self.assertEqual(current['line_details'][0]['balance']['available'], 3)
 
+
+    def test_pasted_message_after_edit_warns_and_overlap_can_be_excluded(self):
+        from PySide6.QtCore import QTimer
+        from morv.infra import supplier_offers
+        from morv.ui.supplier_quote_dialog import SupplierQuoteDialog
+        iid, other, _ = self.f.f.items
+        for item, brand, size in ((iid, 'ميشلان', '205/55R16'), (other, 'بريدجستون', '215/55R17')):
+            self.f.con.execute('UPDATE items SET brand=? WHERE id=?', (brand, item))
+            self.f.con.execute("INSERT INTO item_attrs(item_id,field_key,value) VALUES(?, 'size', ?)", (item, size))
+        window = own_widget(self, SupplierQuoteDialog(self.session))
+        window.show()
+        window._pick_supplier((self.f.f.suppliers[0], 'Supplier 0'))
+        source = '205/55R16 عدد 4 ميشلان 2500'
+        errors = []
+
+        def receive(text, mode):
+            dlg = self.app.activeModalWidget()
+            try:
+                dlg.source.setPlainText(text)
+                dlg.analyze()
+                if mode != 'first':
+                    self.assertFalse(dlg.model.rows[0].confirmed)
+                    self.assertIn('مكرر', dlg.model.rows[0].status())
+                    self.assertFalse(dlg.apply_button.isEnabled())
+                    dlg.table.setCurrentIndex(dlg.model.index(0, 0))
+                    if mode == 'repeat':
+                        dlg.confirm_row()
+                    else:
+                        self.assertTrue(dlg.model.rows[1].confirmed)
+                        dlg.exclude_button.click()
+                self.assertTrue(dlg.apply_button.isEnabled())
+                dlg.apply()
+            except BaseException as error:
+                errors.append(error)
+                if dlg:
+                    dlg.reject()
+
+        QTimer.singleShot(0, lambda: receive(source, 'first'))
+        window.paste_offer()
+        self.assertFalse(errors, errors)
+        self.assertEqual(len(window.lines()), 1)
+        window._rows[0]['price'].setText('2600')
+        window._rows[0]['qty'].setText('5')
+        QTimer.singleShot(0, lambda: receive(source, 'repeat'))
+        with patch('morv.ui.supplier_quote_dialog.ask', return_value=False) as ask:
+            window.paste_offer()
+            ask.assert_called_once()
+        self.assertFalse(errors, errors)
+        self.assertEqual([(line.available_qty, line.unit_price) for line in window.lines()], [(5, 260000)])
+        QTimer.singleShot(0, lambda: receive(source + '\n215/55R17 عدد 2 بريدجستون 3000', 'overlap'))
+        window.paste_offer()
+        self.assertFalse(errors, errors)
+        self.assertEqual([(line.available_qty, line.unit_price) for line in window.lines()], [(5, 260000), (2, 300000)])
+        window.save()
+        self.assertIsNotNone(window.saved)
+        offer = supplier_offers.get_offer(self.f.con, self.f.by, window.saved.offer_id)
+        self.assertEqual([(line.available_qty, detail['balance']['available'])
+                          for line, detail in zip(offer['lines'], offer['line_details'], strict=True)], [(5, 5), (2, 2)])
+
+    def test_global_conditions_survive_import_and_contact_data_is_removed(self):
+        from PySide6.QtCore import QTimer
+        from morv.infra import supplier_offers
+        from morv.ui.offer_text_dialog import commercial_text
+        from morv.ui.supplier_quote_dialog import SupplierQuoteDialog
+        iid = self.f.f.items[0]
+        self.f.con.execute('UPDATE items SET brand=? WHERE id=?', ('ميشلان', iid))
+        self.f.con.execute("INSERT INTO item_attrs(item_id,field_key,value) VALUES(?, 'size', '205/55R16')", (iid,))
+        notes = commercial_text('ضمان سنة للتواصل 010-1234-5678 sales@example.test الشحن مجاني 3500')
+        self.assertNotIn('1234-5678', notes)
+        self.assertNotIn('@', notes)
+        self.assertIn('ضمان سنة', notes)
+        self.assertIn('الشحن مجاني 3500', notes)
+        self.assertEqual(commercial_text('+20 10 1234 5678'), '')
+        self.assertEqual(commercial_text('٠١٠.١٢٣٤.٥٦٧٨'), '')
+        self.assertEqual(commercial_text('010\u00a01234\u00a05678'), '')
+        self.assertEqual(commercial_text('(010) 1234-5678'), '')
+        self.assertEqual(commercial_text('الشحن 200 جنيه (010) 1234-5678 السعر 3500'),
+                         'الشحن 200 جنيه السعر 3500')
+        self.assertEqual(commercial_text('الشحن 200 جنيه السعر 3500'), 'الشحن 200 جنيه السعر 3500')
+        window = own_widget(self, SupplierQuoteDialog(self.session))
+        window.show()
+        window._pick_supplier((self.f.f.suppliers[0], 'Supplier 0'))
+        errors = []
+
+        def receive():
+            dlg = self.app.activeModalWidget()
+            try:
+                dlg.source.setPlainText('عرض بالدولار\n205/55R16 عدد 4 ميشلان 2500')
+                dlg.analyze()
+                self.assertEqual(dlg.model.rows[0].parsed.status, 'condition')
+                self.assertTrue(dlg.model.rows[0].excluded)
+                dlg.table.setCurrentIndex(dlg.model.index(0, 0))
+                self.assertFalse(dlg.exclude_button.isEnabled())
+                self.assertFalse(dlg.confirm_button.isEnabled())
+                dlg.table.setCurrentIndex(dlg.model.index(1, 0))
+                self.assertFalse(dlg.model.rows[1].confirmed)
+                dlg.item_search.pick(iid, 'tire', 'Tire 0')
+                dlg.price.setText('120000')
+                dlg.confirm_row()
+                self.assertTrue(dlg.apply_button.isEnabled())
+                dlg.apply()
+            except BaseException as error:
+                errors.append(error)
+                if dlg:
+                    dlg.reject()
+
+        QTimer.singleShot(0, receive)
+        window.paste_offer()
+        self.assertFalse(errors, errors)
+        self.assertIn('بالدولار', window.read_terms().unmodeled_conditions)
+        self.assertEqual(window.lines()[0].unit_price, 12000000)
+        self.assertIsNone(supplier_offers.offer_total(window.lines(), window.read_terms()))
+        self.assertTrue(window._rows)
+
+    def test_unknown_quantity_and_identity_revision_must_be_separate(self):
+        from morv.core.rfq import QuoteLine
+        from morv.infra import rfq, supplier_offers
+        from morv.ui.supplier_quote_dialog import SupplierQuoteDialog
+        iid = self.f.f.items[0]
+        saved = rfq.save_quote(self.f.con, self.f.by, **self.f.args(
+            lines=(QuoteLine(None, 'unknown-identity', 0, 250000, offered_item_id=iid, quantity_known=False),)))
+        original = supplier_offers.get_offer(self.f.con, self.f.by, saved.offer_id)
+        window = own_widget(self, SupplierQuoteDialog(self.session, original))
+        window.show()
+        window._rows[0]['dot'].setText('2026')
+        window._rows[0]['qty'].setText('5')
+        window.save()
+        self.assertIsNone(window.saved)
+        self.assertIn('الكمية غير محددة', window.notice.text())
+        self.assertEqual(supplier_offers.get_offer(self.f.con, self.f.by, saved.offer_id)['id'], saved.revision_id)
+        window._rows[0]['qty'].clear()
+        window.save()
+        self.assertIsNotNone(window.saved)
+        current = supplier_offers.get_offer(self.f.con, self.f.by, saved.offer_id)
+        self.assertFalse(current['lines'][0].quantity_known)
+        self.assertEqual(current['lines'][0].dot, '2026')
+        editor = own_widget(self, SupplierQuoteDialog(self.session, current))
+        editor.show()
+        editor._rows[0]['qty'].setText('5')
+        with patch('morv.ui.supplier_quote_dialog.ask', return_value=False):
+            editor.save()
+        self.assertIsNone(editor.saved)
+        with patch('morv.ui.supplier_quote_dialog.ask', return_value=True):
+            editor.save()
+        self.assertIsNotNone(editor.saved)
+        final = supplier_offers.get_offer(self.f.con, self.f.by, saved.offer_id)
+        self.assertEqual(final['line_details'][0]['balance']['available'], 5)
+
     def test_pasted_duplicate_saved_offer_and_permission_revocation(self):
         from morv.core.rfq import QuoteLine, QuoteTerms
         from morv.infra import rfq, supplier_offers, users
@@ -289,6 +437,31 @@ class IncomingUiTest(unittest.TestCase):
         self.assertTrue(dialog.apply_button.isEnabled())
         dialog.apply()
         self.assertEqual(sum(line.available_qty for _, _, _, line in dialog.result_items), 3)
+
+
+    def test_pasted_conflicting_values_for_same_item_and_dot_require_review(self):
+        from morv.ui.offer_text_dialog import OfferTextDialog
+        iid = self.f.f.items[0]
+        self.f.con.execute('UPDATE items SET brand=? WHERE id=?', ('ميشلان', iid))
+        self.f.con.execute("INSERT INTO item_attrs(item_id,field_key,value) VALUES(?, 'size', '205/55R16')", (iid,))
+        dialog = own_widget(self, OfferTextDialog(self.session))
+        dialog.show()
+        dialog.source.setPlainText('205/55R16 عدد 4 ميشلان DOT 2026 4300\n'
+                                   '205/55R16 عدد 5 ميشلان DOT 2026 4400\n'
+                                   '205/55R16 عدد 3 ميشلان DOT 2025 4500')
+        dialog.analyze()
+        self.assertTrue(dialog.model.rows[0].confirmed)
+        self.assertFalse(dialog.model.rows[1].confirmed)
+        self.assertIn('مكرر', dialog.model.rows[1].status())
+        self.assertTrue(dialog.model.rows[2].confirmed)
+        self.assertFalse(dialog.apply_button.isEnabled())
+        self.assertEqual(dialog.exclude_button.text(), '')
+        dialog.table.setCurrentIndex(dialog.model.index(1, 0))
+        dialog.exclude_button.click()
+        self.assertTrue(dialog.apply_button.isEnabled())
+        dialog.apply()
+        self.assertEqual([(line.available_qty, line.dot) for _, _, _, line in dialog.result_items],
+                         [(4, '2026'), (3, '2025')])
 
     def test_pasted_partial_overlap_warns_and_appends_only_reviewed_rows(self):
         from PySide6.QtCore import QTimer

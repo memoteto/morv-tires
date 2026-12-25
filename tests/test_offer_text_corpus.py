@@ -161,7 +161,7 @@ CASES = (
     message("91_context_invalid", "205/70R15\nAtlas 3500\n16/235/??\nAtlas 4500",
             header(), tire(), row("unparsed", warning=True), row("unparsed", warning=True)),
     message("92_metadata", "205/70R15\nAtlas 3500\nالشحن 50\nAtlas 4500",
-            header(), tire(), row("unparsed", warning=True), row("unparsed", warning=True)),
+            header(), tire(), row("condition", warning=True), row("unparsed", warning=True)),
     message("93_empty_between_rows", "205/70R15\nAtlas 3500\n\nAtlas 3400",
             header(), tire(), row("blank"), tire(price=340000)),
     message("94_size_only_last", "205/70R15\nAtlas 3500\n235/65R16",
@@ -200,6 +200,8 @@ class SyntheticOfferCorpusTest(unittest.TestCase):
                     self.assertEqual(state, fields[:-1])
                     if fields[-1] is not None:
                         self.assertEqual(bool(actual.issues), fields[-1])
+                if name == "92_metadata":
+                    self.assertEqual(result[2].conditions, ("الشحن 50",))
                 self.assertEqual(sum(r.status == "item" for r in result),
                                  sum(fields[0] == "item" for fields in expected))
                 if matching:

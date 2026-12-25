@@ -307,7 +307,7 @@ def save_quote(con, by, *, request_key, rfq_revision_id, supplier_id, reference,
         commercial, lots = rfq_identity.prepare(con, by, rfq_revision_id, supplier_id, lines, requests,
             existing_quote=offer_id, independence_reference=independence_reference) if identity else (None, [])
         if identity and rfq_revision_id is None:
-            rfq_identity.require_quantity_confirmations(con, lines, lots, availability_updates)
+            rfq_identity.require_quantity_confirmations(con, commercial, lines, lots, availability_updates)
         quote_id = con.execute(
             "INSERT INTO supplier_quote_revisions(rfq_revision_id,supplier_id,revision_no,previous_id,request_key,"
             f"payload_hash,supplier_reference,issued_on,expires_on,terms_json,reason,state,user_id{',quote_id' if identity else ''}) "

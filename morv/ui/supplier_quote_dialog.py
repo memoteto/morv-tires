@@ -263,7 +263,7 @@ class SupplierQuoteDialog(Modal):
             return
         from morv.ui.offer_text_dialog import OfferTextDialog
         try:
-            existing = self.lines()
+            existing = self.lines() + tuple(row['line'] for row in self._rows if row['imported'])
         except ValueError:
             self.notice.show_message('راجع الأصناف الموجودة قبل إضافة عرض آخر')
             return
@@ -276,6 +276,9 @@ class SupplierQuoteDialog(Modal):
             self.notice.show_message('لا توجد صلاحية لتسجيل عروض الموردين')
             return
         text_key = self.supplier_id, ' '.join(dialog.source_text.split())
+        if text_key in self._pasted_text and not ask(self, 'عرض مكرر في المسودة',
+                'سبق لصق هذا النص في المسودة. هل تريد إضافة الأصناف المعتمدة مرة أخرى؟'):
+            return
         conditions_editor = self.term_editors['unmodeled_conditions'][0]
         conditions = tuple(dict.fromkeys(filter(None, (conditions_editor.text(), *dialog.result_conditions))))
         combined = ' ؛ '.join(conditions)

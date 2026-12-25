@@ -7,7 +7,7 @@ from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPlainTextEdit, QVBoxLayout, QWidget
 
 from morv.core import item_kinds
-from morv.core.money import fmt, parse_money
+from morv.core.money import fmt, parse_money, to_latin
 from morv.core.offer_text import match_candidates, parse_offer_text
 from morv.core.rfq import QuoteLine, QuoteTerms, RfqError, offer_content_key
 from morv.core.text import ltr
@@ -19,6 +19,23 @@ from morv.ui.modal import ask
 from morv.ui.table_model import TupleModel
 from morv.ui.tokens import LAYOUT
 from morv.ui.widgets import action_row, field, icon_button, int_edit, ltr_edit, muted, space_button_icon, whole_number
+
+
+# Remove contact data without dropping the commercial wording that follows it.
+_PHONE_GAP = r'(?:[^\S\r\n]|[.()-])*'
+_CONTACT_PHONE = re.compile(
+    rf'(?<!\d)\(?(?:(?:\+?2{_PHONE_GAP}0{_PHONE_GAP}(?:0{_PHONE_GAP})?|0{_PHONE_GAP})'
+    rf'1{_PHONE_GAP}[0125]|(?:\+?966|0){_PHONE_GAP}5)(?:{_PHONE_GAP}\d){{8}}\)?(?!\d)')
+_CONTACT_EMAIL = re.compile(r'(?i)[\w.+%-]+@[\w.-]+\.[a-z]{2,}')
+_CONTACT_LABEL = re.compile(r'(?i)(?<!\w)(?:للتواصل|تليفون|موبايل|هاتف|واتساب|whatsapp|tel)(?!\w)\s*[:=-]?')
+
+
+def commercial_text(notes):
+    for match in reversed(tuple(_CONTACT_PHONE.finditer(to_latin(notes)))):
+        notes = notes[:match.start()] + notes[match.end():]
+    notes = _CONTACT_EMAIL.sub('', notes)
+    notes = _CONTACT_LABEL.sub('', notes)
+    return ' '.join(notes.split()).strip(' :;-،')
 
 
 @dataclass
@@ -35,10 +52,12 @@ class ReviewRow:
     duplicate_confirmed: bool = False
 
     def status(self):
+        if self.parsed.status == 'condition':
+            return 'شرط محفوظ للمراجعة'
         if self.excluded:
             return 'عنوان المقاس' if self.parsed.status == 'context' else 'مستبعد'
         if self.duplicate:
-            return 'مكرر — معتمد' if self.confirmed else 'سطر مكرر'
+            return 'صنف مكرر — معتمد' if self.confirmed else 'صنف مكرر'
         if self.confirmed:
             return 'جاهز'
         if self.item is None:
@@ -46,19 +65,20 @@ class ReviewRow:
         return 'راجع البيانات'
 
     def commercial_notes(self):
-        notes = re.split(r'(?i)(?<!\w)(?:للتواصل|تليفون|موبايل|هاتف|واتساب|whatsapp|tel)(?!\w)',
-                         self.parsed.notes, maxsplit=1)[0]
-        return re.sub(r'(?<!\d)(?:(?:\+?20)?01[0125]\d{8}|(?:\+?966|0)5\d{8})(?!\d)',
-                      '', notes).strip()
+        return commercial_text(self.parsed.notes)
 
-    def needs_price_review(self):
-        return 'السعر متعدد أو مشروط، حدده يدويًا' in self.parsed.issues
+    def conditions(self):
+        conditions = tuple(filter(None, (commercial_text(c) for c in self.parsed.conditions)))
+        if not conditions and (self.parsed.status == 'condition' or
+                               'السعر متعدد أو مشروط، حدده يدويًا' in self.parsed.issues):
+            conditions = (self.commercial_notes() or commercial_text(self.parsed.source) or 'السعر يحتاج مراجعة',)
+        return conditions
 
     def line(self):
         if self.item is None:
             raise RfqError('اختر الصنف من القائمة')
         if not self.price.strip():
-            raise RfqError('أدخل سعر الوحدة أو استبعد السطر')
+            raise RfqError('أدخل سعر الوحدة أو استبعد الصنف')
         known = bool(self.qty.strip())
         result = QuoteLine(None, uuid4().hex, whole_number(self.qty) if known else 0,
                            unit_price=parse_money(self.price), offered_item_id=self.item.id,
@@ -75,6 +95,7 @@ class OfferTextDialog(DocumentTableDialog):
         self.session = session
         self.default_tax = default_tax
         self.existing_keys = {self.line_key(line) for line in existing}
+        self.overlap_keys = {(line.offered_item_id, line.dot or '') for line in existing}
         self.result_items = ()
         self.result_conditions = ()
         self.source_text = ''
@@ -119,8 +140,9 @@ class OfferTextDialog(DocumentTableDialog):
         self.dot = ltr_edit('WWYY')
         self.item_search = ItemSearch(self, lambda: item_kinds.STOCKED, on_pick=self.pick_item, allow_new=False)
         self.item_search.setPlaceholderText('ابحث عن الصنف الصحيح')
-        self.confirm_button = icon_button('اعتماد السطر', 'fa6-check')
-        self.exclude_button = icon_button('استبعاد السطر', 'fa6-trash-can')
+        self.confirm_button = icon_button('اعتماد الصنف', 'fa6-check')
+        self.exclude_button = icon_button('', 'trash')
+        self.exclude_button.setAccessibleName('استبعاد الصنف من العرض')
         self.confirm_button.clicked.connect(self.confirm_row)
         self.exclude_button.clicked.connect(self.exclude_row)
         layout.addWidget(AdaptiveFields([field('الصنف', self.item_search), field('السعر', self.price),
@@ -171,7 +193,8 @@ class OfferTextDialog(DocumentTableDialog):
                                 '' if parsed.price is None else fmt(parsed.price),
                                 '' if parsed.qty is None else str(parsed.qty),
                                 parsed.dot or '', bool(selected and parsed.price is not None and not parsed.issues),
-                                excluded=parsed.status == 'context')
+                                excluded=(parsed.status == 'condition' or
+                                          (parsed.status == 'context' and not parsed.issues)))
                 if row.confirmed:
                     try:
                         row.line()
@@ -219,6 +242,9 @@ class OfferTextDialog(DocumentTableDialog):
         if row is None:
             return
         self.show_details(row)
+        editable = row.parsed.status != 'condition'
+        for control in (self.item_search, self.price, self.quantity, self.dot, self.confirm_button, self.exclude_button):
+            control.setEnabled(editable)
         self.item_search.clear()
         for editor, value in ((self.price, row.price), (self.quantity, row.qty), (self.dot, row.dot)):
             with QSignalBlocker(editor):
@@ -231,14 +257,18 @@ class OfferTextDialog(DocumentTableDialog):
 
     def review_duplicates(self, rows):
         seen = set(self.existing_keys)
+        seen_identities = set(self.overlap_keys)
         for row in rows:
             key = None
+            identity = None
             if not row.excluded:
                 try:
-                    key = self.line_key(row.line())
+                    line = row.line()
+                    key = self.line_key(line)
+                    identity = (line.offered_item_id, line.dot or '')
                 except ValueError:
                     pass
-            duplicate = key is not None and key in seen
+            duplicate = key is not None and (key in seen or identity in seen_identities)
             if duplicate and not row.duplicate_confirmed:
                 row.confirmed = False
             if not duplicate:
@@ -246,32 +276,34 @@ class OfferTextDialog(DocumentTableDialog):
             row.duplicate = duplicate
             if key is not None:
                 seen.add(key)
+                seen_identities.add(identity)
 
     def show_details(self, row):
         extracted = [ltr(row.parsed.size) if row.parsed.size else
                      (f'{row.parsed.ah} أمبير' if row.parsed.ah else ''),
                      row.parsed.brand, row.parsed.origin]
         self.details.setText(' · '.join(str(v) for v in
-                             [f'سطر {row.parsed.line_no}', row.status(), *extracted, *row.parsed.issues,
-                              'سطر مكرر؛ اعتمد صراحة أو استبعد' if row.duplicate else ''] if v))
+                             [f"{'شرط' if row.parsed.status == 'condition' else 'عنوان' if row.parsed.status == 'context' else 'صنف'} {row.parsed.line_no}",
+                              row.status(), *extracted, *row.parsed.issues,
+                              'صنف مكرر؛ اعتمد صراحة أو استبعد' if row.duplicate else ''] if v))
 
     def pick_item(self, item_id, _kind, _name):
         row = self.current()
-        if row:
+        if row and row.parsed.status != 'condition':
             row.item = items.get(self.session.con, item_id)
             row.confirmed = row.excluded = row.duplicate_confirmed = False
             self.refresh_row()
 
     def edit_row(self, *_):
         row = self.current()
-        if row:
+        if row and row.parsed.status != 'condition':
             row.price, row.qty, row.dot = self.price.text(), self.quantity.text(), self.dot.text()
             row.confirmed = row.excluded = row.duplicate_confirmed = False
             self.refresh_row()
 
     def confirm_row(self):
         row = self.current()
-        if row:
+        if row and row.parsed.status != 'condition':
             try:
                 row.line()
             except ValueError as error:
@@ -284,7 +316,7 @@ class OfferTextDialog(DocumentTableDialog):
 
     def exclude_row(self):
         row = self.current()
-        if row:
+        if row and row.parsed.status != 'condition':
             row.confirmed, row.excluded = False, True
             row.duplicate_confirmed = False
             self.refresh_row()
@@ -297,9 +329,11 @@ class OfferTextDialog(DocumentTableDialog):
 
     def update_summary(self):
         count = sum(row.confirmed for row in self.model.rows)
-        excluded = sum(row.excluded for row in self.model.rows)
-        pending = len(self.model.rows) - count - excluded
-        self.summary.setText(f'جاهز: {count} · بحاجة إلى مراجعة: {pending} · مستبعد: {excluded}')
+        conditions = sum(row.parsed.status == 'condition' for row in self.model.rows)
+        excluded = sum(row.excluded and row.parsed.status != 'condition' for row in self.model.rows)
+        pending = len(self.model.rows) - count - excluded - conditions
+        self.summary.setText(f'أصناف جاهزة: {count} · بحاجة إلى مراجعة: {pending} · مستبعد: {excluded}'
+                             + (f' · شروط محفوظة: {conditions}' if conditions else ''))
         self.apply_button.setEnabled(bool(count and not pending) and self.session.can('purchases.rfq.quotes'))
 
     def apply(self):
@@ -309,24 +343,24 @@ class OfferTextDialog(DocumentTableDialog):
         self.review_duplicates(self.model.rows)
         self.update_summary()
         if any(not (r.confirmed or r.excluded) for r in self.model.rows):
-            self.notice.show_message('اعتمد أو استبعد كل سطر قبل الإضافة')
+            self.notice.show_message('اعتمد أو استبعد كل صنف قبل الإضافة')
             return
         try:
             accepted = []
             conditions = []
             for row in self.model.rows:
-                if row.confirmed:
+                if row.parsed.status == 'condition':
+                    conditions.extend(row.conditions())
+                elif row.confirmed:
                     item = items.get(self.session.con, row.item.id)
                     if not item.active:
                         raise RfqError('أحد الأصناف أصبح موقوفًا؛ اختر صنفًا نشطًا')
                     accepted.append((item.id, item.kind, item.name, row.line()))
-                    if row.needs_price_review():
-                        note = row.commercial_notes() or 'السعر يحتاج مراجعة'
-                        conditions.append(f'{item.name}: {note}')
+                    conditions.extend(f'{item.name}: {note}' for note in row.conditions())
             if not accepted:
                 return
             self.result_items = tuple(accepted)
-            self.result_conditions = tuple(conditions)
+            self.result_conditions = tuple(dict.fromkeys(conditions))
         except ValueError as error:
             self.notice.show_message(str(error))
             return

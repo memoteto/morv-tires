@@ -13,26 +13,28 @@ MAX_LINE = 2_000
 
 # Only complete marking tokens are considered; the catalogue validator remains authoritative.
 _SIZE = re.compile(
-    r"(?<![\w/])(?:\d{2}X\d{1,2}\.\d{2}R\d{2}(?:\.5)?(?:LT)?|"
+    r"(?<![\w/.,+−–—-])(?<!\d[:×·∙⋅*÷])(?:\d{2}X\d{1,2}\.\d{2}R\d{2}(?:\.5)?(?:LT)?|"
     r"\d{2,3}\s*/\s*\d{2,3}\s*(?:Z?R|B|-|/)\s*\d{2,3}(?:\.5)?(?:C|LT)?|"
     r"\d{1,3}(?:\.\d{2})?\s*[R-]\s*\d{2}(?:\.5)?(?:C|LT)?)(?![\w/])", re.I)
-_BATTERY = re.compile(r"(?<!\w)(\d{1,3})\s*(?:AH|أمبير|امبير|امپر)(?!\w)", re.I)
 _NUMBER = re.compile(r"(?<![\w.,+−–—-])(?:[-+−–—]\s*)?\d[\d,.]*(?![\w.,])")
-_NUMERIC_SPEC = r"[+−-]?\s*\d[\d,.]*(?:\s*(?:[-−–—/]|إلى|الى|أو|او|و)\s*[+−-]?\s*\d[\d,.]*)?"
+_NUMERIC_SPEC = r"[+−–—-]?\s*\d[\d,.]*(?:\s*(?:[-−–—/]|إلى|الى|أو|او|و)\s*[+−–—-]?\s*\d[\d,.]*)?"
+_BATTERY = re.compile(rf"(?<![\w.,/+−–—-])(?<!\d[:×·∙⋅*÷])({_NUMERIC_SPEC})\s*(?:AH|أمبير|امبير|امپر)(?!\w)", re.I)
 _QTY_UNIT = r"(?:قطع(?:ة|ه)?|وحد[ةه]|pcs|pieces?)"
-_QTY_WORD = rf"(?:{_QTY_UNIT}|كمي[ةه]|عدد)"
+_QTY_LABEL = r"(?:ال)?كمي[ةه]|عدد|qty"
 _QTY = re.compile(
-    rf"(?<![\w.,+−–—/-])(?:(?:الكمي[ةه]|عدد|qty)\s*[:=]?\s*(?P<prefix>{_NUMERIC_SPEC})"
-    rf"(?![\w.,])(?:\s*{_QTY_UNIT})?|(?P<suffix>{_NUMERIC_SPEC})\s*{_QTY_WORD})(?!\w)", re.I)
+    rf"(?<![\w.,+−–—/-])(?:(?:{_QTY_LABEL})\s*[:=]?\s*(?P<prefix>{_NUMERIC_SPEC})"
+    rf"(?![\w.,])(?:\s*{_QTY_UNIT})?|(?P<suffix>{_NUMERIC_SPEC})\s*{_QTY_UNIT})(?!\w)", re.I)
 _DOT = re.compile(rf"\bDOT\s*[:=]?\s*({_NUMERIC_SPEC})(?![\w.,])", re.I)
 _PR = re.compile(rf"(?<![\w.,+−–—/-])({_NUMERIC_SPEC})\s*PR(?!\w)", re.I)
-_CURRENCY = re.compile(r"(?<!\w)(?:جنيه(?:ا|ات)?|ج\s*\.?\s*م\.?|ج|EGP|LE)(?!\w)", re.I)
+_CURRENCY = re.compile(r"(?<!\w)(?:(?:بال|ال)?جنيه(?:ا|ات)?(?:\s+مصر[يى](?:[ةه])?)?|ج\s*\.?\s*م\.?|ج|EGP|LE)(?!\w)", re.I)
 _FOREIGN_CURRENCY = re.compile(
     r"(?<!\w)(?:USD|EUR|GBP|SAR|AED|KWD|QAR|BHD|OMR|JOD|JPY|CNY|TRY|CAD|AUD|CHF|"
-    r"INR|RUB|IQD|LYD|TND|DZD|MAD|SDG|SYP|LBP|YER|دولار|دولارات|يورو|ريال|ريالات|"
-    r"درهم|دراهم|دينار|دنانير|استرليني|استرلينيه|ليره|روبل|رنمينبي)(?!\w)", re.I)
+    r"INR|RUB|IQD|LYD|TND|DZD|MAD|SDG|SYP|LBP|YER|"
+    r"(?:بال|ال|ب)?(?:دولار(?:ات)?|يورو|ريال(?:ات)?|درهم|دراهم|دينار|دنانير|"
+    r"استرليني(?:ه)?|ليره|ليرات|روبل|رنمينبي|يوان|ين|روبيه|باوند|"
+    r"جنيه(?:ا|ات)?\s+(?:ال)?(?:استرليني|بريطاني|سوداني|فلسطيني|جبل طارق)))(?!\w)", re.I)
 _CONDITIONAL = re.compile(
-    r"(?<!\w)(?:اجل|آجل|نقد[يى]|كاش|تقسيط|مع القديم|بدون القديم|بالقديم|"
+    r"(?<!\w)(?:اجل|آجل|نقد[يى](?:[ةه])?|نقدا|كاش|(?:لل|بال|ال)?تقسيط|مع القديم|بدون القديم|بالقديم|"
     r"سعر الجمل[ةه]|سعر القطاع[يى]|للجمل[ةه]|للقطاع[يى]|بدل القديم|cash|credit)(?!\w)", re.I)
 # These are explicit demonyms in the source, not a deduction from the brand.
 _ORIGINS = {
@@ -53,10 +55,31 @@ _ORIGIN = re.compile(
 _METADATA = re.compile(
     r"^(?:عرض|عروض|اسعار|الاسعار|السعر|التاريخ|الشحن|التوصيل|التسليم|الضريبه|"
     r"المورد|صلاحية العرض|صلاحيه العرض|ملاحظات|للتواصل|تليفون|واتساب|صباح الخير|مساء الخير)(?:\s|:|$)")
+_GLOBAL_TERM = re.compile(
+    r"^(?:شامل[ةه]?|غير شامل[ةه]?|بدون|مع|لا يشمل|لا تشمل|يتم|متاح|خالص|"
+    r"cash|credit|including|excluding|valid|صالح حت[ىي])(?:\s|:|$)", re.I)
 _NON_PRICE_LABEL = re.compile(
     r"(?<!\w)(?:سنه|سنة|تاريخ|انتاج|إنتاج|تصنيع|ضمان|warranty|model|موديل|خصم|نسبه|نسبة|"
     r"شحن|توصيل|تليفون|موبايل|واتساب|مده|مدة|شهر|اشهر|أشهر|عدد|كميه|qty|tel)(?!\w)", re.I)
-_BULLET = re.compile(r"^[\s*•●◼▪➖–—:|]+|[\s*•●◼▪➖–—:|]+$")
+_COMMERCIAL = re.compile(
+    r"(?<!\w)(?:الضريب[ةه]|ضريب[ةه]|القيم[ةه] المضاف[ةه]|VAT|خصم|الخصم|شحن|الشحن|توصيل|التوصيل|تسليم|التسليم|"
+    r"ضمان|الضمان|warranty|صلاحية العرض|صلاحيه العرض|صالح حت[ىي]|valid until|valid today|الدفع|دفع|مدة العرض|مده العرض|"
+    r"العرض صالح|العرض حت[ىي]|العرض ينتهي|العرض قابل للتغيير|العرض سار(?:ي)?|هذا السعر اليوم فقط|أجرة الشحن|اجره الشحن|"
+    r"freight|delivery|discount|payment|validity)(?!\w)", re.I)
+_GLOBAL_LABEL = re.compile(
+    r"^(?:عرض(?: الاسعار)?|العرض|عروض|اسعار|الاسعار|شروط|شروط العرض|الفاتوره|التعامل|هذا السعر|"
+    r"كل الاسعار|جميع الاسعار|الاسعار جميعها|السعر|سعر|العمله|عمله|currency|all prices)(?:\s|:|$)", re.I)
+_PRICE_LABEL = re.compile(r"(?<!\w)(?:سعر الوحد[ةه]|للقطع[ةه]|unit price|per piece)(?!\w)", re.I)
+_BRAND_ORIGIN = re.compile(r"(?<!\w)(?:بلد الماركه|ماركه|ماركة|بلد العلامه|brand)(?!\w)", re.I)
+_SECTION_HEADING = re.compile(
+    r"^(?:مقاس|مقاسات|نوع جديد|الدفعه التاليه|بطاريات|اطارات|كفرات|غير المقاس)(?:\s|:|$)")
+_BATTERY_LIKE = re.compile(r"\d[\d.,]*\s*(?:A|AH|أمبير|امبير|امپر)(?!\w)", re.I)
+_SIZE_LIKE = re.compile(
+    r"\d\s*/|(?<![\w\d])(?:\d{2,3}\s+\d{2,3}(?!\d)|"
+    r"\d{1,3}(?:\.\d+)?\s*(?:ZR|R|B)(?!\w)|"
+    r"\d+\s*[:×·∙⋅*÷]\s*\d+\s*(?:ZR|R|B)(?=\s*\d|\b))", re.I)
+_MARK_SPLIT = re.compile(r"\d\s*[:×·∙⋅*÷]\s*$")
+_BULLET = re.compile(r"^[\s*•●◼▪➖:|]+|[\s*•●◼▪➖:|]+$")
 
 
 @dataclass(frozen=True)
@@ -77,6 +100,7 @@ class ParsedLine:
     pr: str | None = None
     model: str | None = None
     unresolved_specs: bool = False
+    conditions: tuple[str, ...] = ()
 
 
 def _normal_source(text):
@@ -121,10 +145,12 @@ def _take_single(pattern, text, label, issues, convert=lambda s: s):
 def _quantity(line, issues):
     matches = tuple(_QTY.finditer(line))
     if not matches:
+        if re.search(rf"(?<!\w)(?:{_QTY_LABEL}|{_QTY_UNIT})(?!\w)", line, re.I):
+            issues.append("الكمية: راجع الصيغة غير الواضحة")
         return None, line
     remaining = _QTY.sub(" ", line)
-    if len(matches) != 1:
-        issues.append("الكمية: أكثر من قيمة")
+    if len(matches) != 1 or re.search(rf"(?<!\w)(?:{_QTY_LABEL}|{_QTY_UNIT})(?!\w)", remaining, re.I):
+        issues.append("الكمية: أكثر من قيمة أو صيغة غير واضحة")
         return None, remaining
     token = (matches[0].group("prefix") or matches[0].group("suffix")).strip()
     if not re.fullmatch(r"[0-9]+", token):
@@ -156,11 +182,38 @@ def _brand(text, kind):
     return None, text
 
 
-def _parse_line(line_no, source, context):
+def _currency_flags(text):
+    return bool(_FOREIGN_CURRENCY.search(norm_ar(text)) or
+                any(unicodedata.category(ch) == "Sc" for ch in text)), bool(_CURRENCY.search(text))
+
+
+def _commercial(text):
+    normalized = norm_ar(text)
+    percent_inclusion = re.search(r"\d[\d.,]*\s*[%٪]", normalized) and re.search(
+        r"(?<!\w)(?:شامل[ةه]?|غير شامل[ةه]?)(?!\w)", normalized)
+    return bool(_COMMERCIAL.search(normalized) or _CONDITIONAL.search(normalized) or percent_inclusion)
+
+
+def _parse_line(line_no, source, context, foreign_context=False):
     line = _normal_source(source)
     line = _BULLET.sub("", line)
+    # A separated typographic dash is a list marker only before a complete tire marking.
+    bullet = re.match(r"^[–—]\s+", line)
+    if bullet and _SIZE.match(line, bullet.end()):
+        line = line[bullet.end():]
     if not line:
         return ParsedLine(line_no, source, "blank"), context
+    foreign, local = _currency_flags(line)
+    commercial = _commercial(line)
+    normalized = norm_ar(line)
+    # A global term is not a product and must not be discarded as a size heading.
+    if ((_GLOBAL_LABEL.match(normalized) and (foreign or local or commercial))
+            or _COMMERCIAL.match(normalized) or _CONDITIONAL.match(normalized)
+            or (_GLOBAL_TERM.match(normalized) and (commercial or foreign or local))
+            or ((foreign or local) and not _NUMBER.search(line)
+                and not (_SIZE.search(line) or _BATTERY.search(line)))):
+        return ParsedLine(line_no, source, "condition", issues=("راجع شرط العرض",),
+                          conditions=(source,)), None
     issues = []
     qty, line = _quantity(line, issues)
     sizes, batteries = tuple(_SIZE.finditer(line)), tuple(_BATTERY.finditer(line))
@@ -169,6 +222,10 @@ def _parse_line(line_no, source, context):
     inferred = False
     if sizes:
         mark = sizes[0]
+        # A short numeric fragment immediately before a size is not an independent valid marking.
+        if (_MARK_SPLIT.search(line[:mark.start()]) or
+                re.search(r"(?<!\d)\d{2,3}[.,]?\s*$", line[:mark.start()])):
+            return ParsedLine(line_no, source, "unparsed", issues=("مقاس غير مكتمل أو ملتبس",)), None
         try:
             size, inferred = _size(mark.group())
         except validate.ValidationError as error:
@@ -177,15 +234,21 @@ def _parse_line(line_no, source, context):
         line = line[:mark.start()] + " " + line[mark.end():]
     elif batteries:
         mark = batteries[0]
-        ah = int(mark.group(1))
-        if not ah:
+        token = mark.group(1).strip()
+        if _MARK_SPLIT.search(line[:mark.start()]):
+            return ParsedLine(line_no, source, "unparsed", issues=("سعة البطارية غير واضحة",)), None
+        if not re.fullmatch(r"[0-9]{1,3}", token) or not int(token):
             return ParsedLine(line_no, source, "unparsed", issues=("سعة البطارية غير صالحة",)), None
-        current = ("battery", None, ah, False)
+        current = ("battery", None, int(token), False)
         line = line[:mark.start()] + " " + line[mark.end():]
     else:
         current = context
     line = _BULLET.sub("", line)
+    if not sizes and not batteries and (_BATTERY_LIKE.search(line) or _SIZE_LIKE.search(line)):
+        return ParsedLine(line_no, source, "unparsed", issues=("مقاس أو سعة غير واضحة",)), None
     new_marker = bool(sizes or batteries)
+    if not new_marker and _SECTION_HEADING.match(normalized):
+        return ParsedLine(line_no, source, "unparsed", issues=("عنوان مقاس أو سعة غير محدد",)), None
     if current is None:
         return ParsedLine(line_no, source, "unparsed",
                           issues=("حدد المقاس أو سعة البطارية",)), context
@@ -194,10 +257,14 @@ def _parse_line(line_no, source, context):
         issues.append("ترتيب المقاس مفترض، راجع علامة R")
     labels = {"tire": {"اطار", "اطارات", "كاوتش", "tire", "tyre", "tires", "tyres"},
               "battery": {"بطاريه", "بطاريات", "battery", "batteries"}}
+    # A heading carrying quantity, DOT or PR cannot safely describe every following product.
     if new_marker and (not line or norm_ar(line) in labels[kind]):
+        if qty is not None or any("الكمية" in issue for issue in issues):
+            return ParsedLine(line_no, source, "unparsed", qty=qty,
+                              issues=(*issues, "حدد كمية كل صنف على حدة")), None
         return ParsedLine(line_no, source, "context", kind, size, ah, issues=tuple(issues)), current
     if _METADATA.match(norm_ar(line)):
-        return ParsedLine(line_no, source, "unparsed", issues=("سطر معلومات، راجعه",)), None
+        return ParsedLine(line_no, source, "unparsed", issues=("عنوان معلومات، راجعه",)), None
     # A malformed size heading must never let its following lines inherit the previous size.
     if not new_marker and re.search(r"\d\s*/\s*\d", line):
         return ParsedLine(line_no, source, "unparsed", issues=("مقاس أو سعر ملتبس",)), None
@@ -206,9 +273,14 @@ def _parse_line(line_no, source, context):
 
     date_code, rest = _take_single(_DOT, line, "DOT", issues, dot.parse_dot)
     pr, rest = _take_single(_PR, rest, "PR", issues, lambda s: f"{_positive_spec(s)}PR")
-    foreign_currency = bool(_FOREIGN_CURRENCY.search(norm_ar(rest)) or
-                            any(unicodedata.category(ch) == "Sc" for ch in rest))
-    conditional = bool(_CONDITIONAL.search(rest) or _NON_PRICE_LABEL.search(norm_ar(rest)))
+    if not rest.strip() or norm_ar(rest) in labels[kind]:
+        return ParsedLine(line_no, source, "unparsed", qty=qty, dot=date_code, pr=pr,
+                          issues=(*issues, "حدد مواصفات كل صنف على حدة")), None
+    if re.search(r"\b(?:DOT|PR)\b", rest, re.I):
+        issues.append("مواصفة غير مكتملة")
+    rest = _PRICE_LABEL.sub(" ", rest)
+    foreign_currency = foreign or (foreign_context and not local)
+    conditional = bool(commercial or _NON_PRICE_LABEL.search(norm_ar(rest)))
     prices = tuple(_NUMBER.finditer(rest))
     price = None
     if foreign_currency:
@@ -241,8 +313,11 @@ def _parse_line(line_no, source, context):
     origins = tuple(_ORIGIN.finditer(normalized))
     origin = None
     if len(origins) == 1:
-        origin = _ORIGINS[origins[0].group()]
-        normalized = _ORIGIN.sub(" ", normalized)
+        if _BRAND_ORIGIN.search(normalized):
+            issues.append("بلد الماركة ليس بلد التصنيع")
+        else:
+            origin = _ORIGINS[origins[0].group()]
+            normalized = _ORIGIN.sub(" ", normalized)
     elif len(origins) > 1:
         issues.append("بلد التصنيع غير محدد")
     brand, remaining = _brand(" ".join(normalized.split()), kind)
@@ -258,13 +333,20 @@ def _parse_line(line_no, source, context):
         unresolved = True
     if pr is None and _PR.search(line):
         unresolved, model = True, None
-    if len(origins) > 1:
+    if len(origins) > 1 or _BRAND_ORIGIN.search(normalized):
         unresolved = True
-    if not brand:
+    conditions = (source,) if commercial or foreign_currency else ()
+    if not brand or (new_marker and price is None and not brand_catalog.find(kind, brand)
+                     and (qty is not None or date_code or pr or issues)):
         return ParsedLine(line_no, source, "unparsed", kind, size, ah, price=price, qty=qty,
-                          dot=date_code, issues=tuple(issues), notes=remaining, pr=pr), current
+                          dot=date_code, issues=tuple(issues), notes=remaining, pr=pr,
+                          conditions=conditions), None
+    # Unknown descriptive headings must not leak the preceding product context into following rows.
+    next_context = current
+    if price is None and not brand_catalog.find(kind, brand):
+        next_context = None
     return ParsedLine(line_no, source, "item", kind, size, ah, brand, origin, price, qty, date_code,
-                      remaining, tuple(issues), pr, model, unresolved), current
+                      remaining, tuple(issues), pr, model, unresolved, conditions), next_context
 
 
 def parse_offer_text(text: str) -> tuple[ParsedLine, ...]:
@@ -272,10 +354,14 @@ def parse_offer_text(text: str) -> tuple[ParsedLine, ...]:
         raise ValueError("النص أكبر من الحد المسموح")
     sources = text.split("\n")
     if len(sources) > MAX_LINES or any(len(source) > MAX_LINE for source in sources):
-        raise ValueError("عدد الأسطر أو طول أحدها أكبر من الحد المسموح")
-    result, context = [], None
+        raise ValueError("عدد الأصناف والعناوين أو طول أحدها أكبر من الحد المسموح")
+    result, context, foreign_context = [], None, False
     for line_no, source in enumerate(sources, 1):
-        parsed, context = _parse_line(line_no, source, context)
+        parsed, context = _parse_line(line_no, source, context, foreign_context)
+        if parsed.status == "condition":
+            foreign, local = _currency_flags(_normal_source(source))
+            if foreign or local:
+                foreign_context = foreign
         result.append(parsed)
     return tuple(result)
 

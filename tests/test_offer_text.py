@@ -151,6 +151,119 @@ class OfferTextTest(unittest.TestCase):
         self.assertEqual(match_candidates(row, [item(1, "Varta", "battery", ah="70"),
                                                 item(2, "Varta", "battery", ah="62")]), (1,))
 
+    def test_quantity_prefix_wins_over_preceding_price_and_unit_labels_are_explicit(self):
+        for source in ("Atlas 3500 عدد 4", "Atlas 3500 عدد: 4", "Atlas ٣٥٠٠ عدد ٤",
+                       "Atlas 3,500.00 عدد=4", "Atlas عدد 4 سعر الوحدة 3500", "Atlas 4 قطع 3500 للقطعة"):
+            with self.subTest(source=source):
+                row = parse_offer_text("205/70R15\n" + source)[-1]
+                self.assertEqual((row.price, row.qty, row.issues), (350000, 4, ()))
+        for source in ("Atlas 3500 عدد 4 أو 5", "Atlas عدد –4 3500", "Atlas عدد 4.5 3500"):
+            with self.subTest(source=source):
+                row = parse_offer_text("205/70R15\n" + source)[-1]
+                self.assertIsNone(row.qty)
+                self.assertTrue(row.issues)
+
+    def test_malformed_marking_and_unspecified_sections_clear_context(self):
+        for heading in ("215 65 R16", "215 65", "215/65", "-40Ah", "–40Ah", "40.5Ah",
+                        "40-41Ah", "40 أو 41Ah", "40 A", "مقاس جديد غير محدد", "بطاريات",
+                        "205/70R15 DOT 9926", "205/70R15 DOT 2425", "205/70R15 DOT",
+                        "205/70R15 8PR", "205/70R15 عدد 4", "205/70R15 عدد -4"):
+            with self.subTest(heading=heading):
+                rows = parse_offer_text("205/70R15\nAtlas 3500\n" + heading + "\nAtlas 3500")
+                self.assertEqual(rows[-2].status, "unparsed")
+                self.assertTrue(rows[-2].issues)
+                self.assertEqual(rows[-1].status, "unparsed")
+                self.assertIsNone(rows[-1].size)
+
+    def test_brand_country_and_currency_are_not_manufacturing_origin(self):
+        row = parse_offer_text("205/70R15\nAtlas جنيه مصري 3500")[-1]
+        self.assertEqual((row.price, row.origin, row.issues), (350000, None, ()))
+        candidates = [item(1, size="205/70R15", origin="فرنسا"),
+                      item(2, size="205/70R15", origin="تايلاند")]
+        row = parse_offer_text("205/70R15\nAtlas ماركة فرنسي 3500")[-1]
+        self.assertIsNone(row.origin)
+        self.assertTrue(row.issues)
+        self.assertEqual(match_candidates(row, candidates), ())
+        row = parse_offer_text("205/70R15\nAtlas تايلندي 3500")[-1]
+        self.assertEqual(match_candidates(row, candidates), (2,))
+
+    def test_global_currency_and_terms_preserve_original_text(self):
+        for heading in ("عرض بالدولار", "الاسعار بالدولار الأمريكي", "التعامل بالريال السعودي",
+                        "عملة القائمة GBP", "USD only", "بالدولار فقط"):
+            with self.subTest(heading=heading):
+                rows = parse_offer_text(heading + "\n205/70R15 Atlas 3500\n70Ah Varta 2500\n"
+                                        "الأسعار بالجنيه المصري\n205/70R15 Atlas 3500")
+                self.assertEqual(rows[0].status, "condition")
+                self.assertEqual(rows[0].conditions, (heading,))
+                self.assertTrue(all(r.price is None and r.issues for r in rows[1:3]))
+                self.assertEqual(rows[3].status, "condition")
+                self.assertEqual(rows[4].price, 350000)
+        for heading in ("الأسعار شاملة الضريبة", "VAT excluded", "الدفع نقداً عند الاستلام",
+                        "الأسعار للتقسيط", "خصم عند شراء 4 قطع", "الشحن مجاني فوق 5000",
+                        "ضمان سنة", "لا يشمل الضمان سوء الاستخدام", "العرض صالح يوم واحد",
+                        "العرض حتى نفاد المخزون", "valid today only"):
+            with self.subTest(heading=heading):
+                rows = parse_offer_text(heading + "\n205/70R15 Atlas 3500")
+                self.assertEqual(rows[0].status, "condition")
+                self.assertEqual(rows[0].conditions, (heading,))
+                self.assertEqual(rows[1].price, 350000)
+        for source in ("205/70R15 Atlas 3500 شامل الضريبة", "205/70R15 Atlas 3500 نقدي 3700 آجل"):
+            with self.subTest(source=source):
+                row = parse_offer_text(source)[0]
+                self.assertEqual(row.conditions, (source,))
+                self.assertTrue(row.issues)
+
+    def test_separated_dash_bullet_is_only_accepted_for_complete_tire_markings(self):
+        for dash in ("—", "–"):
+            with self.subTest(dash=dash):
+                row = parse_offer_text(dash + " 205/55R16 عدد 7 ميشلان 5806")[0]
+                self.assertEqual((row.status, row.size, row.price, row.qty, row.issues),
+                                 ("item", "205/55R16", 580600, 7, ()))
+                for heading in (dash + "40Ah", dash + " 40Ah", dash + " 215 65 R16"):
+                    rows = parse_offer_text(heading + "\nVarta 2500")
+                    self.assertTrue(all(r.status == "unparsed" and r.issues for r in rows))
+
+    def test_all_foreign_currency_prefixes_and_percentage_terms_are_unresolved(self):
+        for heading in ("الأسعار بالدرهم", "الأسعار بالدينار الكويتي", "عرض بالليرة",
+                        "الأسعار بالجنيه الاسترليني", "الأسعار بالروبل", "الدرهم الإماراتي",
+                        "الجنيه الإسترليني", "الأسعار بالجنيه السوداني", "باليوان",
+                        "عرض بالروبية", "الأسعار بالدراهم"):
+            with self.subTest(heading=heading):
+                rows = parse_offer_text(heading + "\n205/55R16 Atlas 3500")
+                self.assertEqual((rows[0].status, rows[0].conditions), ("condition", (heading,)))
+                self.assertIsNone(rows[1].price)
+                self.assertTrue(rows[1].issues)
+        for source in ("205/55R16 Atlas جنيه مصري 3500", "205/55R16 Atlas 3500 ج.م.",
+                       "205/55R16 Atlas EGP 3500"):
+            with self.subTest(source=source):
+                row = parse_offer_text(source)[0]
+                self.assertEqual((row.price, row.origin, row.issues), (350000, None, ()))
+        for heading in ("شامل القيمة المضافة", "الأسعار 14٪ شامل", "الأسعار 14% غير شامل"):
+            with self.subTest(heading=heading):
+                rows = parse_offer_text(heading + "\n205/55R16 Atlas 3500")
+                self.assertEqual((rows[0].status, rows[0].conditions), ("condition", (heading,)))
+                self.assertEqual(rows[1].price, 350000)
+                self.assertIsNone(rows[0].price)
+
+    def test_partial_marks_never_become_a_price_and_a_different_item(self):
+        for source in ("Michelin 205:55R16", "Varta 40:5Ah", "Michelin 205×55R16",
+                       "Michelin 205·55R16", "Michelin 205 : 55R16", "Varta 40 : 5Ah"):
+            with self.subTest(source=source):
+                rows = parse_offer_text(source + "\nAtlas 6175")
+                self.assertEqual([r.status for r in rows], ["unparsed", "unparsed"])
+                self.assertTrue(all(r.issues and r.price is None for r in rows))
+                self.assertFalse(match_candidates(rows[0], [item(1, "Michelin", size="55R16"),
+                                                           item(2, "Varta", "battery", ah="5")]))
+                self.assertFalse(match_candidates(rows[1], [item(3, size="55R16")]))
+        rows = parse_offer_text("205/55R16\nMichelin 205 65R\nAtlas 6175")
+        self.assertEqual([r.status for r in rows], ["context", "unparsed", "unparsed"])
+        self.assertIsNone(rows[-1].size)
+        for source, expected in (("Michelin 6175 205/55R16", "205/55R16"),
+                                 ("Michelin 31X10.50R15LT 6175", "31X10.50R15LT")):
+            with self.subTest(source=source):
+                row = parse_offer_text(source)[0]
+                self.assertEqual((row.price, row.size, row.issues), (617500, expected, ()))
+
     def test_limits(self):
         for source in ("x" * (MAX_TEXT + 1), "\n" * MAX_LINES, "x" * 2001):
             with self.assertRaises(ValueError):

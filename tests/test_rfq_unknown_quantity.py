@@ -163,3 +163,74 @@ class UnknownSupplierQuantityTest(unittest.TestCase):
         self.assertEqual(duplicate, ((first.offer_id, first.revision_id, 'IN-100'),))
         self.assertEqual(supplier_offers.duplicate_candidates(self.con, self.by, self.f.f.suppliers[0],
             terms, (self.line,), exclude_offer_id=first.offer_id), ())
+
+    def test_unknown_commercial_key_cannot_be_confirmed_by_changing_identity(self):
+        for supplier, identity in zip(self.f.f.suppliers[:2], (
+                {'dot': '2026'}, {'offered_item_id': self.f.f.items[1]}), strict=True):
+            with self.subTest(identity=identity):
+                first = self.save(supplier_id=supplier)
+                old_lot = self.details(first)['lot_id']
+                known = replace(self.line, quantity_known=True, available_qty=5, **identity)
+                kwargs = dict(supplier_id=supplier, offer_id=first.offer_id, expected_quote=first.revision_id)
+                tables = ('supplier_availability_groups', 'supplier_quote_lots', 'supplier_availability_changes',
+                          'supplier_quote_revisions', 'supplier_quote_lines', 'audit_log')
+                snapshot = {t: self.con.execute(f'SELECT * FROM {t}').fetchall() for t in tables}
+                with self.assertRaisesRegex(RfqError, 'احفظ تغيير هوية السطر'):
+                    self.save(known, **kwargs)
+                with self.assertRaisesRegex(RfqError, 'احفظ تغيير هوية السطر'):
+                    self.save(known, availability_updates=((old_lot, self.details(first)['balance']['token'], 5),),
+                              **kwargs)
+                self.assertEqual(snapshot, {t: self.con.execute(f'SELECT * FROM {t}').fetchall() for t in tables})
+                corrected = self.save(replace(self.line, **identity), **kwargs)
+                detail = self.details(corrected)
+                new_lot, balance = detail['lot_id'], detail['balance']
+                self.assertNotEqual(new_lot, old_lot)
+                self.assertFalse(balance['verified'])
+                kwargs['expected_quote'] = corrected.revision_id
+                with self.assertRaisesRegex(RfqError, 'أكد الكمية'):
+                    self.save(known, **kwargs)
+                confirmed = self.save(known, availability_updates=((new_lot, balance['token'], 5),), **kwargs)
+                self.assertEqual(self.details(confirmed)['balance']['available'], 5)
+                unknown_again = self.save(replace(self.line, **identity), supplier_id=supplier,
+                                          offer_id=first.offer_id, expected_quote=confirmed.revision_id)
+                with self.assertRaisesRegex(RfqError, 'احفظ تغيير هوية السطر'):
+                    self.save(replace(self.line, quantity_known=True, available_qty=6), supplier_id=supplier,
+                              offer_id=first.offer_id, expected_quote=unknown_again.revision_id)
+
+    def test_removed_unknown_key_cannot_be_reintroduced_as_known_with_new_identity(self):
+        first = self.save()
+        independent = replace(self.line, lot_key='other', quantity_known=True, available_qty=3)
+        second = self.save(independent, offer_id=first.offer_id, expected_quote=first.revision_id)
+        known = replace(self.line, dot='2026', quantity_known=True, available_qty=5)
+        with self.assertRaisesRegex(RfqError, 'احفظ تغيير هوية السطر'):
+            self.save(known, offer_id=first.offer_id, expected_quote=second.revision_id)
+        self.assertEqual(supplier_offers.get_offer(self.con, self.by, first.offer_id)['id'], second.revision_id)
+
+    def test_document_does_not_price_unmodeled_terms(self):
+        known = replace(self.line, quantity_known=True, available_qty=3)
+        terms = QuoteTerms(price_mode='none', unmodeled_conditions='2500 كاش 2700 اجل')
+        saved = self.save(known, terms=terms)
+        self.assertIsNone(supplier_offers.offer_total((known,), terms))
+        table = rfq_documents.offer_table(self.con, self.by, saved.offer_id)
+        self.assertIn('الإجمالي غير مكتمل', table.subtitle)
+        self.assertNotIn('8,100.00', table.subtitle)
+        self.assertIn(terms.unmodeled_conditions, table.subtitle)
+        self.assertIn('2,700.00', table.rows[0][1])
+        resolved = self.save(known, terms=replace(terms, unmodeled_conditions=''),
+                             offer_id=saved.offer_id, expected_quote=saved.revision_id)
+        table = rfq_documents.offer_table(self.con, self.by, resolved.offer_id)
+        self.assertIn('المستحق 8,100.00', table.subtitle)
+        self.assertIn('الاقتصادي 8,100.00', table.subtitle)
+
+    def test_document_economic_cost_and_total_stay_unknown_when_inputs_do(self):
+        known = replace(self.line, quantity_known=True, available_qty=3, tax_rate_bp=1400)
+        terms = QuoteTerms(price_mode='exclusive')
+        saved = self.save(known, terms=terms)
+        table = rfq_documents.offer_table(self.con, self.by, saved.offer_id)
+        self.assertIn('المستحق 9,234.00', table.subtitle)
+        self.assertIn('الاقتصادي غير محدد', table.subtitle)
+        missing = replace(known, unit_price=None, available_qty=0)
+        saved = self.save(missing, terms=terms)
+        table = rfq_documents.offer_table(self.con, self.by, saved.offer_id)
+        self.assertIn('الإجمالي غير مكتمل', table.subtitle)
+        self.assertNotIn('المستحق ', table.subtitle)
