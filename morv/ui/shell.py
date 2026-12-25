@@ -401,13 +401,13 @@ class MainWindow(QMainWindow):
         if page.open_page("backup"):
             page.backup_tab.refresh()
 
-    def confirm_leave(self) -> bool:
+    def confirm_leave(self, *, restore: bool = False) -> bool:
         """One question for every unposted sale or purchase invoice; refused while one is posting."""
         sales, purchases = self.pages.get("sales"), self.pages.get("purchases")
         forms = [page.form_page for page in (sales, purchases)
                  if isinstance(page, (SalesWorkspace, PurchasesPage)) and page.form_page is not None]
         return confirm_discard_invoice(self, dirty=any(form.has_draft() for form in forms),
-                                       busy=any(form._busy for form in forms))
+                                       busy=any(form._busy for form in forms), restore=restore)
 
     def logout(self) -> None:
         # main.do_logout ignores a vetoed close, so the question must come before the callback.

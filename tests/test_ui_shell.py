@@ -178,6 +178,29 @@ class ShellTest(unittest.TestCase):
         self.assertFalse(form.has_draft())
         self.assertNotEqual(form._request_key, key)
 
+    def test_restore_asks_about_an_unposted_invoice_with_its_own_wording(self):
+        w = self.window()
+        w.go_key("sales")
+        workspace = w.pages["sales"]
+        workspace.list_page.add_btn.click()
+        form = workspace.form_page
+        self.assertTrue(w.confirm_leave(restore=True), "no draft: nothing to ask")
+        form.note.setText("مسودة تجريبية")
+        self.assertTrue(form.has_draft())
+        with patch("morv.ui.widgets.ask", return_value=False) as ask:
+            self.assertFalse(w.confirm_leave(restore=True))
+        self.assertIn("الاستعادة", ask.call_args.args[2])
+        self.assertTrue(ask.call_args.kwargs["danger"])
+        with patch("morv.ui.widgets.ask", return_value=True):
+            self.assertTrue(w.confirm_leave(restore=True))
+        self.assertEqual(form.note.text(), "مسودة تجريبية")
+        form._busy = True
+        with patch("morv.ui.widgets.info") as info, patch("morv.ui.widgets.ask") as ask:
+            self.assertFalse(w.confirm_leave(restore=True))
+        info.assert_called_once()
+        ask.assert_not_called()
+        form._busy = False
+
     def test_sales_entry_points_respect_live_permission_and_readonly(self):
         from unittest.mock import PropertyMock
         from morv.infra import users
