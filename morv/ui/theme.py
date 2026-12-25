@@ -419,7 +419,7 @@ def apply(app, dark: bool = False, font_family: str = DEFAULT_FONT, font_size: i
     app.setPalette(palette(t))
     app.setStyleSheet(qss(t))
     from morv.ui.control_feedback import install
-    from morv.ui.wheel_guard import install as guard_wheel
+    from morv.ui.spin_guard import install as guard_spin_boxes
     install(app, t)
-    guard_wheel(app)
+    guard_spin_boxes(app)
     return t

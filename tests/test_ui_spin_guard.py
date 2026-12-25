@@ -1,11 +1,11 @@
-"""The mouse wheel scrolls the page and never changes a value box that has no focus."""
+"""Value boxes: the wheel never edits an unfocused one and Arabic digits are read as Latin."""
 import unittest
 
 from tests.qt_app import get_app, own_widget, require_qt, wait_until
 
 
 @require_qt()
-class WheelGuardTest(unittest.TestCase):
+class SpinGuardTest(unittest.TestCase):
     def setUp(self):
         from PySide6.QtWidgets import QComboBox, QLabel, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget
         from morv.ui import theme
@@ -73,6 +73,51 @@ class WheelGuardTest(unittest.TestCase):
         for box in (self.spin, self.combo):
             self.assertTrue(box.focusPolicy() & Qt.FocusPolicy.TabFocus)
             self.assertTrue(box.focusPolicy() & Qt.FocusPolicy.ClickFocus)
+
+
+    def _type(self, widget, text):
+        from PySide6.QtCore import QEvent, Qt
+        from PySide6.QtGui import QKeyEvent
+        from PySide6.QtWidgets import QApplication
+        for ch in text:
+            for kind in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease):
+                QApplication.sendEvent(widget, QKeyEvent(kind, 0, Qt.KeyboardModifier.NoModifier, ch))
+
+    def test_arabic_digits_typed_into_a_quantity_box_count_as_latin_digits(self):
+        from PySide6.QtWidgets import QLineEdit
+        # Real key presses reach the edit inside the box; a key sent to the box is forwarded to it.
+        for target in (self.spin, self.spin.findChild(QLineEdit)):
+            with self.subTest(target=type(target).__name__):
+                self.spin.setValue(4)
+                self.spin.selectAll()
+                self._type(target, "١٢")
+                self.spin.interpretText()
+                self.assertEqual(self.spin.value(), 12)
+
+    def test_latin_digits_and_other_text_boxes_are_left_alone(self):
+        from PySide6.QtWidgets import QLineEdit
+        self.spin.setValue(4)
+        self.spin.selectAll()
+        self._type(self.spin, "37")
+        self.spin.interpretText()
+        self.assertEqual(self.spin.value(), 37)
+        plain = own_widget(self, QLineEdit())
+        plain.show()
+        self._type(plain, "١٢")
+        self.assertEqual(plain.text(), "١٢")
+
+    def test_arabic_digits_pasted_into_a_quantity_box_count_as_latin_digits(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QLineEdit
+        self.app.clipboard().setText("١٢")
+        edit = self.spin.findChild(QLineEdit)
+        self.spin.setValue(4)
+        self.spin.selectAll()
+        edit.setFocus()
+        QTest.keyClick(edit, Qt.Key.Key_V, Qt.KeyboardModifier.ControlModifier)
+        self.spin.interpretText()
+        self.assertEqual(self.spin.value(), 12)
 
 
 if __name__ == "__main__":
