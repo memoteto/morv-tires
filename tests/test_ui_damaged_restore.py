@@ -129,3 +129,31 @@ class DamagedStartupTest(DamagedRestoreBase):
             cwd=ROOT, capture_output=True, timeout=60)
         self.assertEqual(0, done.returncode)
         self.assertEqual(self.device_key, keystore.load_dek())
+
+
+UNREADABLE_CHILD = """
+import json, os, sys, threading
+from morv.app import main as app_main
+from morv.ui import widgets
+
+said = []
+widgets.info = lambda *a, **k: said.append(str(a[2]))
+threading.Timer(100, lambda: os._exit(9)).start()
+code = app_main.main(["morv"])
+print("EV " + json.dumps({"code": code, "said": said}, ensure_ascii=False), flush=True)
+os._exit(code)
+"""
+
+
+@require_qt()
+class UnreadableIntentStartupTest(DamagedRestoreBase):
+    def test_a_marker_that_cannot_be_read_ends_start_up_with_a_message_and_opens_nothing(self):
+        backup._intent_path(self.live).write_text("{broken", encoding="utf-8")
+        before = self.snapshot()
+        env = dict(os.environ, MORV_DATA_DIR=str(self.dir), QT_QPA_PLATFORM="offscreen", PYTHONIOENCODING="utf-8")
+        done = subprocess.run([sys.executable, "-B", "-c", UNREADABLE_CHILD], cwd=ROOT, env=env,
+                              capture_output=True, encoding="utf-8", errors="replace", timeout=120)
+        event = json.loads(next(line[3:] for line in done.stdout.splitlines() if line.startswith("EV ")))
+        self.assertEqual(1, event["code"])
+        self.assertIn("لم تُفتح القاعدة", event["said"][0])
+        self.assertEqual(before, self.snapshot(), "the database was not opened, so nothing was created or changed")

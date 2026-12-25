@@ -346,8 +346,8 @@ class RestoreDamagedTest(DamagedRestoreBase):
         done = subprocess.run([sys.executable, "-c", KILL_AT_SWAP, str(self.source), PW], env=env, cwd=ROOT,
                               capture_output=True, text=True, timeout=120)
         self.assertEqual(17, done.returncode, done.stderr)
+        self.assertEqual("rolled_back", backup.recover_interrupted_restore(self.live), "start-up undoes the swap")
         self.assertIsNotNone(backup.database_damage(self.live), "still damaged, so the next start offers the dialog")
-        backup.reinstate_log_files(self.live)
         self.assertEqual(b"wal of the damaged data", wal.read_bytes(), "the log is back beside the original")
         backup.restore_damaged(self.live, self.source, PW)
         self.assertEqual(["Fake Before"], self.customers())
