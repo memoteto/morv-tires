@@ -660,7 +660,15 @@ class PosPage(QWidget):
         self._customer = row
         self.customer.commit_text(row[1] if row[0] is not None else "")
         self._on_customer_changed()
-        self.notice.show_message("")
+        self.notice.show_message(self._customer_note(row[0]), "warn")
+
+    def _customer_note(self, customer_id) -> str:
+        """The customer card promises its note to the cashier when the customer is picked."""
+        try:
+            note = customers.get(self.session.con, customer_id).notes if customer_id is not None else ""
+        except customers.CustomerError:
+            return ""
+        return f"ملاحظة على العميل: {note}" if note else ""
 
     def _unresolved_customer(self, query, has_matches):
         message = ("اختر العميل من نتائج البحث." if has_matches else
