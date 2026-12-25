@@ -130,7 +130,7 @@ class AgingTest(_Base):
                         lines=[SaleLineIn(service, 1, 700000)], payments=[Payment("installment", 700000)],
                         sale_date="2025-08-01")
         after = reports.installment_aging(self.con, "2025-09-20")
-        self.assertIn("1 فواتير تقسيط بانتظار استكمال العقد", after.subtitle)
+        self.assertIn("فاتورة تقسيط واحدة بانتظار استكمال العقد غير مشمولة هنا", after.subtitle)
         self.assertEqual(after.rows[-1][1][-1], 115000 * 10)                  # the report's figures do not change
         self.assertNotIn("بانتظار استكمال العقد", reports.installment_aging(self.con, "2025-07-20").subtitle)
 

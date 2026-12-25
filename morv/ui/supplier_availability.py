@@ -7,7 +7,7 @@ from morv.core.rfq import RfqError
 from morv.core.text import ltr
 from morv.infra import rfq_identity, supplier_offers
 from morv.ui.modal import Modal
-from morv.ui.widgets import field, ltr_edit, muted
+from morv.ui.widgets import field, int_edit, muted, whole_number
 
 
 class AvailabilityDialog(Modal):
@@ -26,7 +26,7 @@ class AvailabilityDialog(Modal):
         self.mode = QComboBox()
         self.mode.addItem('تحديد المتاح الآن','balance')
         self.mode.addItem('إضافة كمية جديدة','add')
-        self.quantity = ltr_edit()
+        self.quantity = int_edit()
         self.reason = QLineEdit()
         self.confirmed = QCheckBox('أكد المورد الكمية المدخلة')
         self.status = muted('')
@@ -90,7 +90,7 @@ class AvailabilityDialog(Modal):
             evidence = ('تأكيد المستخدم لكمية المورد' + (' — ' + reason if reason else '')
                         if self.confirmed.isChecked() else reason)
             rfq_identity.confirm(self.session.con,self.session.user,lot_id=detail['lot_id'],mode=self.mode.currentData(),
-                quantity=int(self.quantity.text()),expected_token=self.balance['token'],request_key=self.key,
+                quantity=whole_number(self.quantity.text()),expected_token=self.balance['token'],request_key=self.key,
                 reason=evidence,expected_revision=self.source['id'])
         except (ValueError,TypeError) as error:
             self.notice.show_message(str(error))

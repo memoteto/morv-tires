@@ -64,10 +64,78 @@ class DailySalesTest(_Shop):
                                  lines=[ReturnLineIn(line, 1, "sound")], reason="عيب في الصنف", return_date="2026-11-12")
         t = reports.daily_sales(self.con, "2026-11-01", "2026-11-30")
         rows = {cells[0]: cells for kind, cells in t.rows if kind == "line"}
-        self.assertEqual(rows["2026-11-10"][1:], ("2", 800000, 0, 800000, 600000, 0, 200000))
+        self.assertEqual(rows["2026-11-10"][1:], ("2", 800000, 0, 800000, 600000, 0, 200000, 0, 0))
         self.assertEqual(rows["2026-11-12"][1:5], ("0", 0, 200000, -200000))
         grand = t.rows[-1][1]
         self.assertEqual((grand[2], grand[3], grand[4]), (800000, 200000, 600000))
+
+    def test_old_goods_is_its_own_column_matching_the_ledger_and_not_a_payment_class(self):
+        from morv.core.old_goods import TradeIn
+        sales.post_sale(self.con, self.admin, request_key=self.key("sale"), customer_id=None, sale_date="2026-11-15",
+                        lines=[SaleLineIn(self.tire, 1, 300000)], payments=[Payment("cash", 240000, received=240000)],
+                        trade_ins=[TradeIn("battery", "بطارية قديمة", 2, 60000)])
+        t = reports.daily_sales(self.con, "2026-11-01", "2026-11-30")
+        self.assertEqual(t.headers[-2:], ("قديم مستلم", "قديم مردود"))
+        rows = {cells[0]: cells for kind, cells in t.rows if kind == "line"}
+        day = rows["2026-11-15"]
+        self.assertEqual((day[2], day[5], day[6], day[7], day[8]), (300000, 240000, 0, 0, 60000))
+        self.assertEqual(day[2], day[5] + day[6] + day[7] + day[8])         # sales = money classes + old goods
+        self.assertEqual(rows["2026-11-10"][8], 0)
+        ledger_old = self.con.execute(
+            "SELECT coalesce(sum(l.debit), 0) FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id "
+            "WHERE l.account_code = '1420' AND e.source_type = 'sale'").fetchone()[0]
+        self.assertEqual(t.rows[-1][1][8], ledger_old)
+
+    def test_returning_the_old_item_is_its_own_movement_and_a_refund_of_its_value_is_not(self):
+        from morv.core.old_goods import TradeIn
+
+        purchasing.post_invoice(self.con, self.admin, request_key=self.key("buy"), supplier_id=self.sup,
+                                supplier_invoice_no=self.key("S"), invoice_date="2026-11-02",
+                                lines=[PurchaseLine(self.tire, 2, 100000, "2024")])
+
+        def sale_with_old(day):
+            sale = sales.post_sale(self.con, self.admin, request_key=self.key("sale"), customer_id=None, sale_date=day,
+                                   lines=[SaleLineIn(self.tire, 1, 300000)],
+                                   payments=[Payment("cash", 240000, received=240000)],
+                                   trade_ins=[TradeIn("battery", "بطارية قديمة", 1, 60000)])
+            line = self.con.execute("SELECT id FROM sale_lines WHERE sale_id=?", (sale.id,)).fetchone()[0]
+            return sale, line
+        item_sale, item_line = sale_with_old("2026-11-15")
+        value_sale, value_line = sale_with_old("2026-11-16")
+        for sale, line, handling, day in ((item_sale, item_line, "item", "2026-11-17"),
+                                          (value_sale, value_line, "value", "2026-11-18")):
+            sale_returns.post_return(self.con, self.admin, request_key=self.key("ret"), sale_id=sale.id,
+                                     lines=[ReturnLineIn(line, 1, "sound")], reason="عيب في الصنف", return_date=day,
+                                     old_goods_handling=handling)
+        t = reports.daily_sales(self.con, "2026-11-15", "2026-11-18")
+        rows = {cells[0]: cells for kind, cells in t.rows if kind == "line"}
+        self.assertEqual((rows["2026-11-15"][8], rows["2026-11-16"][8]), (60000, 60000))   # received stays gross
+        self.assertEqual((rows["2026-11-17"][8], rows["2026-11-17"][9]), (0, 60000))      # the item handed back
+        self.assertEqual((rows["2026-11-18"][8], rows["2026-11-18"][9]), (0, 0))          # a cash value refund is not
+        grand = t.rows[-1][1]
+        ledger_back = self.con.execute(
+            "SELECT coalesce(sum(l.credit), 0) FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id "
+            "WHERE l.account_code = '1420' AND e.source_type = 'sale_return'").fetchone()[0]
+        self.assertEqual(grand[9], ledger_back)
+        self.assertEqual(rows["2026-11-17"][3], 300000)                      # the return's own effect counted once
+
+    def test_instalment_and_credit_are_never_counted_as_electronic_and_each_class_matches_its_ledger_account(self):
+        self.sell("2026-11-16", [SaleLineIn(self.service, 1, 100000)], [Payment("installment", 100000)],
+                  customer=self.cust)
+        self.sell("2026-11-16", [SaleLineIn(self.service, 1, 50000)],
+                  [Payment("card", 20000), Payment("credit", 30000)], customer=self.cust)
+        row = next(c for k, c in reports.daily_sales(self.con, "2026-11-16", "2026-11-16").rows if k == "line")
+        cash, electronic, credit = row[5], row[6], row[7]
+        self.assertEqual((cash, electronic, credit), (0, 20000, 130000))
+
+        def ledger_net(*codes):
+            marks = ",".join("?" * len(codes))
+            return self.con.execute(
+                "SELECT coalesce(sum(l.debit), 0) FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id "
+                f"WHERE e.entry_date = '2026-11-16' AND e.source_type = 'sale' AND l.account_code IN ({marks})",
+                codes).fetchone()[0]
+        self.assertEqual(credit, ledger_net("1310", "1320"))
+        self.assertEqual(electronic, ledger_net("1210", "1220", "1230"))
 
 
 class TopItemsTest(_Shop):

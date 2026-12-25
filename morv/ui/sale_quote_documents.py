@@ -42,8 +42,10 @@ def quote_document(quote, *, historical=False):
         info.append(("الحالة", inactive[quote["state"]]))
     if quote["location"] != "active":
         info.append(("موضع العرض", {"archive": "مؤرشف", "trash": "في المحذوفات"}[quote["location"]]))
-    amounts = [("الإجمالي قبل الخصم", fmt(totals["subtotal"])),
-               ("الخصم", fmt(totals["line_discount"] + totals["invoice_discount"]))]
+    discount = totals["line_discount"] + totals["invoice_discount"]
+    amounts = [("الإجمالي قبل الخصم", fmt(totals["subtotal"]))]
+    if discount:
+        amounts.append(("الخصم", fmt(discount)))
     if tax:
         amounts += [("الإجمالي قبل الضريبة", fmt(totals["total"] - totals["tax_total"])),
                     ("ضريبة القيمة المضافة", fmt(totals["tax_total"]))]

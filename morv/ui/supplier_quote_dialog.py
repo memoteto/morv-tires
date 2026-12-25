@@ -21,7 +21,7 @@ from morv.ui.party_search import PartySearch, create_party_from_search, party_fi
 from morv.ui.rfq_dialogs import QuoteOptionsDialog, QuoteRevisionReasonDialog
 from morv.ui.rfq_fields import PRICE_MODES, combo, order_tier_rows, read_terms, term_fields
 from morv.ui.tokens import LAYOUT
-from morv.ui.widgets import (DateEdit, InvoiceFooter, InvoiceTotal, field, icon_button, kv_row,
+from morv.ui.widgets import (int_edit, whole_number, DateEdit, InvoiceFooter, InvoiceTotal, field, icon_button, kv_row,
                              ltr_edit, muted, primary_button, section_card)
 
 
@@ -196,7 +196,7 @@ class SupplierQuoteDialog(Modal):
         dot.setText(line.dot or '')
         layout.addWidget(dot)
         # Keep the exact RFQ quantity; validate against the core domain rather than a spinbox limit.
-        qty = ltr_edit()
+        qty = int_edit()
         qty.setText(str(line.available_qty))
         layout.addWidget(qty)
         price = ltr_edit('غير مقدم')
@@ -273,7 +273,7 @@ class SupplierQuoteDialog(Modal):
         result = []
         for row in self._rows:
             old = row['line']
-            line = replace(old, available_qty=int(row['qty'].text()),
+            line = replace(old, available_qty=whole_number(row['qty'].text()),
                 unit_price=parse_money(row['price'].text()) if row['price'].text().strip() else None,
                 dot=row['dot'].text().strip() or None,
                 discount=Discount('percent' if row['discount_unit'].isChecked() else 'amount',

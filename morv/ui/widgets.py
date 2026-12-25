@@ -1,10 +1,13 @@
 """Small shared UI pieces, so screens stay consistent."""
+import re
+
 from PySide6.QtCore import QDate, QEvent, QLocale, QModelIndex, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap, QPalette, QStandardItem, QStandardItemModel, QTextCharFormat
 from PySide6.QtWidgets import (QApplication, QCalendarWidget, QCompleter, QDateEdit, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout, QLineEdit,
                                QMenu, QPlainTextEdit, QPushButton, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableView, QToolButton, QVBoxLayout,
                                QWidget)
 
+from morv.core.money import to_latin
 from morv.core.text import ltr
 from morv.ui import icons, tokens
 from morv.ui.tokens import DARK, LIGHT
@@ -387,6 +390,39 @@ def ltr_edit(placeholder: str = "", *, submit=False) -> QLineEdit:
     e.setPlaceholderText(placeholder)
     # The value is Latin so the field alone runs LTR: field content, not layout
     e.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignAbsolute)
+    return e
+
+
+WHOLE_NUMBER_MESSAGE = "الكمية عدد صحيح موجب بلا نقطة أو إشارة"
+_WHOLE_DIGITS = re.compile(r"[0-9]+")
+
+
+def whole_number(text: str) -> int:
+    """A typed whole number; '1.5', '-3', '1_0' or any stray character is refused, never reshaped."""
+    latin = to_latin(text).strip()
+    if not _WHOLE_DIGITS.fullmatch(latin):
+        raise ValueError(WHOLE_NUMBER_MESSAGE)
+    return int(latin)
+
+
+def int_edit(placeholder: str = "") -> QLineEdit:
+    """Whole-number box: typing and pasting are never altered; invalid text is flagged and refused on read."""
+    e = ltr_edit(placeholder)
+
+    def flag(text: str) -> None:
+        try:
+            whole_number(text) if text.strip() else None
+            message = ""
+        except ValueError:
+            message = WHOLE_NUMBER_MESSAGE
+        e.setProperty("invalid", bool(message))
+        e.style().unpolish(e)
+        e.style().polish(e)
+        holder = e.parentWidget()
+        if hasattr(holder, "set_error"):
+            holder.set_error(message)
+
+    e.textChanged.connect(flag)
     return e
 
 

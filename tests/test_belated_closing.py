@@ -349,6 +349,33 @@ class BelatedDialogTest(BelatedFixture, unittest.TestCase):
             dlg.cancel_last()
         self.assertEqual(cancelling.call_args.args[1], late.id)
 
+    def test_a_difference_on_the_stranded_day_is_refused_before_any_confirmation(self):
+        from morv.ui.treasury_dialogs import CloseDialog
+        from morv.ui.widgets import dispose
+        dlg = CloseDialog(self.session)
+        self.addCleanup(dispose, dlg, self.app)
+        dlg.date.setText(C)
+        dlg.counted.setText(f"{(dlg._book + 100) / 100:.2f}")
+        before = self.con.execute("SELECT count(*) FROM cash_closings").fetchone()[0]
+        with patch("morv.ui.treasury_dialogs.ask") as asked:
+            dlg.save()
+        asked.assert_not_called()
+        self.assertIn(ltr(C), dlg.notice.text())
+        self.assertIn("بفرق صفر", dlg.notice.text())
+        self.assertEqual(self.con.execute("SELECT count(*) FROM cash_closings").fetchone()[0], before)
+        self.assertIsNone(dlg.saved)
+
+    def test_a_difference_on_a_day_after_the_last_closing_is_still_confirmed(self):
+        from morv.ui.treasury_dialogs import CloseDialog
+        from morv.ui.widgets import dispose
+        dlg = CloseDialog(self.session)
+        self.addCleanup(dispose, dlg, self.app)
+        dlg.date.setText(TODAY)
+        dlg.counted.setText(f"{(dlg._book + 100) / 100:.2f}")
+        with patch("morv.ui.treasury_dialogs.ask", return_value=False) as asked:
+            dlg.save()
+        asked.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -85,7 +85,8 @@ class TreasuryPage(ListPage):
             self._balance_values[key] = value
             grid.addWidget(box, 0, i)
         if self.session.can("treasury.close"):
-            self.close_note = muted("")
+            # Two Arabic lines from the start: a note that grows late squeezes the tiles above it
+            self.close_note = muted("لم يُقفل الصندوق بعد\nلم تُجرد الخزنة بعد")
             grid.addWidget(self.close_note, 1, 0, 1, len(tiles))
         return grid_host
 
@@ -174,7 +175,7 @@ class TreasuryPage(ListPage):
         if self.close_note is not None:
             last = rows.closing
             text = f"آخر إقفال {ltr(last[2])} · {ltr(last[3])}" if last else "لم يُقفل الصندوق بعد"
-            text += f" · {rows.unclosed} يوم بلا إقفال" if rows.unclosed else ""
+            text += f" · أيام بلا إقفال: {ltr(str(rows.unclosed))}" if rows.unclosed else ""
             safe = f"آخر جرد للخزنة {ltr(rows.safe[2])}" if rows.safe else "لم تُجرد الخزنة بعد"
             self.close_note.setText(text + "\n" + safe)
 

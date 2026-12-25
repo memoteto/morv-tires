@@ -552,10 +552,12 @@ class ReportsPageTest(unittest.TestCase):
             self.assertEqual(f.read(4), b"%PDF")
 
     def test_xlsx_exports_every_report_with_original_order_and_amounts(self):
+        from datetime import date, datetime
         from decimal import Decimal
         from openpyxl import load_workbook
         from openpyxl.utils.cell import coordinate_from_string
         from morv.infra import reports, treasury
+        from morv.ui import report_export
         treasury.add_partner(self.con, self.session.user, "شريك اختبار")
         self.con.execute(
             "INSERT INTO items (kind, code, name, name_norm, price_retail, price_wholesale, price_super) "
@@ -574,6 +576,7 @@ class ReportsPageTest(unittest.TestCase):
                     header = coordinate_from_string(sheet.freeze_panes)[1] - 1
                     self.assertEqual(tuple(c.value for c in sheet[header]), page.table.headers)
                     self.assertEqual(sheet.max_row, header + len(page.table.rows))
+                    declared_types = reports.typed_columns(page.table)
                     for row, (_, values) in enumerate(page.table.rows, start=header + 1):
                         for col, (value, field) in enumerate(zip(values, page.table.kinds, strict=True), start=1):
                             cell = sheet.cell(row, col)
@@ -584,10 +587,30 @@ class ReportsPageTest(unittest.TestCase):
                                 self.assertIn(cell.value, (None, ""))
                             elif type(value) is int:
                                 self.assertEqual(cell.value, value)
+                            elif (declared := report_export._declared_cell(str(value).strip(), declared_types[col - 1])):
+                                self.assertEqual(cell.value, declared[0])
+                                self.assertEqual(cell.data_type, "n")
+                            elif field == reports.DATE and report_export._date_cell(str(value)):
+                                expected = report_export._date_cell(str(value))[0]
+                                if type(expected) is date:
+                                    expected = datetime.combine(expected, datetime.min.time())
+                                self.assertEqual(cell.value, expected)
                             else:
                                 self.assertEqual(cell.value, str(value))
                 finally:
                     workbook.close()
+
+    def test_every_declared_typed_column_names_a_real_report_and_header(self):
+        from pathlib import Path
+        from morv.infra import reports
+        source = Path(reports.__file__).read_text(encoding="utf-8")
+        body = source.split("TYPED_COLUMNS: dict", 1)[1].split("def typed_columns", 1)[0]
+        scan = source.replace(body, "")
+        for key, columns in reports.TYPED_COLUMNS.items():
+            self.assertIn(key, reports.KEYS)
+            for header, kind in columns.items():
+                self.assertIn(kind, (reports.WHOLE, reports.PERCENT))
+                self.assertIn(f'"{header}"', scan, f"{key}: {header}")
 
     def test_cash_count_history_picker_and_read_only_pdf(self):
         from datetime import date

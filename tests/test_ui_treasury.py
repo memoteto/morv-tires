@@ -51,6 +51,14 @@ class TreasuryPageTest(unittest.TestCase):
         self.assertEqual(page._balance_values["1230"].text(), ltr(fmt(0)))
         self.assertEqual(page._balance_values["total"].text(), ltr(fmt(60000)))
 
+    def test_closing_note_has_its_final_height_before_data_arrives(self):
+        """A note that grows late squeezes the balance tiles above it until the next layout pass."""
+        page = self.page()
+        loaded = page.close_note
+        host = page.extra_header()                  # rebuilds the note with its initial text, as at construction
+        self.addCleanup(host.deleteLater)
+        self.assertEqual(page.close_note.heightForWidth(800), loaded.heightForWidth(800))
+
     def test_account_filter_and_search_narrow_the_rows(self):
         page = self.page()
         page.set_filter("1210")

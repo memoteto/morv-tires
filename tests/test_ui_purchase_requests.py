@@ -143,6 +143,25 @@ class PurchaseRequestUiTest(NrvBase):
         self.assertTrue(dialog.notes.isHidden())
         self.assertEqual(dialog.notes.text(), "ملاحظات تجريبية")
 
+    def test_enter_in_the_dialog_never_presses_the_add_notes_button(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from morv.ui.purchase_request_dialog import PurchaseRequestDialog
+        from tools.ui_audit import _settle
+
+        dialog = own_widget(self, PurchaseRequestDialog(self.session))
+        dialog.show()
+        _settle(self.app)
+        self.assertFalse(dialog.notes_toggle.autoDefault())
+        dialog.search.setFocus()
+        QTest.keyClick(dialog.search, Qt.Key.Key_Return)
+        _settle(self.app)
+        self.assertFalse(dialog.notes_toggle.isChecked())
+        self.assertTrue(dialog.notes.isHidden())
+        dialog.notes_toggle.setFocus()
+        QTest.keyClick(dialog.notes_toggle, Qt.Key.Key_Return)      # an explicit choice of the button still works
+        self.assertTrue(dialog.notes_toggle.isChecked())
+
     def test_edit_keeps_original_date_and_existing_notes(self):
         from datetime import timedelta
         from morv.ui.purchase_request_dialog import PurchaseRequestDialog
