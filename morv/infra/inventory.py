@@ -82,7 +82,7 @@ def suggest_lots(con, item_id: int, qty: int, day: str | None = None) -> dict:
 
 
 def _dated_fifo(con, item_id: int, qty: int, day: str) -> tuple[list, list]:
-    """(open layers, FIFO plan) from what was in stock on the day; a layer valued after it is refused, not skipped."""
+    """(open layers, FIFO plan) of the day; a layer valued after it is refused, not skipped."""
     layers = open_layers(con, item_id)
     free = stock_asof.free_on(con, item_id, day)
     try:

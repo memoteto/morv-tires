@@ -79,7 +79,7 @@ def first_shortfall(con, item_id: int, from_day: str, taking: int = 0) -> tuple[
 
 
 def free_on(con, item_id: int, day: str, *, lots: bool = False) -> dict[int, int]:
-    """Open layer (or lot) id -> most that may leave it on that day: in stock then and not used up afterwards."""
+    """Open layer (or lot) id -> most that may leave it that day: held then, not used up afterwards."""
     if lots:
         joins, event_date = _paths(con, "m")
         rows = con.execute(
