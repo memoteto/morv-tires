@@ -290,6 +290,11 @@ def post_sale(con: sqlite3.Connection, by, *, request_key: str, customer_id: int
                 trade_value = old_rules.check_trade_ins(trade_ins, total)
             except old_rules.OldGoodsError as e:
                 raise SaleError(str(e)) from e
+            # The cap on one invoice's old-goods value is limit_value; the default 0 leaves valuing to a manager.
+            cap = permission_limit(con, by, old_goods.PERMISSION)
+            if cap is not None and trade_value > cap:
+                raise SaleError("تقييم القديم للمدير فقط" if cap == 0
+                                else "قيمة القديم تتجاوز حدك المسموح؛ يلزم مدير")
         try:
             rules.check_payments(total - trade_value, payments)
         except SaleRuleError as e:
