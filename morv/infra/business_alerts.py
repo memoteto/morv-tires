@@ -214,7 +214,8 @@ def _management_alerts(con, today, permitted, cache):
     if permitted('supplier_due'):
         terms = tuple(con.execute('SELECT id, name, payment_days FROM suppliers ORDER BY id'))
         table = _cached(con, cache, 'supplier_due', day,
-                        ('purchase_invoices', 'purchase_returns', 'treasury_movements', 'opening_balances'),
+                        ('purchase_invoices', 'purchase_returns', 'treasury_movements', 'personal_funding_documents',
+                         'opening_balances'),
                         terms, lambda: reports.supplier_aging(con, day, due_only=True))
         _debt_alert(alerts, table, 'supplier_due', 'موردين لهم مستحقات حان سدادها')
     if permitted('credit_due'):

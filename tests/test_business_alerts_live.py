@@ -1,4 +1,5 @@
 """Live alerts: due dates, resolution, permissions, read-only behaviour and review caching."""
+from datetime import date
 from unittest.mock import patch
 
 from morv.core.sales_rules import Payment
@@ -165,6 +166,26 @@ class LiveAlertsTest(_Base):
                                            customer_id=self.cust, amount=100000, method='cash', receipt_date=self.day)
             self.alerts(cache=cache)
             self.assertEqual(aging.call_count, 3)
+
+    def test_cache_follows_a_direct_supplier_payment_by_an_official_and_its_reversal(self):
+        self.buy('2026-10-21', 100000)
+        today = date.today().isoformat()        # a direct payment is always dated today
+        official = treasury.add_personal_creditor(self.con, self.admin, 'مسؤول')
+        cache = {}
+
+        def due():
+            alerts = business_alerts.active(self.con, self.admin, today, cache=cache)
+            return {a.kind: a.amount for a in alerts}.get('supplier_due')
+
+        self.assertEqual(due(), 100000)
+        paid = treasury.pay_supplier_personal(self.con, self.admin, request_key=self.key('direct'),
+                                              creditor_id=official, supplier_id=self.sup, amount=100000,
+                                              memo='سداد مباشر')
+        self.assertEqual(reports.supplier_aging(self.con, today, due_only=True).rows[-1][1][-1], 0)
+        self.assertIsNone(due())
+        treasury.reverse_personal(self.con, self.admin, request_key=self.key('undo'), document_id=paid.id,
+                                  memo='عكس')
+        self.assertEqual(due(), 100000)
 
     def test_interest_uses_existing_review_and_resolves_after_explicit_recognition(self):
         sale = self.sell('2026-07-10', 1200000, 'installment')
