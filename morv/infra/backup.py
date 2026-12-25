@@ -375,8 +375,8 @@ def create_backup(con: sqlite3.Connection, kind: str = "manual", dest_dir=None, 
 
 def record_closing_failure(con, text: str = CLOSING_FAILED, username: str | None = None) -> None:
     """Records an unfinished closing backup: the health check shows it and the next start retries."""
+    _put_backup_status(con, _CLOSING_FAILED_AT, _now_s())  # First: the retry must survive a failed row
     _record(con, "backup", "daily", _now_s(), BackupResult(False, None, 0, "", text), username)
-    _put_backup_status(con, _CLOSING_FAILED_AT, _now_s())
 
 
 def export_encrypted_readonly(source, dest_dir, secret: str) -> BackupResult:

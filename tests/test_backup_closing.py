@@ -178,6 +178,14 @@ class ClosingFailureTest(_Closing):
         morning = self._failed_closing()
         self._assert_retried_at_start(morning)
 
+    def test_a_failure_row_that_cannot_be_written_still_leaves_the_retry_marker(self):
+        self._morning()
+        self._work("Fake Work After The Morning")
+        with mock.patch.object(backup, "_record", side_effect=sqlite3.OperationalError("locked")):
+            with self.assertRaises(sqlite3.OperationalError):
+                backup.record_closing_failure(self.con)
+        self.assertTrue(settings.get(self.con, backup._CLOSING_FAILED_AT, ""))
+
     def test_a_retry_that_fails_again_is_tried_again_at_the_next_start(self):
         morning = self._failed_closing()
         with mock.patch.object(vault, "seal", side_effect=OSError(errno.ENOSPC, "No space left on device")), \
