@@ -5,7 +5,8 @@ from datetime import date
 
 from morv.core import costing, inventory_nrv, item_kinds
 from morv.core.guidance import Fact, GuidedError, Guidance
-from morv.infra import ledger, stock_asof
+from morv.core.text import ltr
+from morv.infra import inventory_writedowns, ledger, stock_asof
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission
 
@@ -31,9 +32,13 @@ class IssueResult:
 _LOT_ORDER = "ORDER BY mfg_key IS NULL, mfg_key, received_date, id"
 
 
-def _lots(con, item_id: int) -> list:
-    return con.execute("SELECT id, qty_on_hand FROM stock_lots WHERE item_id=? AND qty_on_hand > 0 "
+def _lots(con, item_id: int, day: str | None = None) -> list:
+    rows = con.execute("SELECT id, qty_on_hand FROM stock_lots WHERE item_id=? AND qty_on_hand > 0 "
                        + _LOT_ORDER, (item_id,)).fetchall()
+    if day is None:
+        return rows
+    free = stock_asof.free_on(con, item_id, day, lots=True)
+    return [(lot_id, min(q, free.get(lot_id, 0))) for lot_id, q in rows]
 
 
 def available_lots(con, item_id: int) -> list:
@@ -47,26 +52,51 @@ def check_picks(con, item_id: int, qty: int, picks: dict) -> dict:
     return _check_picks(con, item_id, qty, picks)
 
 
-def _shortage(con, item_id: int, e: costing.InsufficientStock) -> StockError:
+def _shortage(con, item_id: int, e: costing.InsufficientStock, day: str | None = None) -> StockError:
+    """With a day, the stock is there now but was not all available on that day."""
     if e.requested is None or e.available is None:
         return StockError(str(e))
     name = con.execute("SELECT name FROM items WHERE id=?", (item_id,)).fetchone()[0]
     short = e.requested - e.available
     action = (f"خفّض الكمية إلى {e.available} أو استلم مخزونًا إضافيًا." if e.available > 0
               else "لا يوجد رصيد من هذا الصنف؛ استلم مخزونًا أو احذف السطر.")
+    cause = "الكمية المتاحة غير كافية"
+    if day:
+        cause = f"الكمية المتاحة بتاريخ {ltr(day)} غير كافية"
+        action = ("ما وصل بعد هذا التاريخ أو صُرف في عمليات لاحقة لا يُصرف به؛ خفّض الكمية أو سجّل العملية "
+                  "بتاريخ لاحق.")
     detail = Guidance(
-        "error", "تعذّر صرف المخزون", "الكمية المتاحة غير كافية", subject=name,
+        "error", "تعذّر صرف المخزون", cause, subject=name,
         facts=(Fact("المتاح", str(e.available)), Fact("المطلوب", str(e.requested)),
                Fact("العجز", str(short), True)),
         action=action, primary_label="مراجعة الكمية", item_id=item_id)
     return StockError(detail.text(), detail)
 
 
-def suggest_lots(con, item_id: int, qty: int) -> dict:
+def suggest_lots(con, item_id: int, qty: int, day: str | None = None) -> dict:
+    """Oldest lots first; with a day, only what was in stock on it."""
     try:
-        return costing.plan_lots(_lots(con, item_id), qty)
+        return costing.plan_lots(_lots(con, item_id, day), qty)
     except costing.InsufficientStock as e:
-        raise _shortage(con, item_id, e) from e
+        raise _shortage(con, item_id, e, day) from e
+
+
+def _dated_fifo(con, item_id: int, qty: int, day: str) -> tuple[list, list]:
+    """(open layers, FIFO plan) from what was in stock on the day; a layer valued after it is refused, not skipped."""
+    layers = open_layers(con, item_id)
+    free = stock_asof.free_on(con, item_id, day)
+    try:
+        alloc = costing.plan_fifo([(*row[:3], free.get(row[0], 0)) for row in layers], qty)
+    except costing.InsufficientStock as e:
+        raise _shortage(con, item_id, e, day) from e
+    # The write-down measured the quantity and cost of its date; an earlier issue would release it before it existed.
+    if has_table(con, "inventory_writedowns"):
+        for layer_id, _q, _c in alloc:
+            valued = inventory_writedowns.last_valuation(con, layer_id)
+            if valued and valued > day:
+                raise StockError(f"قُيّمت تكلفة مخزون هذا الصنف بتاريخ {ltr(valued)}؛ لا يُصرف منه بتاريخ سابق "
+                                 f"({ltr(day)}). سجّل العملية بتاريخ {ltr(valued)} أو بعده")
+    return layers, alloc
 
 
 def issue(con: sqlite3.Connection, by, item_id: int, qty: int, *, source_type: str, source_id: int,
@@ -145,19 +175,17 @@ def issue_in_tx(con: sqlite3.Connection, by, item_id: int, qty: int, *, source_t
         day = ledger.valid_date(issue_date or date.today().isoformat(), "تاريخ الصرف")
     except ledger.LedgerError as e:
         raise StockError(str(e)) from e
-    suggested = suggest_lots(con, item_id, qty)
-    chosen = _check_picks(con, item_id, qty, picks) if picks else suggested
+    suggest_lots(con, item_id, qty)
+    require_history(con, item_id, day, qty)
+    suggested = suggest_lots(con, item_id, qty, day)
+    chosen = _check_picks(con, item_id, qty, picks, day) if picks else suggested
     override = chosen != suggested
     if override:
         if not has_permission(con, by, "stock.pick_lot"):
             raise StockError("لا تملك صلاحية اختيار دفعة غير الأقدم")
         if len((reason or "").strip()) < 3:
             raise StockError("اختيار دفعة غير الأقدم يحتاج سببًا مسجلًا")
-    layers = open_layers(con, item_id)
-    try:
-        alloc = costing.plan_fifo([row[:3] for row in layers], qty)
-    except costing.InsufficientStock as e:
-        raise _shortage(con, item_id, e) from e
+    layers, alloc = _dated_fifo(con, item_id, qty, day)
     cost_total = sum(c for _, _, c in alloc)
     released = plan_release(layers, alloc)
     issue_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM stock_issues").fetchone()[0]
@@ -173,22 +201,25 @@ def issue_in_tx(con: sqlite3.Connection, by, item_id: int, qty: int, *, source_t
                     (item_id, lot_id, "issue", -q, issue_id, int(override), (reason or "").strip() or None, by.id))
     for (layer_id, q, c), w in zip(alloc, released, strict=True):
         consume_layer(con, layer_id, q, c, w, "issue_id", issue_id)
-    require_history(con, item_id, day)
     audit(con, by, "stock.issue", "stock_issue", issue_id,
           f"صنف {item_id} · {qty} · {cost_total}" + (f" · دفعة غير الأقدم: {reason.strip()}" if override else ""))
     return IssueResult(issue_id, cost_total, tuple(chosen.items()), tuple(alloc), sum(released))
 
 
-def require_history(con: sqlite3.Connection, item_id: int, day: str) -> None:
-    """Refuse a stock-out dated before the stock arrived or one that starves a later-dated stock-out."""
-    short = stock_asof.first_shortfall(con, item_id, day)
+def require_history(con: sqlite3.Connection, item_id: int, day: str, taking: int = 0) -> None:
+    """Refuse a stock-out dated before the stock arrived or one that starves a later-dated stock-out.
+
+    taking is a quantity about to leave on the day; 0 when the stock-out is already written.
+    """
+    short = stock_asof.first_shortfall(con, item_id, day, taking)
     if short:
         raise StockError(f"الرصيد غير كافٍ بتاريخ {short[0]}: ينقص {-short[1]}؛ "
                          "البضاعة لم تكن قد استُلمت بعد أو تستغرقها عمليات لاحقة")
 
 
-def _check_picks(con, item_id: int, qty: int, picks: dict) -> dict:
+def _check_picks(con, item_id: int, qty: int, picks: dict, day: str | None = None) -> dict:
     out = {}
+    free = stock_asof.free_on(con, item_id, day, lots=True) if day else None
     for lot_id, q in picks.items():
         if type(q) is not int or q <= 0:
             raise StockError("كمية الدفعة المختارة عدد صحيح موجب")
@@ -197,6 +228,8 @@ def _check_picks(con, item_id: int, qty: int, picks: dict) -> dict:
             raise StockError("دفعة لا تتبع هذا الصنف")
         if q > row[0]:
             raise StockError("الكمية المختارة أكبر من رصيد الدفعة")
+        if free is not None and q > free.get(lot_id, 0):
+            raise StockError(f"الكمية المختارة أكبر من رصيد الدفعة المتاح بتاريخ {ltr(day)}")
         out[lot_id] = q
     if sum(out.values()) != qty:
         raise StockError("مجموع كميات الدفعات المختارة لا يساوي الكمية المطلوبة")
