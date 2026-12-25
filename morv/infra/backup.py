@@ -395,7 +395,10 @@ def create_backup(con: sqlite3.Connection, kind: str = "manual", dest_dir=None, 
         else:
             shown = str(e)
         result = BackupResult(False, None, 0, "", shown)
-        _record(con, "backup", kind, started, result, username)
+        if closing:
+            _record_closing_failure(con, kind, started, result, username)
+        else:
+            _record(con, "backup", kind, started, result, username)
         raise BackupError(shown if closing else f"فشلت النسخة الاحتياطية: {e}") from e
     _record(con, "backup", kind, started, result, username)
     if kind != "safety":
@@ -403,10 +406,15 @@ def create_backup(con: sqlite3.Connection, kind: str = "manual", dest_dir=None, 
     return result
 
 
+def _record_closing_failure(con, kind, started, result: BackupResult, username=None) -> None:
+    """Marker first and committed alone, then the row: a cut at any step still leaves the retry."""
+    _put_backup_status(con, _CLOSING_FAILED_AT, _now_s())
+    _record(con, "backup", kind, started, result, username)
+
+
 def record_closing_failure(con, text: str = CLOSING_FAILED, username: str | None = None) -> None:
     """Records an unfinished closing backup: the health check shows it and the next start retries."""
-    _put_backup_status(con, _CLOSING_FAILED_AT, _now_s())  # First: the retry must survive a failed row
-    _record(con, "backup", "daily", _now_s(), BackupResult(False, None, 0, "", text), username)
+    _record_closing_failure(con, "daily", _now_s(), BackupResult(False, None, 0, "", text), username)
 
 
 def export_encrypted_readonly(source, dest_dir, secret: str) -> BackupResult:
@@ -1405,9 +1413,15 @@ def _daily_step(con, username: str | None, closing: bool) -> list[str]:
     earlier = [] if first else _todays_dailies(today)
     done = []
     try:
+        if closing and not retry:
+            # Committed before the copy starts: a program cut off anywhere inside it still retakes the copy
+            try:
+                _put_backup_status(con, _CLOSING_FAILED_AT, _now_s())
+            except sqlite3.Error:
+                log.warning("تعذر تسجيل علامة إعادة نسخة الإغلاق", exc_info=True)
         result = create_backup(con, "daily", username=username, closing=closing or retry)
         _put_backup_status(con, "backup.last_daily_at", _now_s())
-        if retry:
+        if closing or retry:
             _put_backup_status(con, _CLOSING_FAILED_AT, "")
         done.append("نسخة يومية" if first else "نسخة الإغلاق")
         _supersede(earlier, result)

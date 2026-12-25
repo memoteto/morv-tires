@@ -89,6 +89,12 @@ def get_app():
 
         # A real exec() would hang offscreen CI; tests that show it must record it with capture_refusals.
         GuidanceDialog.exec = refuse_to_block
+        from morv.ui.trade_in_dialog import ForgottenOldBatteryDialog
+
+        def refuse_unanswered_old_battery(self, *_args):
+            raise AssertionError("a test opened the old-battery question without an explicit response")
+
+        ForgottenOldBatteryDialog.exec = refuse_unanswered_old_battery
         import atexit
         atexit.register(_shutdown)
     return _app

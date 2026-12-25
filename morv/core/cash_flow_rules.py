@@ -22,7 +22,8 @@ CATEGORIES = {
     "partner_withdrawals": (FINANCING, "مسحوبات الشركاء"),
     "personal_funding": (FINANCING, "تمويل المسؤولين وسداد مستحقاتهم"),
 }
-_SOURCE_KEY = {"sale": "sales", "old_goods_sale": "sales", "sale_return": "sale_returns", "purchase_invoice": "purchases",
+_SOURCE_KEY = {"sale": "sales", "old_goods_sale": "sales", "old_goods_sale_reversal": "sales",
+               "installment_payment_reversal": "installment_collections", "sale_return": "sale_returns", "purchase_invoice": "purchases",
                "purchase_return": "purchase_returns", "customer_receipt": "collections",
                "installment_contract": "installment_down", "installment_payment": "installment_collections",
                "customer_deposit": "deposits", "cash_closing": "till_differences", "safe_count": "till_differences",

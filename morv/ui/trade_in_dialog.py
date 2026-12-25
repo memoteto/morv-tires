@@ -2,7 +2,7 @@
 import uuid
 from datetime import date
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSpinBox,
                                QVBoxLayout, QWidget)
 
@@ -13,6 +13,7 @@ from morv.core.text import ltr
 from morv.infra import ledger, old_goods, settings
 from morv.ui import icons
 from morv.ui.modal import Modal
+from morv.ui.document_table import HistoryDialog, HistoryRecord
 from morv.ui.widgets import DateEdit, ICON_MUTED, ask, field, ltr_edit, muted
 
 METHOD_LABELS = {"cash": "نقدًا", "card": "بطاقة", "transfer": "تحويل", "wallet": "محفظة"}
@@ -126,10 +127,11 @@ class TradeInControl(QFrame):
 
     changed = Signal()
 
-    def __init__(self, total_provider, parent=None):
+    def __init__(self, total_provider, parent=None, extra_provider=None):
         super().__init__(parent)
         self.setObjectName("tradeInRow")
         self._total = total_provider
+        self._extra = extra_provider or (lambda: [])      # Old goods entered elsewhere on the same invoice
         self.items: list[TradeIn] = []
         lay = QHBoxLayout(self)
         lay.setContentsMargins(12, 8, 12, 8)
@@ -163,11 +165,15 @@ class TradeInControl(QFrame):
         lay.addWidget(self.remove_btn)
         self.setVisible(False)
 
+    def all_items(self) -> list[TradeIn]:
+        """Everything received on the invoice: the dialog lines plus the table's old-battery row."""
+        return [*self.items, *self._extra()]
+
     def value(self) -> int:
-        return sum(i.value for i in self.items)
+        return sum(i.value for i in self.all_items())
 
     def pieces(self) -> int:
-        return sum(i.qty for i in self.items)
+        return sum(i.qty for i in self.all_items())
 
     def open_dialog(self) -> None:
         dialog = TradeInDialog(self._total(), self.items, self)
@@ -197,6 +203,143 @@ class TradeInControl(QFrame):
         self.summary.setToolTip(names)
         due = max(self._total() - self.value(), 0)
         self.value_label.setText(f"قيمة القديم {ltr(fmt(self.value()))} · المطلوب سداده {ltr(fmt(due))} ج.م")
+
+
+class _EmptyCell(QLabel):
+    """Blank cell that keeps a column of the shared invoice table aligned; it measures like an editor."""
+
+    @staticmethod
+    def placeholderText() -> str:
+        return ""
+
+
+class OldBatteryRow(QFrame):
+    """Old-battery receipt as a row of the invoice table; an empty row receives nothing."""
+
+    changed = Signal()
+    TITLE = "استلام بطارية قديمة"
+    DEFAULT_DESCRIPTION = "بطارية قديمة"
+
+    def __init__(self, line_table, parent=None):
+        super().__init__(parent)
+        self.setObjectName("oldBatteryRow")
+        h = line_table.sale_row_layout(self)
+        top = Qt.AlignmentFlag.AlignTop
+        self.number = muted("")
+        h.addWidget(self.number, 0, top)
+        name = QWidget()
+        column = QVBoxLayout(name)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(2)
+        self.title = QLabel(self.TITLE)
+        self.title.setObjectName("cardTitle")
+        self.description = QLineEdit()
+        self.description.setPlaceholderText("وصف إضافي (اختياري)")
+        self.description.setMaxLength(120)
+        column.addWidget(self.title)
+        column.addWidget(self.description)
+        h.addWidget(name, 1, top)
+        dot_cell = QLabel("")                            # DOT column: old goods carry no DOT
+        h.addWidget(dot_cell, 0, top)
+        self.qty = QSpinBox()
+        self.qty.setRange(1, 1000)
+        self.qty.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
+        self.qty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.qty.setToolTip("عدد البطاريات القديمة المستلمة")
+        h.addWidget(self.qty, 1, top)
+        self.unit_value = ltr_edit("0.00")
+        self.unit_value.setToolTip("قيمة القطعة الواحدة")
+        h.addWidget(self.unit_value, 1, top)
+        discount_cell = _EmptyCell()                     # Discount column: a valuation is not a discount
+        h.addWidget(discount_cell, 1, top)
+        self.tax_label = QLabel("—", self)
+        self.tax_label.hide()
+        self.total_label = QLabel("—")
+        self.total_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignAbsolute
+                                      | Qt.AlignmentFlag.AlignVCenter)
+        h.addWidget(self.total_label, 1, top)
+        self.clear_btn = QPushButton()
+        self.clear_btn.setFlat(True)
+        self.clear_btn.setIcon(icons.icon("trash", ICON_MUTED, 16))
+        self.clear_btn.setFixedSize(30, 30)
+        self.clear_btn.setToolTip("مسح استلام البطارية القديمة")
+        h.addWidget(self.clear_btn, 0, top)
+        line_table.register_sale_row(self, self.tax_label)
+        self._invoice_blank_cells = (dot_cell, discount_cell)
+        self.clear_btn.clicked.connect(self.clear)
+        self.qty.valueChanged.connect(self._edited)
+        self.unit_value.textChanged.connect(self._edited)
+        self.description.textChanged.connect(self._edited)
+        self.setVisible(False)
+
+    def is_empty(self) -> bool:
+        return not (self.unit_value.text().strip() or self.description.text().strip()) and self.qty.value() == 1
+
+    def read(self) -> TradeIn | None:
+        """The received line, None when the row is empty; a half-filled row raises a fit-to-show error."""
+        if self.is_empty():
+            return None
+        try:
+            unit = parse_money(self.unit_value.text())
+        except MoneyError as e:
+            raise OldGoodsError(f"{self.TITLE}: قيمة القطعة: {e}") from e
+        if unit <= 0:
+            raise OldGoodsError(f"{self.TITLE}: قيمة القطعة يجب أن تكون أكبر من صفر")
+        return TradeIn("battery", self.description.text().strip() or self.DEFAULT_DESCRIPTION,
+                       self.qty.value(), unit * self.qty.value())
+
+    def item(self) -> TradeIn | None:
+        try:
+            return self.read()
+        except OldGoodsError:
+            return None
+
+    def items(self) -> list[TradeIn]:
+        item = self.item()
+        return [item] if item else []
+
+    def _edited(self, *_args) -> None:
+        item = self.item()
+        self.total_label.setText(ltr(fmt(item.value)) if item else "—")
+        self.changed.emit()
+
+    def clear(self) -> None:
+        with QSignalBlocker(self.description), QSignalBlocker(self.unit_value), QSignalBlocker(self.qty):
+            self.description.clear()
+            self.unit_value.clear()
+            self.qty.setValue(1)
+        self._edited()
+
+
+class ForgottenOldBatteryDialog(Modal):
+    """Asked when a battery is sold with no old battery recorded; closing or cancelling keeps CANCEL."""
+
+    REGISTER, NONE, CANCEL = "register", "none", "cancel"
+
+    def __init__(self, parent=None):
+        super().__init__("بطارية قديمة", parent, size="small")
+        self.choice = self.CANCEL
+        label = QLabel("هل توجد بطارية قديمة نسيت تسجيلها؟")
+        label.setWordWrap(True)
+        self.body.addWidget(label)
+        register = self.add_footer("نعم، تسجيل القديم", lambda: self._pick(self.REGISTER), "إلغاء")
+        none = QPushButton("لا يوجد قديم")
+        none.clicked.connect(lambda: self._pick(self.NONE))
+        self.add_footer_widget(none)
+        register.setDefault(True)
+
+    def _pick(self, choice: str) -> None:
+        self.choice = choice
+        self.accept()
+
+
+def ask_forgotten_old_battery(parent) -> str:
+    dialog = ForgottenOldBatteryDialog(parent)
+    try:
+        dialog.exec()
+        return dialog.choice
+    finally:
+        dialog.deleteLater()
 
 
 class OldGoodsSellDialog(Modal):
@@ -245,3 +388,52 @@ class OldGoodsSellDialog(Modal):
             self.notice.show_message(str(e))
             return
         self.accept()
+
+
+class ReverseOldGoodsSaleDialog(Modal):
+    def __init__(self, session, sale_id: int, parent=None):
+        super().__init__("عكس بيع قديم", parent, size="small")
+        self.session, self.sale_id, self.saved = session, sale_id, None
+        self._key = uuid.uuid4().hex
+        self.body.addWidget(muted("يُسجَّل مستند عكس بتاريخ اليوم ويعود القديم إلى مخزونه، ويبقى مستند البيع كما هو."))
+        self.reason = QLineEdit()
+        self.reason.setPlaceholderText("اكتب السبب")
+        self.body.addWidget(field("سبب العكس *", self.reason))
+        self.add_footer("عكس البيع", self.save, danger=True)
+        self.reason.setFocus()
+
+    def save(self) -> None:
+        try:
+            self.saved = old_goods.reverse_sale(self.session.con, self.session.user, request_key=self._key,
+                                                sale_id=self.sale_id, reason=self.reason.text())
+        except (OldGoodsError, ledger.LedgerError) as e:
+            self.notice.show_message(str(e))
+            return
+        self.accept()
+
+
+class OldGoodsHistoryDialog(HistoryDialog):
+    """Resales of old goods newest first; an unreversed one can be reversed."""
+
+    def __init__(self, session, parent=None):
+        super().__init__("سجل بيع القديم", parent,
+                         headings=("الرقم", "التاريخ", "النوع", "الإجمالي", "المرجع", "الحالة"),
+                         money_columns=(3,), reverse_text="عكس البيع المحدد")
+        self.session, self.changed = session, False
+        self._fill()
+
+    def _fill(self) -> None:
+        self.reload_records(self._records, self.session.con, empty_text="لا توجد مبيعات للقديم.")
+
+    def _records(self, con):
+        allowed = old_goods.can_use(con, self.session.user)
+        records = []
+        for kind, key, number, day, total, reference, reversed_, detail in old_goods.history(con):
+            reversible = kind == "sale" and not reversed_ and allowed
+            label = "بيع قديم" if kind == "sale" else "عكس بيع قديم"
+            state = ("معكوس" if reversed_ else "مستند عكس" if kind == "reversal" else "غير معكوس")
+            records.append(HistoryRecord(key, (number, day, label, total, reference, state), reversible, detail))
+        return records
+
+    def reverse_selected(self) -> None:
+        self.reverse_with(lambda key: ReverseOldGoodsSaleDialog(self.session, key, self), "تم عكس بيع القديم")

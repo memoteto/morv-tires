@@ -505,6 +505,60 @@ def _capture_pos_accessory(win, page, session, app, out, tag, report):
         _settle(app)
 
 
+def _audit_battery(con, admin) -> tuple:
+    """The audit battery with stock, created once: (id, kind, name)."""
+    from morv.core.text import norm_ar
+    from morv.infra import purchasing
+
+    row = con.execute("SELECT id,kind,name FROM items WHERE code='AUDIT-BAT-1'").fetchone()
+    if row:
+        return row
+    name = "بطارية تجريبية 65 أمبير"
+    item_id = con.execute(
+        "INSERT INTO items (kind, code, name, name_norm, brand, price_retail, price_wholesale, price_super, min_qty) "
+        "VALUES ('battery','AUDIT-BAT-1',?,?, 'Generic', 300000, 290000, 280000, 2)", (name, norm_ar(name))).lastrowid
+    supplier_id = con.execute("SELECT id FROM suppliers ORDER BY id LIMIT 1").fetchone()[0]
+    purchasing.post_invoice(con, admin, request_key="audit-battery-stock", supplier_id=supplier_id,
+                            supplier_invoice_no="AUDIT-BAT", invoice_date="2026-11-01",
+                            lines=[purchasing.PurchaseLine(item_id, 10, 200000)])
+    return item_id, "battery", name
+
+
+def _capture_pos_old_battery(win, page, session, app, out, tag, report, screen_h):
+    """The old-battery receipt row, empty and filled, and the forgotten-battery question."""
+    from morv.ui.trade_in_dialog import ForgottenOldBatteryDialog
+
+    if page._rows:
+        raise RuntimeError("audit: POS old-battery row requires an empty audit draft")
+    item_id, kind, name = _audit_battery(session.con, session.user)
+    try:
+        page._add_row(item_id, kind, name)
+        _settle(app)
+        if page.old_battery.isHidden() or not page.old_battery.isVisible():
+            raise RuntimeError("audit: old-battery row is not shown under the battery line")
+        _capture_checked(win, app, out, f"page_pos_old_battery_empty_{tag}", report)
+        page.old_battery.qty.setValue(2)
+        page.old_battery.unit_value.setText("150")
+        page.old_battery.description.setText("بطارية قديمة 65 أمبير")
+        _settle(app)
+        _capture_checked(win, app, out, f"page_pos_old_battery_filled_{tag}", report)
+        page.old_battery.clear()
+        dlg = ForgottenOldBatteryDialog(win)
+        try:
+            dlg.show()
+            _settle(app)
+            _capture_checked(dlg, app, out, f"dlg_forgotten_old_battery_{tag}", report, dialog=True,
+                             screen_h=screen_h)
+        finally:
+            dlg.close()
+            dlg.deleteLater()
+            _settle(app)
+    finally:
+        page._reset_after_post()
+        _flush_deleted(app)
+        _settle(app)
+
+
 def _capture_pos_trade_in(win, page, session, app, out, tag, report, screen_h):
     """Capture the POS old-goods control, valuation dialog and seeded stock."""
     from morv.core.old_goods import TradeIn
@@ -572,6 +626,32 @@ def _capture_sale_print_old_goods(win, session, app, out, tag, report, screen_h)
             dlg.close()
             dlg.deleteLater()
             _settle(app)
+
+
+def _capture_reversals(win, session, app, out, tag, report, screen_h):
+    """Old-goods resale history with its reverse dialog, and the instalment receipt reversal dialog."""
+    from morv.infra import old_goods
+    from morv.ui.receipt_dialogs import ReverseInstallmentReceiptDialog
+    from morv.ui.trade_in_dialog import OldGoodsHistoryDialog, ReverseOldGoodsSaleDialog
+    from morv.ui.widgets import dispose
+
+    con = session.con
+    held = old_goods.stock(con)
+    if not held:
+        raise RuntimeError("audit: no held old goods to resell")
+    done = old_goods.sell(con, session.user, request_key=f"audit-og-resale-{tag}", lines=[(held[0].id, 1, 90000)],
+                          method="cash")
+    payment = con.execute("SELECT coalesce(max(id), 1) FROM installment_payments").fetchone()[0]
+    for slug, make in (("history", lambda: OldGoodsHistoryDialog(session, win)),
+                       ("reverse", lambda: ReverseOldGoodsSaleDialog(session, done.id, win)),
+                       ("instalment_reverse", lambda: ReverseInstallmentReceiptDialog(session, payment, win))):
+        dlg = make()
+        try:
+            dlg.show()
+            _settle(app)
+            _capture_checked(dlg, app, out, f"dlg_reversal_{slug}_{tag}", report, dialog=True, screen_h=screen_h)
+        finally:
+            dispose(dlg, app)
 
 
 def _capture_return_old_goods(win, session, app, out, tag, report, screen_h):
@@ -1522,6 +1602,9 @@ def _capture_guidance(win, app, out, tag, report, screen_h):
         ("guidance_old_confirm", Confirm("تأكيد الحركة", "• رصيد الحساب الدافع لا يكفي: «الصندوق» رصيده 3,500.00 "
                                          "والمطلوب 5,000.00 والعجز 1,500.00؛ ألغِ واختر حسابًا آخر أو عدّل المبلغ، أو "
                                          "تابع ليصبح الرصيد سالبًا\n\nهل تريد المتابعة؟", win, danger=True)),
+        ("restore_draft_confirm", Confirm(
+            "فواتير غير مرحّلة", "توجد فاتورة غير مرحّلة. الاستعادة تُغلق البرنامج وتُعيد تشغيله فتضيع مدخلاتها "
+            "نهائيًا. هل تريد المتابعة؟", win, danger=True)),
     ]
     for name, dlg in cases:
         try:
@@ -2079,7 +2162,7 @@ def _capture_damaged_restore(win, app, out, tag, report, height):
     items = [backup.BackupInfo(folder / f"morv_tires_20261224_09{n}000_000001_{kind}.mtb",
                                datetime(2026, 12, 24, 9, n), kind, True, 4_200_000 + n)
              for n, kind in ((30, "daily"), (15, "manual"), (0, "pre_migration"))]
-    for state in ("list", "error", "empty"):
+    for state in ("list", "error", "identity", "empty"):
         dlg = DamagedRestoreDialog(folder / "morv_tires.db", "الملف ليس قاعدة بيانات سليمة")
         try:
             dlg.model.beginResetModel()
@@ -2090,6 +2173,9 @@ def _capture_damaged_restore(win, app, out, tag, report, height):
                                f"{ltr(first.name)} · نسخة من {ltr('2026-12-24 09:30:00')} · سليمة · ترقية 80 · 99 جدول")
             if state == "error":
                 dlg.notice.show_message("لم تتم الاستعادة ولم يتغيّر شيء في بياناتك: كلمة المرور أو مفتاح الاسترداد غير صحيح")
+            if state == "identity":     # The unmatched-identity warning and the second explicit button
+                dlg.identity_warning.show_message(backup.IDENTITY_UNMATCHED, "warn")
+                dlg.restore_btn.setText(dlg.CONFIRM_TEXT)
             dlg.show()
             _capture_checked(dlg, app, out, f"dlg_damaged_restore_{state}_{tag}", report, dialog=True, screen_h=height)
         finally:
@@ -2178,6 +2264,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                             _capture_item_search(page, app, out, f"popup_pos_search_{w}x{h}_{mode}", 5, report)
                             _capture_pos_vat(win, page, session, app, out, f"{w}x{h}_{mode}", report)
                             _capture_pos_accessory(win, page, session, app, out, f"{w}x{h}_{mode}", report)
+                            _capture_pos_old_battery(win, page, session, app, out, f"{w}x{h}_{mode}", report, h)
                             _capture_pos_trade_in(win, page, session, app, out, f"{w}x{h}_{mode}", report, h)
                             _capture_pos_lots(win, page, session, app, out, f"{w}x{h}_{mode}", report, h)
                             win.pages["sales"].show_invoice_list()
@@ -2265,6 +2352,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                         _capture_sale_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_sale_print_old_goods(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_return_old_goods(win, session, app, out, f"{w}x{h}_{mode}", report, h)
+                        _capture_reversals(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_purchase_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_purchase_requests(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_offer_search(win, session, app, out, f"{w}x{h}_{mode}", report, h)
@@ -2342,7 +2430,7 @@ def validate_capture_report(out, report, size, *, documents_only=False):
         if not documents_only:
             for state in ("normal", "error"):
                 required.add(f"dlg_login_{state}_{tag}")
-            for state in ("list", "error", "empty"):
+            for state in ("list", "error", "identity", "empty"):
                 required.add(f"dlg_damaged_restore_{state}_{tag}")
             for state in ("empty", "results", "no_match"):
                 required.add(f"dlg_global_search_{state}_{tag}")

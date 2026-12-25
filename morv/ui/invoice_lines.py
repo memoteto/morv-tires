@@ -192,7 +192,11 @@ class InvoiceLineTable(QWidget):
         moves = [(widget._invoice_cells[4 + self.lead], widget._invoice_discount_label, self.compact_sale_discount)]
         if self.lead:
             moves.insert(0, (widget._invoice_cells[2], widget._invoice_dot_label, self.compact_sale_dot))
+        blank = getattr(widget, "_invoice_blank_cells", ())
         for cell, label, compact in moves:
+            if cell in blank:
+                self._place_blank_cell(widget, cell, label, compact)
+                continue
             label.setVisible(compact)
             if compact == (secondary.indexOf(cell) >= 0):
                 continue
@@ -209,8 +213,20 @@ class InvoiceLineTable(QWidget):
             if restore_focus:
                 cell.setFocus()
         details = widget._invoice_details
-        secondary.parentWidget().setVisible(self.compact_sale_discount or self.compact_sale_dot
+        compact_cells = [(cell, compact) for cell, _label, compact in moves if cell not in blank]
+        secondary.parentWidget().setVisible(any(compact for _cell, compact in compact_cells)
                                             or (details is not None and not details.isHidden()))
+
+    def _place_blank_cell(self, widget, cell, label, compact):
+        """A cell a row leaves empty drops out of a compact row instead of opening a second line."""
+        label.hide()
+        primary = widget._invoice_primary
+        if compact and primary.indexOf(cell) >= 0:
+            primary.removeWidget(cell)
+            cell.hide()
+        elif not compact and primary.indexOf(cell) < 0:
+            primary.insertWidget(self._primary_index(widget, cell), cell, 0, Qt.AlignmentFlag.AlignTop)
+            cell.show()
 
     def set_sale_tax_visible(self, enabled, rows):
         """Insert or remove the optional read-only sale VAT column in shared geometry."""

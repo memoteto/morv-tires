@@ -129,6 +129,7 @@ QToolButton#topButton:hover {{ background:{t['surface2']}; }}
 QLineEdit {{ background:{t['surface']}; border:1px solid {t['border_strong']}; border-radius:8px;
             min-height:{LAYOUT['form_input_min_height']}px; padding:0 10px; selection-background-color:{t['select']}; }}
 QLineEdit:focus {{ border:2px solid {t['primary']}; }}
+QLineEdit[invalid="true"] {{ border:1px solid {t['danger']}; }}
 QPushButton {{ background:{t['surface']}; border:1px solid {t['border_strong']}; border-radius:8px;
               min-height:38px; padding:0 14px; }}
 QPushButton#primary {{ background:{t['primary']}; color:{t['on_primary']}; border:0; font-weight:600; }}
@@ -391,6 +392,7 @@ QWidget#invoiceSummaryBody QLineEdit:disabled {{
 }}
 QFrame#payBox {{ background:{t['surface2']}; border:1px solid {t['border']}; border-radius:10px; }}
 QFrame#tradeInRow {{ background:{t['warn_soft']}; border:1px solid {t['border']}; border-radius:10px; }}
+QFrame#oldBatteryRow {{ background:{t['warn_soft']}; border:0; border-radius:8px; }}
 QFrame#changeBox {{ background:{t['success_soft']}; border:0; border-radius:8px; }}
 QLabel#changeLabel {{ color:{t['success']}; font-size:{t['fs']+1}px; font-weight:700; }}
 QLabel#changeValue {{ color:{t['success']}; font-size:{t['fs']+4}px; font-weight:700; }}

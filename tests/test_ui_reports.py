@@ -552,10 +552,12 @@ class ReportsPageTest(unittest.TestCase):
             self.assertEqual(f.read(4), b"%PDF")
 
     def test_xlsx_exports_every_report_with_original_order_and_amounts(self):
+        from datetime import date, datetime
         from decimal import Decimal
         from openpyxl import load_workbook
         from openpyxl.utils.cell import coordinate_from_string
         from morv.infra import reports, treasury
+        from morv.ui import report_export
         treasury.add_partner(self.con, self.session.user, "شريك اختبار")
         self.con.execute(
             "INSERT INTO items (kind, code, name, name_norm, price_retail, price_wholesale, price_super) "
@@ -574,6 +576,7 @@ class ReportsPageTest(unittest.TestCase):
                     header = coordinate_from_string(sheet.freeze_panes)[1] - 1
                     self.assertEqual(tuple(c.value for c in sheet[header]), page.table.headers)
                     self.assertEqual(sheet.max_row, header + len(page.table.rows))
+                    declared_types = reports.typed_columns(page.table)
                     for row, (_, values) in enumerate(page.table.rows, start=header + 1):
                         for col, (value, field) in enumerate(zip(values, page.table.kinds, strict=True), start=1):
                             cell = sheet.cell(row, col)
@@ -584,10 +587,30 @@ class ReportsPageTest(unittest.TestCase):
                                 self.assertIn(cell.value, (None, ""))
                             elif type(value) is int:
                                 self.assertEqual(cell.value, value)
+                            elif (declared := report_export._declared_cell(str(value).strip(), declared_types[col - 1])):
+                                self.assertEqual(cell.value, declared[0])
+                                self.assertEqual(cell.data_type, "n")
+                            elif field == reports.DATE and report_export._date_cell(str(value)):
+                                expected = report_export._date_cell(str(value))[0]
+                                if type(expected) is date:
+                                    expected = datetime.combine(expected, datetime.min.time())
+                                self.assertEqual(cell.value, expected)
                             else:
                                 self.assertEqual(cell.value, str(value))
                 finally:
                     workbook.close()
+
+    def test_every_declared_typed_column_names_a_real_report_and_header(self):
+        from pathlib import Path
+        from morv.infra import reports
+        source = Path(reports.__file__).read_text(encoding="utf-8")
+        body = source.split("TYPED_COLUMNS: dict", 1)[1].split("def typed_columns", 1)[0]
+        scan = source.replace(body, "")
+        for key, columns in reports.TYPED_COLUMNS.items():
+            self.assertIn(key, reports.KEYS)
+            for header, kind in columns.items():
+                self.assertIn(kind, (reports.WHOLE, reports.PERCENT))
+                self.assertIn(f'"{header}"', scan, f"{key}: {header}")
 
     def test_cash_count_history_picker_and_read_only_pdf(self):
         from datetime import date
@@ -1230,8 +1253,36 @@ class ProfitUiTest(unittest.TestCase):
         tab.save_reserve()
         self.assertEqual(profit.reserve_bp(self.con), 500)
 
-    def test_distribution_dialog_shows_the_refusal_when_new_shares_start_inside_the_range(self):
+    def test_distribution_dialog_reviews_and_posts_a_document_for_each_set_of_shares(self):
+        from unittest import mock
+
+        from morv.core.text import ltr
+        from morv.infra import profit, treasury
+        from morv.ui.profit_dialogs import DistributionDialog
+        from morv.ui.widgets import dispose
+        first, change = self.loss_then_new_shares(20000, 5000)       # 800.00 by 60/40, then 50.00 by 50/50
+        dd = DistributionDialog(self.session)
+        self.addCleanup(dispose, dd, self.app)
+        for shown in ("المستند 1", "المستند 2", ltr(first), ltr(change), ltr("800.00"), ltr("50.00")):
+            self.assertIn(shown, dd.info.text())
+        self.assertEqual(dd.share_model.rows, [("أحمد", "60%", "480.00", "1"), ("بهاء", "40%", "320.00", "1"),
+                                               ("أحمد", "50%", "25.00", "2"), ("بهاء", "50%", "25.00", "2")])
+        self.assertEqual((dd.amount.text(), dd.amount.isReadOnly()), ("850.00", True))
+        dd.memo.setText("توزيع")
+        self.assertTrue(dd.submit_btn.isEnabled())
+        with mock.patch("morv.ui.profit_dialogs.ask", return_value=False):
+            dd.save()
+        self.assertIsNone(profit.latest_distribution(self.con))      # nothing is posted before the confirmation
+        with mock.patch("morv.ui.profit_dialogs.ask", return_value=True) as ask:
+            dd.save()
+        self.assertIn("مستندا توزيع", ask.call_args.args[2])
+        self.assertEqual(len(dd.saved), 2)
+        self.assertEqual(treasury.partner_balance(self.con, self.a), 50500)
+        self.assertEqual(treasury.partner_balance(self.con, self.b), 34500)
+
+    def test_distribution_dialog_takes_one_document_when_nothing_was_earned_after_the_change(self):
         from datetime import date, timedelta
+        from unittest import mock
 
         from morv.core.text import ltr
         from morv.infra import profit
@@ -1245,23 +1296,21 @@ class ProfitUiTest(unittest.TestCase):
                           shares=[(self.a, 5000), (self.b, 5000)], memo="محضر")
         dd = DistributionDialog(self.session)
         self.addCleanup(dispose, dd, self.app)
-        self.assertIsNone(dd._preview)
-        self.assertFalse(dd.submit_btn.isEnabled())
-        self.assertIn(ltr(change), dd.info.text())                    # the date reaches the label isolated
-        dd.through.setText(self.old)                                  # the way out: end the range before the change
-        self.assertIsNotNone(dd._preview)
+        self.assertEqual([p.through_date for p in dd._plan], [self.old])
+        self.assertNotIn(ltr(change), dd.info.text())
+        self.assertEqual([row[1] for row in dd.share_model.rows], ["60%", "40%"])
         dd.memo.setText("توزيع")
         self.assertTrue(dd.submit_btn.isEnabled())
+        with mock.patch("morv.ui.profit_dialogs.ask", return_value=True):
+            dd.save()
+        self.assertEqual(profit.latest_distribution(self.con)[2:4], (self.old, 100000))
 
-    def test_distribution_dialog_refuses_where_the_old_rule_only_warned(self):
+    def loss_then_new_shares(self, loss, gain):
+        """60/40 earned 1,000.00, then `loss`; 50/50 earned `gain`. Returns the last old day and the first new one."""
         from datetime import date, timedelta
-        from unittest import mock
 
-        from morv.core.text import ltr
         from morv.infra import ledger, period_lock, profit
         from morv.infra.db.connection import transaction
-        from morv.ui.profit_dialogs import DistributionDialog
-        from morv.ui.widgets import dispose
         by = self.session.user
         profit.set_shares(self.con, by, request_key="ui-share-0001", effective_from=self.old,
                           shares=[(self.a, 6000), (self.b, 4000)], memo="محضر")
@@ -1271,10 +1320,31 @@ class ProfitUiTest(unittest.TestCase):
                           shares=[(self.a, 5000), (self.b, 5000)], memo="محضر")
         period_lock.unlock_period(self.con, by, request_key="ui-unlock-0001",
                                   lock_id=period_lock.latest_lock(self.con)[0], memo="تصحيح")
-        with transaction(self.con):                  # the loss before the change takes all of the earlier profit
-            ledger.post_entry(self.con, by, first, "test", 91, "خسارة", [("5210", 100000, 0), ("2110", 0, 100000)])
-            ledger.post_entry(self.con, by, change, "test", 92, "ربح", [("1310", 5000, 0), ("4110", 0, 5000)])
+        with transaction(self.con):
+            ledger.post_entry(self.con, by, first, "test", 91, "خسارة", [("5210", loss, 0), ("2110", 0, loss)])
+            ledger.post_entry(self.con, by, change, "test", 92, "ربح", [("1310", gain, 0), ("4110", 0, gain)])
         period_lock.lock_period(self.con, by, request_key="ui-lock-0002", through_date=change)
+        return first, change
+
+    def test_distribution_dialog_names_the_shares_that_earned_the_whole_profit(self):
+        from morv.core.text import ltr
+        from morv.ui.profit_dialogs import DistributionDialog
+        from morv.ui.widgets import dispose
+        first, change = self.loss_then_new_shares(100000, 5000)      # nothing is left under the old shares
+        dd = DistributionDialog(self.session)
+        self.addCleanup(dispose, dd, self.app)
+        self.assertEqual((dd._preview.max_amount, dd._preview.shares_from), (5000, change))
+        self.assertIn(f"السارية من {ltr(change)}", dd.info.text())
+        self.assertEqual([row[1] for row in dd.share_model.rows], ["50%", "50%"])
+
+    def test_distribution_dialog_refuses_where_the_old_rule_only_warned(self):
+        from unittest import mock
+
+        from morv.core.text import ltr
+        from morv.infra import profit
+        from morv.ui.profit_dialogs import DistributionDialog
+        from morv.ui.widgets import dispose
+        first, change = self.loss_then_new_shares(110000, 15000)     # 100.00 of loss is left under the old shares
         dd = DistributionDialog(self.session)
         self.addCleanup(dispose, dd, self.app)
         self.assertIsNone(dd._preview)               # the old rule warned here and offered 5,000.00 by the old shares

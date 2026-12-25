@@ -123,6 +123,44 @@ class InstallmentsUiTest(unittest.TestCase):
                 self.assertTrue(page.interest_btn.isHidden())
                 self.assertTrue(page.reverse_interest_btn.isHidden())
 
+    def test_a_month_inside_a_locked_period_is_shown_with_the_reason_and_cannot_be_reversed(self):
+        from PySide6.QtCore import QItemSelectionModel
+        from morv.core.sales_rules import Payment
+        from morv.infra import (cash_closing, installments, interest_recognition, interest_reversal, period_lock,
+                                sales)
+        from morv.infra.sales import SaleLineIn
+        from morv.ui.interest_dialogs import ReverseInterestDialog
+        item = self.con.execute("SELECT id FROM items").fetchone()[0]
+        for n in (1, 2):
+            old = sales.post_sale(self.con, self.admin, request_key=f"ui-lk-sale-{n}", customer_id=self.cust,
+                                  lines=[SaleLineIn(item, 1, 1200000)], payments=[Payment("installment", 1200000)],
+                                  sale_date="2025-07-10")
+            contract = installments.post_contract(
+                self.con, self.admin, request_key=f"ui-lk-contract-{n}", sale_id=old.id, down=200000, rate_bp=1500,
+                months=10, first_due="2025-08-13", national_id=NID, down_method="cash", contract_date="2025-07-13")
+            interest_recognition.recognise_month(self.con, self.admin, contract_id=contract.id, period="2025-07",
+                                                 entry_date="2025-07-31")
+        book = cash_closing.book_snapshot(self.con)[1]
+        cash_closing.close_day(self.con, self.admin, request_key="ui-lk-close-1", closing_date="2025-07-31",
+                               counted=book, expected_book=book)
+        period_lock.lock_period(self.con, self.admin, request_key="ui-lk-lock-01", through_date="2025-07-31")
+        interest_recognition.recognise_month(self.con, self.admin, contract_id=contract.id, period="2025-08",
+                                             entry_date="2025-08-31")       # the second contract has an open month
+        dialog = ReverseInterestDialog(self.session)
+        self.addCleanup(dialog.deleteLater)
+        records = {r.cells[1]: r for r in dialog.model.rows}
+        self.assertEqual({month: r.reversible for month, r in records.items()}, {"2025-07": False, "2025-08": True})
+        with self.assertRaises(interest_reversal.ReversalError) as refused:
+            interest_reversal.reverse(self.con, self.admin, request_key="ui-lk-reverse", reason="سبب وهمي",
+                                      recognition_id=records["2025-07"].key)
+        for row in range(dialog.proxy.rowCount()):
+            dialog.view.selectionModel().select(
+                dialog.proxy.index(row, 0),
+                QItemSelectionModel.SelectionFlag.ClearAndSelect | QItemSelectionModel.SelectionFlag.Rows)
+            open_month = dialog.selected_record().cells[1] == "2025-08"
+            self.assertEqual(dialog.reverse_btn.isEnabled(), open_month)
+            self.assertEqual(dialog.detail.toPlainText(), "" if open_month else str(refused.exception))
+
     def opened_form(self):
         p = self.page()
         p.list_page.open_dialog(None)

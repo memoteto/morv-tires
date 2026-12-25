@@ -328,6 +328,7 @@ def sale_document(sale, shop) -> print_doc.Document:
         ("الكاشير", sale.cashier_name),
         ("الموبايل", sale.customer_mobile),
         ("طريقة الدفع", paid or "—"),
+        ("أسعار الأصناف", sale.tax_basis_label if sale.tax_enabled else ""),
         ("عنوان العميل", sale.customer_address),
         ("رقم العميل الضريبي", sale.customer_tax_id),
         ("المركبة", sale.vehicle_plate),
@@ -339,7 +340,13 @@ def sale_document(sale, shop) -> print_doc.Document:
     # Only attach the time when it belongs to the displayed invoice date.
     if sale.recorded_at.startswith(date + " "):
         date += " " + sale.recorded_at[len(date) + 1:len(date) + 6]
-    payment_details = []
+    on_account = sum(amount for method, amount, _r, _x in sale.payments if method in ("credit", "installment"))
+    # Paid and remaining are essential and print even at zero; old goods only when received.
+    payment_details = [("المبلغ المسدد", fmt(sale.total - sale.old_goods_value - on_account)),
+                       ("المتبقي عند الفاتورة", fmt(on_account))]
+    if sale.old_goods:
+        # Old goods settle part of the due; the invoice total above is unchanged.
+        payment_details.append(("قديم مستلم (من المستحق)", fmt(sale.old_goods_value)))
     for method, amount, received, reference in sale.payments:
         label = PRINT_PAYMENT_LABELS.get(method, method)
         if len(sale.payments) > 1 or sale.returned or sale.old_goods:
@@ -350,10 +357,6 @@ def sale_document(sale, shop) -> print_doc.Document:
                 payment_details.append(("الباقي للعميل", fmt(received - amount)))
         if reference:
             payment_details.append((f"مرجع {label}", reference))
-    if sale.old_goods:
-        # Old goods settle part of the due; the invoice total above is unchanged.
-        payment_details.insert(0, ("قديم مستلم (يُسدَّد من المستحق)", fmt(sale.old_goods_value)))
-        payment_details.insert(1, ("المبلغ المسدد نقدًا أو بوسائل الدفع", fmt(sale.total - sale.old_goods_value)))
     lines = []
     for line in sale.lines:
         detail = line.tax_label if sale.tax_enabled else ""
@@ -364,7 +367,7 @@ def sale_document(sale, shop) -> print_doc.Document:
             tax_amount=line.tax_amount if sale.tax_enabled else None))
     totals = [("الإجمالي قبل الخصم" if sale.tax_enabled else "الإجمالي", fmt(sale.subtotal))]
     discount = sale.line_discount + sale.invoice_discount
-    if discount or sale.tax_enabled:
+    if discount:
         totals.append(("الخصم", fmt(discount)))
     if sale.tax_enabled:
         totals.extend([
@@ -387,12 +390,17 @@ def receipt_document(receipt) -> print_doc.Document:
     info = [("العميل", receipt.customer_name), ("طريقة الدفع", METHOD_LABELS[receipt.method])]
     if receipt.contract_number:
         info.append(("رقم العقد", receipt.contract_number))
+    reversal = receipt.kind == "installment_receipt_reversal"
+    if reversal:
+        info += [("الإيصال الأصلي", receipt.original_number), ("سبب العكس", receipt.reason)]
+    title = {"customer_receipt": "سند قبض", "installment_receipt_reversal": "مستند عكس تحصيل قسط"}.get(
+        receipt.kind, "إيصال تحصيل قسط")
     return print_doc.Document(
-        title="سند قبض" if receipt.kind == "customer_receipt" else "إيصال تحصيل قسط",
-        number=receipt.number, date=receipt.day, info=info,
-        totals=[("المبلغ المحصّل", f"{fmt(receipt.amount)} ج.م")],
+        title=title, number=receipt.number, date=receipt.day, info=info,
+        totals=[("المبلغ المعكوس" if reversal else "المبلغ المحصّل", f"{fmt(receipt.amount)} ج.م")],
         payment_details=[(f"القسط {no} · {due}", fmt(amount)) for no, due, amount in receipt.allocations],
-        note="إثبات تحصيل، وليس فاتورة ضريبية.", contact_in_header=True)
+        note=("عكس تحصيل بتاريخ العكس؛ الإيصال الأصلي يبقى كما صدر." if reversal
+              else "إثبات تحصيل، وليس فاتورة ضريبية."), contact_in_header=True)
 
 
 def _cancellation_info(contract) -> list[tuple[str, str]]:
@@ -965,13 +973,13 @@ class PrintPreview(_PagedPreview):
             self._review_current()
             send(self.shop, self.doc)
         except (ValueError, LookupError, DatabaseFailure, PrintError) as e:
-            self.print_btn.setText(str(e))
+            self.notice.show_message(str(e))
             return
         self.printed = True
         if self.close_after_print:
             self.accept()
         else:
-            self.notice.show_message("تمت طباعة المستند", "success")
+            self.notice.show_message("أُرسل المستند إلى الطابعة", "success")
 
 
 class ReviewedDocumentVariants(PrintPreview):
@@ -1202,7 +1210,7 @@ class AccountReportActionsMixin:
     def print_statement(self):
         try:
             if self.statement_report_actions().print_document():
-                self.notify("تمت طباعة المستند")
+                self.notify("أُرسل المستند إلى الطابعة")
         except (ValueError, LookupError, DatabaseFailure, PrintError) as error:
             self.notice.show_message(str(error))
 

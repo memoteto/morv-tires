@@ -9,8 +9,8 @@ _ROWS = (
     "SELECT r.id AS rid, r.due_date AS due_date, c.id AS cid, c.number AS number, cu.name AS customer, "
     "r.amount + r.tax - coalesce((SELECT sum(a.amount) FROM installment_return_allocations a JOIN sale_returns sr "
     "ON sr.id = a.return_id WHERE a.row_id = r.id AND sr.return_date <= :end), 0) AS due, "
-    "coalesce((SELECT sum(l.amount) FROM installment_payment_lines l JOIN installment_payments p "
-    "ON p.id = l.payment_id WHERE l.row_id = r.id AND p.payment_date <= :end), 0) AS paid "
+    "coalesce((SELECT sum(l.amount) FROM installment_line_events l "
+    "WHERE l.row_id = r.id AND l.event_date <= :end), 0) AS paid "
     "FROM installment_rows r JOIN installment_contracts c ON c.id = r.contract_id "
     "JOIN customers cu ON cu.id = c.customer_id WHERE c.contract_date <= :end AND {where}")
 
@@ -47,13 +47,12 @@ def efficiency(con: sqlite3.Connection, start: str, end: str) -> Efficiency:
         f"WITH x AS ({_ROWS.format(where='r.due_date BETWEEN :start AND :end')}) SELECT count(*), coalesce(sum(due), 0) FROM x",
         {"start": start, "end": end}).fetchone()
     prepaid, collected, arrears, early, all_paid = con.execute(
-        "SELECT coalesce(sum(CASE WHEN r.due_date BETWEEN :start AND :end AND p.payment_date < :start THEN l.amount END), 0), "
-        "coalesce(sum(CASE WHEN r.due_date BETWEEN :start AND :end AND p.payment_date >= :start THEN l.amount END), 0), "
-        "coalesce(sum(CASE WHEN r.due_date < :start AND p.payment_date >= :start THEN l.amount END), 0), "
-        "coalesce(sum(CASE WHEN r.due_date > :end AND p.payment_date >= :start THEN l.amount END), 0), "
-        "coalesce(sum(CASE WHEN p.payment_date >= :start THEN l.amount END), 0) "
-        "FROM installment_payment_lines l JOIN installment_payments p ON p.id = l.payment_id "
-        "JOIN installment_rows r ON r.id = l.row_id WHERE p.payment_date <= :end",
+        "SELECT coalesce(sum(CASE WHEN r.due_date BETWEEN :start AND :end AND l.event_date < :start THEN l.amount END), 0), "
+        "coalesce(sum(CASE WHEN r.due_date BETWEEN :start AND :end AND l.event_date >= :start THEN l.amount END), 0), "
+        "coalesce(sum(CASE WHEN r.due_date < :start AND l.event_date >= :start THEN l.amount END), 0), "
+        "coalesce(sum(CASE WHEN r.due_date > :end AND l.event_date >= :start THEN l.amount END), 0), "
+        "coalesce(sum(CASE WHEN l.event_date >= :start THEN l.amount END), 0) "
+        "FROM installment_line_events l JOIN installment_rows r ON r.id = l.row_id WHERE l.event_date <= :end",
         {"start": start, "end": end}).fetchone()
     return Efficiency(due_rows, due, prepaid, collected, arrears, early, all_paid)
 
@@ -63,7 +62,8 @@ def late_contracts(con: sqlite3.Connection, end: str) -> list[tuple]:
     sql = (f"WITH x AS ({_ROWS.format(where='r.due_date < :end')}) "
            "SELECT number, customer, count(*), sum(due - paid), min(due_date), "
            "coalesce((SELECT max(p.payment_date) FROM installment_payments p WHERE p.contract_id = x.cid "
-           "AND p.payment_date <= :end), '') FROM x WHERE due > paid GROUP BY cid ORDER BY min(due_date), number")
+           "AND p.payment_date <= :end AND NOT EXISTS (SELECT 1 FROM installment_payment_reversals v "
+           "WHERE v.payment_id = p.id AND v.reversal_date <= :end)), '') FROM x WHERE due > paid GROUP BY cid ORDER BY min(due_date), number")
     return con.execute(sql, {"end": end}).fetchall()
 
 

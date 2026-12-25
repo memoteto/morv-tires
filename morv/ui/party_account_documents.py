@@ -62,6 +62,13 @@ def open_record(parent, session, party, party_id, record, *, contract_kind="inst
                 if doc.party_id != party_id:
                     raise ValueError("المستند لا يخص هذا الحساب")
                 return return_table(doc), print_doc.a4_identity(shop_data)
+            if kind == "installment_receipt_reversal":
+                doc = installment_view.payment_reversal_receipt(session.con, session.user, identity)
+                if doc.customer_id != party_id:
+                    raise ValueError("المستند لا يخص هذا الحساب")
+                return printing.receipt_document(doc), print_doc.receipt_identity(shop_data)
+            if kind == "installment_receipt" and record.reversed:
+                raise ValueError("التحصيل معكوس؛ لا يُعرض إيصاله كمستند ساري")
             if kind == "installment_receipt":
                 doc = installment_view.payment_receipt(session.con, session.user, identity)
                 if doc.customer_id != party_id:
@@ -73,7 +80,9 @@ def open_record(parent, session, party, party_id, record, *, contract_kind="inst
                 return table, print_doc.a4_identity(shop_data)
             raise ValueError("نوع المستند غير مدعوم")
 
-    if kind == "opening_balance":
+    if kind == "installment_receipt_reversal":
+        ref = None
+    elif kind == "opening_balance":
         ref = (None if record.reversed or record.variant == "reversal" else
                Ref(f"{party}_opening_balance", shared_documents.opening_identity(
                    session.con, party, party_id, identity)))
