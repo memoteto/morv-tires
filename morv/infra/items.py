@@ -145,6 +145,7 @@ def add_custom_field(con, by, kind: str, label: str, ftype: str, options: list |
 # ---------- Items ----------
 
 _PLAIN_NUMBER = re.compile(r"[+-]?(\d{1,15}(\.\d{0,15})?|\.\d{1,15})")   # keeps every plain decimal float() took; no nan, inf or exponent
+_GROUPED_NUMBER = re.compile(r"[+-]?[1-9]\d{0,2}(,\d{3})+(\.\d*)?")      # a comma only separates thousands
 
 
 def _clean(con, it: Item, previous_category: str = "") -> Item:
@@ -182,9 +183,15 @@ def _clean(con, it: Item, previous_category: str = "") -> Item:
             except validate.ValidationError as e:
                 raise ItemError(str(e)) from e
         if f.ftype == "num" and val:
-            val = validate.to_latin(val).replace(",", "")
+            val = validate.to_latin(val)
+            if "," in val:
+                if not _GROUPED_NUMBER.fullmatch(val):      # 62,5 is a decimal comma: never read it as 625
+                    raise ItemError(f"«{f.label}» يجب أن يكون رقمًا؛ اكتب الكسر بنقطة (62.5) واستعمل الفاصلة للآلاف فقط")
+                val = val.replace(",", "")
             if not _PLAIN_NUMBER.fullmatch(val):
                 raise ItemError(f"«{f.label}» يجب أن يكون رقمًا")
+            if val.startswith("-") and not f.key.startswith("custom_"):
+                raise ItemError(f"«{f.label}» لا يكون سالبًا")
         if f.ftype == "sel" and val and val not in f.options:
             legacy = ((f.kind, f.key) == ("tire", "cat") and val == previous_category
                       and val in tire_catalog.LEGACY_CATEGORIES)
