@@ -12,6 +12,8 @@ from morv.ui.table_model import TupleModel
 from morv.ui.modal import Modal
 from morv.ui.widgets import DateEdit, field, ltr_edit, muted
 
+ACCOUNT_TEXT = {"5270": "5270 فروق الجرد", "1490": "1490 مخصص انخفاض قيمة المخزون", "1410": "1410 المخزون",
+                "4220": "4220 زيادة الجرد"}
 SOURCE_TEXT = {"source_lot": "تكلفة الدفعة المصدر", "last_purchase": "آخر تكلفة شراء", "manual": "تكلفة يدوية",
                "fifo": "تكلفة FIFO"}
 
@@ -140,10 +142,8 @@ class StockAdjustmentDialog(DocumentDraftDialog):
             for label, value in zip(self.total_labels, (gain, loss), strict=True):
                 label.setText(fmt(value))
             self.totals.show()
-            if loss:
-                journal += [("5270 فروق الجرد", fmt(loss), "—"), ("1410 المخزون", "—", fmt(loss))]
-            if gain:
-                journal += [("1410 المخزون", fmt(gain), "—"), ("4220 زيادة الجرد", "—", fmt(gain))]
+            journal = [(ACCOUNT_TEXT[code], fmt(debit) if debit else "—", fmt(credit) if credit else "—")
+                       for code, debit, credit in stock_adjustments.entry_preview(priced)]
         self.journal_model.reset_rows(journal)
         self.journal_table.columns.schedule()
         self.summary.setText(f"جاهز للاعتماد · أسطر التسوية: {len(self.lines)}")

@@ -145,6 +145,19 @@ def _digest(kind, day, reason, lines) -> str:
     return hashlib.sha256(json.dumps(body, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
+def _amounts(priced: list) -> tuple[int, int, int]:
+    """(gain, loss, writedown released by the losses) of the priced lines."""
+    gain = sum(p.value for p in priced if p.line.direction == "gain")
+    loss = sum(p.value for p in priced if p.line.direction == "loss")
+    released = sum(sum(p.released) for p in priced if p.line.direction == "loss")
+    return gain, loss, released
+
+
+def entry_preview(priced: list) -> list:
+    """The (account, debit, credit) lines a post of these priced lines books, in the order it books them."""
+    return _entry_lines(*_amounts(priced))
+
+
 def _entry_lines(gain: int, loss: int, released: int = 0) -> list:
     out = []
     if loss:
@@ -272,9 +285,7 @@ def post_adjustment(con: sqlite3.Connection, by, *, request_key: str, adjust_dat
             g, lo = _totals(con, old[0])
             return PostedAdjustment(old[0], old[1], g, lo, True)
         priced = [_price(con, i, ln) for i, ln in enumerate(shaped, start=1)]
-        gain = sum(p.value for p in priced if p.line.direction == "gain")
-        loss = sum(p.value for p in priced if p.line.direction == "loss")
-        released = sum(sum(p.released) for p in priced if p.line.direction == "loss")
+        gain, loss, released = _amounts(priced)
         adj_id, number = _new_header(con, by, key, digest, "adjustment", day, reason, None, "تسوية جرد", gain, loss,
                                      released)
         for no, p in enumerate(priced, start=1):

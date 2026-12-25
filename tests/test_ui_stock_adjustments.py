@@ -74,6 +74,28 @@ class StockAdjustmentDialogsUiTest(unittest.TestCase):
         self.assertIsNone(dlg.saved)
         self.assertEqual(self.con.execute("SELECT count(*) FROM stock_adjustments").fetchone()[0], 0)
 
+    def test_the_review_shows_the_entry_the_post_books_when_a_writedown_is_released(self):
+        from morv.core.money import fmt
+        from morv.infra import inventory_writedowns as nw
+        from morv.infra import settings
+        settings.put(self.con, "inventory.nrv_enabled", "1")
+        layer = self.con.execute("SELECT id FROM cost_layers WHERE item_id=?", (self.tire,)).fetchone()[0]
+        draft = nw.prepare(self.con, self.admin, request_key="nw-ui-0001", valuation_date="2026-11-05",
+                           reason="هبوط السوق", basis="عروض", lines=[nw.LineIn(layer, 80000, 0)])
+        nw.approve(self.con, self.admin, writedown_id=draft.id)       # 4 x 1,000.00 written down to 800.00 each
+        dlg = self.dialog(self.tire)
+        dlg.reason.setText("جرد شهري")
+        dlg.review()
+        shown = {row[0][:4]: row[1:] for row in dlg.journal_model.rows}
+        dlg.save()
+        posted = self.con.execute(
+            "SELECT l.account_code, l.debit, l.credit FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id "
+            "WHERE e.source_type = 'stock_adjustment' ORDER BY l.line_no").fetchall()
+        self.assertEqual(sorted(code for code, _d, _c in posted), ["1410", "1490", "5270"])
+        self.assertEqual(shown, {code: (fmt(debit) if debit else "—", fmt(credit) if credit else "—")
+                                 for code, debit, credit in posted})
+        self.assertEqual((shown["5270"], shown["1490"]), (("800.00", "—"), ("200.00", "—")))
+
     def test_review_without_the_cost_right_shows_no_cost_figure_but_still_posts(self):
         from morv.infra import users
         from morv.ui.session import Session
