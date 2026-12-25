@@ -227,6 +227,31 @@ class TreasuryMovementsUiTest(unittest.TestCase):
         self.assertEqual(dlg.saved.difference, 0)
         self.assertEqual(ledger.account_balance(self.con, "5260"), 1000)
 
+    def test_bank_fee_tick_does_not_carry_over_to_another_account_or_date(self):
+        from morv.infra import ledger
+        from morv.infra.db.connection import transaction
+        from morv.ui.reconciliation_dialogs import ReconciliationDialog
+        from morv.ui.widgets import dispose
+        with transaction(self.con):
+            ledger.post_entry(self.con, self.session.user, "2026-11-02", "sale", 3, "فاتورة بيع 3",
+                              [("1210", 30000, 0), ("4110", 0, 30000)])
+            ledger.post_entry(self.con, self.session.user, "2026-11-03", "sale", 4, "فاتورة بيع 4",
+                              [("1220", 5000000, 0), ("4110", 0, 5000000)])
+        dlg = ReconciliationDialog(self.session)
+        self.addCleanup(dispose, dlg, self.app)
+        dlg.account.setCurrentIndex(dlg.account.findData("1210"))
+        dlg.statement.setText("290")
+        dlg.fee_box.setChecked(True)
+        dlg.account.setCurrentIndex(dlg.account.findData("1220"))
+        self.assertFalse(dlg.fee_box.isChecked(), "the tick was for the other account's shortfall")
+        dlg.save()
+        self.assertIsNone(dlg.saved)
+        self.assertEqual(ledger.account_balance(self.con, "5260"), 0)
+        dlg.account.setCurrentIndex(dlg.account.findData("1210"))
+        dlg.fee_box.setChecked(True)
+        dlg.date.setText("2026-11-03")
+        self.assertFalse(dlg.fee_box.isChecked(), "a new date is a new shortfall to decide on")
+
     def test_bank_preview_remains_consistent_and_rejects_stale_saves(self):
         from morv.core.money import fmt
         from morv.core.text import ltr
