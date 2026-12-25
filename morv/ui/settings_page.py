@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
                                QVBoxLayout, QWidget)
 
 from morv.core import security
+from morv.core.money import MoneyError, fmt, parse_money
 from morv.core.text import ltr
 from morv.infra import backup, settings, users, vault
 from morv.ui import theme, tokens
@@ -381,9 +382,13 @@ class UsersTab(QWidget):
         self.discount_cap = QSpinBox()
         self.discount_cap.setRange(0, 100)
         self.discount_cap.valueChanged.connect(lambda _v: self._perm_changed("sales.discount", self.checks["sales.discount"].isChecked()))
+        self.trade_in_cap = ltr_edit("0 = للمدير فقط")
+        self.trade_in_cap.editingFinished.connect(lambda: self._perm_changed(
+            "sales.trade_in", self.checks["sales.trade_in"].isChecked()))
         inner.addWidget(AdaptiveFields([
             field("الدور", self.role),
             field("الحد الأقصى للخصم (٪)", self.discount_cap),
+            field("الحد الأقصى لتقييم القديم في الفاتورة (ج.م)", self.trade_in_cap),
         ]))
         heading = QLabel("الصلاحيات")
         heading.setObjectName("cardTitle")
@@ -465,6 +470,9 @@ class UsersTab(QWidget):
         self.discount_cap.setSpecialValueText("غير محدود" if u.is_manager else "")
         self.discount_cap.setValue(users.configured_permission_limit(self.session.con, u, "sales.discount") or 0)
         self.discount_cap.setEnabled(editable and not u.is_manager)
+        cap = users.configured_permission_limit(self.session.con, u, "sales.trade_in")
+        self.trade_in_cap.setText("غير محدود" if u.is_manager else fmt(cap) if cap else "")
+        self.trade_in_cap.setEnabled(editable and not u.is_manager)
         self.active_btn.setText("إيقاف الحساب" if u.active else "تفعيل الحساب")
         self.active_btn.setEnabled(editable and u.id != self.session.user.id)
         self.notice.show_message("")
@@ -489,15 +497,25 @@ class UsersTab(QWidget):
     def _perm_changed(self, key: str, on: bool) -> None:
         if self._loading or not self.current or self.current.is_manager:
             return
-        limit = self.discount_cap.value() if key == "sales.discount" else None
         try:
+            # A right that carries a cap always sends its current cap, so toggling never resets it.
+            limit = {"sales.discount": lambda: self.discount_cap.value(),
+                     "sales.trade_in": self._trade_in_cap_value}.get(key, lambda: None)()
             users.set_permission(self.session.con, self.session.user, self.current.id, key, on, limit)
-        except users.AuthError as e:
+        except (users.AuthError, MoneyError) as e:
             self.reload(self.current.id)
             self.notice.show_message(str(e))
             return
         if self.current.id == self.session.user.id:
             self.reload(self.current.id)
+
+    def _trade_in_cap_value(self) -> int:
+        """Return the typed old-goods cap in piasters; empty means zero (manager only)."""
+        text = self.trade_in_cap.text().strip()
+        cap = parse_money(text) if text else 0
+        if cap < 0:
+            raise MoneyError("الحد لا يكون سالبًا")
+        return cap
 
     def new_user(self) -> None:
         if not self.session.can("users.manage"):
