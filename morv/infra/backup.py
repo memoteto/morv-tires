@@ -1,6 +1,7 @@
 """Backup engine: encrypted copies, retention, USB, restore test and real restore."""
 import errno
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -38,6 +39,11 @@ PROOF_CANDIDATES = 3      # How many old backups to try when proving the device 
 _RELINK_HINT = "أعد ربط الجهاز بكلمة مرور النسخ من الإعدادات ← النسخ الاحتياطي"
 _BUSY = "قاعدة البيانات مفتوحة في نافذة أو برنامج آخر؛ أغلقه ثم أعد المحاولة"
 _SAFETY_UNVERIFIED = "تعذّر التحقق من نسخة الأمان التي حُفظت قبل الاستعادة؛ بقيت للفحص في مجلد النسخ"
+_RESTORE_DISK_FULL = "لا توجد مساحة كافية على القرص لإتمام الاستعادة؛ لم يتغيّر شيء في بياناتك"
+_OTHER_SHOP = ("هذه النسخة تخص محلًّا آخر أو جهازًا بمفتاح مختلف، فلم تُستعد ولم يتغيّر شيء في بياناتك. "
+               "اختر نسخة هذا المحل")
+_NOT_DAMAGED = "قاعدة بيانات المحل سليمة؛ لا حاجة للاستعادة قبل الدخول"
+_ASIDE = ".restore-aside"
 RESTORE_TEST_DAYS = 7
 STALE_DAYS = 2
 OFF_DEVICE_STALE_DAYS = 7      # RPO for the copy that survives losing the machine
@@ -849,7 +855,8 @@ def _sweep_restore_leftovers(con) -> list[Path]:
         return []
     staged = Path(source).with_name(Path(source).name + ".restore-new")
     removed = []
-    for p in (staged, vault.part_path(staged), *_sidecars(staged)):
+    asides = [f.with_name(f.name + _ASIDE) for f in _sidecars(Path(source))]
+    for p in (staged, vault.part_path(staged), *_sidecars(staged), *asides):
         try:
             if p.resolve() in _in_flight:
                 continue
@@ -912,11 +919,61 @@ def _settle_live_db(db: Path) -> bool:
     return True
 
 
-def _keep_damaged(db: Path, stamp: str) -> None:
+def database_damage(db) -> str | None:
+    """Why the shop database cannot be trusted; None when whole, absent, or another program's file."""
+    path = Path(db)
+    try:
+        if not path.is_file() or path.stat().st_size == 0:
+            return None
+        with open(path, "rb") as f:
+            header = f.read(16)
+        if header != b"SQLite format 3\x00":
+            return "الملف ليس قاعدة بيانات سليمة"
+        with closing(sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True, timeout=3)) as con:
+            check = con.execute("PRAGMA quick_check").fetchone()[0]
+            if check != "ok":
+                return f"فحص السلامة فشل: {check}"
+            con.execute("SELECT v FROM app_meta WHERE k='app_id'").fetchone()
+    except sqlite3.OperationalError as e:
+        return None if _locked_or_foreign(e) else f"الملف تالف: {e}"
+    except sqlite3.DatabaseError as e:
+        return f"الملف تالف: {e}"
+    except OSError:
+        return None
+    return None
+
+
+def _locked_or_foreign(e: sqlite3.OperationalError) -> bool:
+    """A busy file, or a database with no Morv tables, is not proof of damage."""
+    text = str(e).lower()
+    return any(word in text for word in ("locked", "busy", "no such table", "unable to open", "disk i/o"))
+
+
+def _discard_partial(path: Path) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _keep_damaged(db: Path, stamp: str) -> Path:
+    """Copies the damaged files into backups and reads each back; one retry, then the restore stops."""
     sdir = private_files.directory(db.parent / "backups")
-    for f in (db, *_sidecars(db)):
-        if f.exists():
-            private_files.copy_plain(f, sdir / f"damaged_{stamp}_{f.name}", metadata=True)
+    for attempt in (stamp, datetime.now().strftime("%Y%m%d_%H%M%S_%f")):
+        whole = True
+        for f in (db, *_sidecars(db)):
+            if not f.exists():
+                continue
+            out = sdir / f"damaged_{attempt}_{f.name}"
+            try:
+                private_files.copy_plain(f, out, metadata=True)
+            except BaseException:                          # A half copy would only fill the disk further
+                _discard_partial(out)
+                raise
+            whole = whole and _sha256(out) == _sha256(f)
+        if whole:
+            return sdir / f"damaged_{attempt}_{db.name}"
+    raise BackupError(_SAFETY_UNVERIFIED)
 
 
 def _protect_restored_consents(staged: Path) -> None:
@@ -1023,16 +1080,61 @@ def _save_safety(db: Path, sdir: Path, stamp: str, encrypted: bool, dek, ring) -
     return safety, _sha256(safety) == _sha256(db)           # The way back, even if the live data are themselves damaged
 
 
+def _require_same_shop(dek: bytes) -> None:
+    """A copy sealed with another key than this device's belongs to another shop."""
+    device = keystore.load_dek()
+    if device is not None and not hmac.compare_digest(device, dek):
+        raise BackupError(_OTHER_SHOP)
+
+
+def _record_recovery(staged: Path, src: Path, kept: Path) -> None:
+    """The restore's audit row goes into the staged copy, so the swap carries it atomically."""
+    detail = f"استعادة قاعدة تالفة قبل الدخول من {src.name} (نسخة الفحص: {kept.name})"
+    with closing(open_db(staged)) as con:
+        with transaction(con):
+            users_db.audit(con, None, "backup.restore", None, None, detail)
+    if not _settle_live_db(staged):
+        raise BackupError("تعذّر تثبيت سجل الاستعادة في النسخة المستعادة")
+    ok, why = verify_db_file(staged)
+    if not ok:
+        raise BackupError(why)
+
+
+def _swap_in(db: Path, staged: Path) -> None:
+    """Sets the live log files aside, swaps the file in, and puts everything back if any step fails."""
+    moved: list[tuple[Path, Path]] = []
+    try:
+        for f in _sidecars(db):
+            if f.exists():
+                aside = f.with_name(f.name + _ASIDE)
+                os.replace(f, aside)
+                moved.append((f, aside))
+        os.replace(staged, db)
+    except BaseException:
+        for f, aside in reversed(moved):
+            try:
+                os.replace(aside, f)
+            except OSError:
+                log.error("تعذّرت إعادة ملف السجل إلى مكانه: %s", aside)
+        raise
+    for _f, aside in moved:
+        _discard_partial(aside)
+
+
 def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | None = None,
-                 *, license_gate: LicenseGate | None = None, by: User | None = None) -> Path | None:
+                 *, license_gate: LicenseGate | None = None, by: User | None = None,
+                 recovery: bool = False) -> Path | None:
+    """recovery: a damaged live database, replaced on the typed secret alone and never settled."""
     license_gate = resolve_license_gate(db_path, license_gate)
     _require_restore_license(license_gate)
     db = Path(db_path)
-    _require_restore_permission(db, by)
+    if not recovery:
+        _require_restore_permission(db, by)
     src = Path(backup_path)
     encrypted = src.suffix == vault.EXT
     staged = db.with_name(db.name + ".restore-new")
-    mine = {p.resolve() for p in (staged, vault.part_path(staged), *_sidecars(staged))}
+    mine = {p.resolve() for p in (staged, vault.part_path(staged), *_sidecars(staged),
+                                  *(f.with_name(f.name + _ASIDE) for f in _sidecars(db)))}
     _in_flight.update(mine)
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     safety = None
@@ -1044,6 +1146,8 @@ def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | N
             ring = header["keyring"]
             if dek is None:
                 dek = vault.unlock(ring, secret)
+            if recovery:
+                _require_same_shop(dek)
         else:
             private_files.copy_plain(src, staged)
         ok, detail = verify_db_file(staged)
@@ -1053,10 +1157,15 @@ def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | N
         _protect_restored_email(staged)
         for f in _sidecars(staged):
             f.unlink(missing_ok=True)
-        _fsync(staged)
         # Admit the replacement before touching live files; once admitted, complete it atomically.
         _require_restore_license(license_gate)
-        if db.exists():
+        if recovery:
+            if db.exists():
+                safety = _keep_damaged(db, stamp)
+                _record_recovery(staged, src, safety)
+                for f in _sidecars(staged):
+                    f.unlink(missing_ok=True)
+        elif db.exists():
             if not _settle_live_db(db):
                 _keep_damaged(db, stamp)
             elif _has_users(db):                           # A database with no users is a new device: no safety copy needed
@@ -1067,11 +1176,12 @@ def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | N
                                                   encrypted, dek, ring)
                 if not sealed:
                     raise BackupError(_SAFETY_UNVERIFIED)
-            for f in _sidecars(db):                        # Empty after the merge, or kept beside the corrupt one
-                f.unlink(missing_ok=True)
-        os.replace(staged, db)
+        _fsync(staged)
+        _swap_in(db, staged)
     except BaseException as e:
         _discard(staged)
+        if _disk_full(e):
+            raise BackupError(_RESTORE_DISK_FULL) from e
         if isinstance(e, (OSError, sqlite3.Error)):
             raise BackupError(f"تعذّرت الاستعادة: {e}") from e
         raise
@@ -1083,8 +1193,28 @@ def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | N
             _save_device_key(dek)
         except BackupError as e:
             log.warning("استُعيدت البيانات لكن تعذّر حفظ مفتاح الجهاز: %s", e)
-    _record_restore(db, by, src, safety)                   # Last: its failure is reported only after the restore is whole
+    if not recovery:
+        _record_restore(db, by, src, safety)               # Last: its failure is reported only after the restore is whole
     return safety
+
+
+def reinstate_log_files(db) -> None:
+    """Puts back log files a cut-off restore set aside; only while the database is still damaged."""
+    for f in _sidecars(Path(db)):
+        aside = f.with_name(f.name + _ASIDE)
+        if aside.exists() and not f.exists():
+            os.replace(aside, f)
+
+
+def restore_damaged(db_path, backup_path, secret: str, *, license_gate: LicenseGate | None = None) -> Path:
+    """Swaps a damaged shop database for a verified copy and returns the kept damaged copy."""
+    if database_damage(db_path) is None:
+        raise BackupError(_NOT_DAMAGED)
+    reinstate_log_files(db_path)
+    kept = restore_file(db_path, backup_path, secret=secret or None, license_gate=license_gate, recovery=True)
+    if kept is None:
+        raise BackupError(_NOT_DAMAGED)
+    return kept
 
 
 def _has_users(db_path) -> bool:
