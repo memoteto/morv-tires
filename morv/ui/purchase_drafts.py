@@ -176,6 +176,7 @@ def restore(form, payload: dict) -> list:
     """Fill a new empty purchase form from a draft and return the Arabic notes on what changed."""
     state = parse(payload)
     notes: list = []
+    form.restamp_received()
     form._request_key = state["request_key"]
     form.ship.setText(state["freight"])
     form.freight_basis.setCurrentIndex(max(form.freight_basis.findData(state["freight_basis"]), 0))

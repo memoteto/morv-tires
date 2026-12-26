@@ -6,7 +6,7 @@ from morv.core import old_goods as old_rules
 from morv.core.money import MoneyError, fmt, parse_money
 from morv.core.old_goods import TradeIn
 from morv.core.text import ltr
-from morv.infra import customer_receipts, customers, items, lot_prices, settings, users
+from morv.infra import customer_receipts, customers, items, lot_prices, sales, settings, users
 from morv.ui import warranty_dialogs
 from morv.ui.draft_ui import (DraftHooks, SCHEMA, as_flag, as_list, as_map, as_text, as_whole, checked_payload,
                               flag_row, need, optional)
@@ -333,6 +333,29 @@ def _review_warranties(page, notes: list) -> None:
             flag_row(row, text)
 
 
+def _review_below_cost(page, notes: list) -> None:
+    """Flag lines the engine would refuse as below cost; prices stay, cost shows to its viewers only."""
+    lines, error = page._validate_lines()
+    if error or not page._rows:
+        return
+    try:
+        found = sales.below_cost_lines(
+            page.session.con, page.session.user, lines, _cents(page.invoice_disc.text() or "0") or 0,
+            prices_tax_inclusive=page.tax_inclusive.isChecked() if page._tax_enabled else None)
+    except sales.SaleError:
+        return
+    for hit in found:
+        row = page._rows[hit.line_no - 1]
+        if page.session.can_see_cost():
+            text = (f"صافي بيع «{row['name']}» {ltr(fmt(hit.revenue))} أقل من تكلفته الحالية {ltr(fmt(hit.cost))}؛ "
+                    "سيرفض الاعتماد حتى ترفع السعر أو يعتمده من يملك صلاحية البيع بأقل من التكلفة.")
+        else:
+            text = (f"سعر «{row['name']}» أقل من الحد المسموح الآن؛ سيرفض الاعتماد حتى ترفع السعر "
+                    "أو يعتمده من يملك صلاحية البيع بأقل من التكلفة.")
+        notes.append(text)
+        flag_row(row, text)
+
+
 def restore(page, payload: dict) -> list:
     """Rebuild the invoice from a draft and return, in Arabic, what differs from the day it was suspended."""
     state = parse(payload)
@@ -358,6 +381,7 @@ def restore(page, payload: dict) -> list:
     page._refresh_total()
     _review_tax(page, state, notes)
     _review_rights(page, notes)
+    _review_below_cost(page, notes)
     _review_credit(page, notes)
     _review_warranties(page, notes)
     return notes

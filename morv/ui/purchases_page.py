@@ -616,6 +616,12 @@ class PurchaseForm(QWidget):
             parts.append(VAT_MODES[self._vat_mode])
         return " · ".join(parts)
 
+    def restamp_received(self) -> None:
+        """Receive on the day the form is used again: a form left open overnight must not keep yesterday."""
+        self._received_date = date.today().isoformat()
+        self.recv_date.setText(ltr(self._received_date))
+        self.recv_date.setToolTip("تاريخ الاستلام")
+
     def _last_cost_for_mode(self, item_id):
         if not self._vat_enabled:
             return purchasing.last_cost(self.session.con, item_id)
