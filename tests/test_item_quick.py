@@ -118,6 +118,36 @@ class ItemQuickTest(unittest.TestCase):
         self.assertEqual(own["2524"], {"retail": 155000, "wholesale": 140000, "super": 130000})
         self.assertEqual(card.tier_prices["retail"], 150000)
 
+    def test_only_a_manager_sees_every_tier_and_anyone_else_only_the_tier_in_force(self):
+        from morv.infra import users
+        cashier = users.create_user(self.con, self.admin, "cash9", "كاشير", "Cash12345", "cashier")
+        self.assertEqual(item_quick.visible_tiers(self.con, self.admin, "retail"), ("retail", "wholesale", "super"))
+        self.assertEqual(item_quick.visible_tiers(self.con, cashier, "wholesale"), ("wholesale",))
+        self.assertEqual(item_quick.visible_tiers(self.con, cashier, "unknown"), ("retail",))
+        self.assertEqual(item_quick.visible_tiers(self.con, cashier), ("retail",))
+        self.buy(self.sup_a, self.tire, 2, 80000, "2424")
+        lot_id = self.con.execute("SELECT id FROM stock_lots WHERE dot = '2424'").fetchone()[0]
+        lot_prices.set_prices(self.con, self.admin, lot_id, 155000, 141000, 131000)
+        card = item_quick.load(self.con, self.tire, show_cost=False, show_customer=False, tiers=("wholesale",))
+        self.assertEqual(card.tier_prices, {"wholesale": 140000})
+        self.assertEqual([lot.own_prices for lot in card.lots], [{"wholesale": 141000}])
+
+    def test_last_purchase_is_the_price_purchasing_uses_and_names_its_tax_basis(self):
+        from morv.infra import purchasing, settings
+        self.buy(self.sup_a, self.tire, 2, 80000, "2424")
+        plain = self.load(self.tire).last_purchase
+        self.assertEqual((plain.unit_cost, plain.basis), (80000, ""))
+        settings.put(self.con, "tax.enabled", "1")
+        for inclusive, expected in ((True, "شامل الضريبة"), (False, "قبل الضريبة")):
+            self.n += 1
+            purchasing.post_invoice(
+                self.con, self.admin, request_key=f"quick-vat-{self.n:04d}", supplier_id=self.sup_a,
+                supplier_invoice_no=f"VAT-{self.n}", invoice_date="2026-11-02", prices_tax_inclusive=inclusive,
+                lines=[PurchaseLine(self.tire, 1, 114000, "2424", input_tax_rate=1400, input_tax_deductible=True)])
+            last = self.load(self.tire).last_purchase
+            self.assertEqual((last.unit_cost, last.basis), (114000, expected))
+            self.assertEqual(last.unit_cost, purchasing.last_cost(self.con, self.tire))
+
     def test_last_sale_is_the_latest_posted_sale_and_returns_do_not_count(self):
         self.buy(self.sup_a, self.tire, 10, 80000, "2424")
         self.assertIsNone(self.load(self.tire).last_sale)

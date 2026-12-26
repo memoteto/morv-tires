@@ -11,11 +11,11 @@ from morv.core.text import ltr
 from morv.infra import drafts, purchase_view, sale_view
 from morv.infra.drafts import DraftConflict, DraftError
 from morv.infra.logs import log
-from morv.ui import icons
+from morv.ui import placement
 from morv.ui.document_table import HistoryDialog, HistoryRecord
 from morv.ui.modal import Modal, ask
 from morv.ui.notifications import notify
-from morv.ui.widgets import ICON_MUTED, muted, primary_button
+from morv.ui.widgets import icon_button, muted, primary_button
 
 AUTOSAVE_MS = 25_000
 SCHEMA = 1
@@ -205,6 +205,7 @@ class DraftFlow:
         self._create_key = uuid.uuid4().hex      # one per new draft, reused by a retry so it cannot duplicate
         self.count = 0
         self.suspend_button = self.list_button = None
+        self._last = self._parked = None          # (id, version, text) of a draft saved by "suspend instead of cancel"
         self._paused = self._stopped = False
         self.timer = QTimer(page)
         self.timer.setInterval(AUTOSAVE_MS)
@@ -224,16 +225,23 @@ class DraftFlow:
 
     # ---------- Header actions and list ----------
     def add_header_actions(self, layout) -> None:
-        self.suspend_button = QPushButton("تعليق الفاتورة")
-        self.suspend_button.setIcon(icons.icon("pause", ICON_MUTED, 16))
-        self.suspend_button.setToolTip("حفظ الفاتورة كمسودة وفتح فاتورة جديدة؛ لا يُحجز مخزون ولا يُرحَّل شيء")
-        self.suspend_button.clicked.connect(lambda: self.suspend())
-        self.list_button = QPushButton("المسودات")
-        self.list_button.setIcon(icons.icon("fa6-clock-rotate-left", ICON_MUTED, 16))
-        self.list_button.setToolTip("المسودات المعلّقة الخاصة بك")
-        self.list_button.clicked.connect(lambda: self.open_list())
+        self.suspend_button = self._action(
+            "suspend", "تعليق الفاتورة", "pause", lambda: self.suspend(),
+            "حفظ الفاتورة كمسودة وفتح فاتورة جديدة؛ لا يُحجز مخزون ولا يُرحَّل شيء")
+        self.list_button = self._action("list", "المسودات", "fa6-clock-rotate-left", lambda: self.open_list(),
+                                        "المسودات المعلّقة الخاصة بك")
         layout.addWidget(self.suspend_button)
         layout.addWidget(self.list_button)
+
+    def _action(self, name: str, text: str, icon_name: str, on_click, tooltip: str):
+        """A registered header action: its id and host form are checked against morv.ui.placement."""
+        feature = f"{'pos' if self.kind == 'sale' else 'purchase'}.draft.{name}"
+        placement.validate_form_action(feature, type(self.page).__module__.rsplit(".", 1)[-1],
+                                       type(self.page).__name__)
+        button = icon_button(text, icon_name)
+        button.setToolTip(tooltip)
+        button.clicked.connect(on_click)
+        return button
 
     def others(self) -> list:
         """The owner's drafts except the one shown on this page."""
@@ -343,6 +351,7 @@ class DraftFlow:
         text = dump(state)
         if (self.id is None or text != self._saved) and not self._save(state, text, explicit=True):
             return False
+        self._last = (self.id, self.version, text)
         self._unbind()
         self.refresh_badge()
         return True
@@ -366,8 +375,14 @@ class DraftFlow:
     def suspend_for_cancel(self) -> bool:
         if not self.hooks.has_content():
             return True                                     # nothing was written, so nothing is announced as saved
+        if self._parked is not None:                        # a retry after another invoice failed to suspend
+            draft_id, version, saved = self._parked
+            if dump(self.hooks.capture()) == saved:
+                return True
+            self.id, self.version, self._saved, self._parked = draft_id, version, saved, None
         if not self.save_and_release():
             return False
+        self._parked = self._last
         notify(self.page, "عُلِّقت الفاتورة", "تجدها في قائمة «المسودات».")
         return True
 
@@ -449,8 +464,11 @@ class DraftFlow:
     def delete_listed(self, info) -> str:
         return self._delete(info.id, info.version)
 
-    def drop(self) -> None:
+    def drop(self, *, parked: bool = False) -> None:
         """Remove the draft this page is bound to once its invoice is posted or discarded; best effort."""
+        if parked and self._parked is not None and self.id is None:
+            self.id, self.version, _text = self._parked       # discarding after a half-done suspension
+        self._parked = None
         if self.id is None:
             return
         draft_id, version = self.id, self.version

@@ -959,6 +959,60 @@ def _capture_purchase_requests(win, session, app, out, tag, report, screen_h):
     page.tabs.setCurrentIndex(0)
 
 
+def _capture_ux_features(win, session, app, out, tag, report, screen_h):
+    """Capture the drafts, warranty, suggested-list and item-card screens plus the invoice header actions."""
+    from PySide6.QtCore import QRect
+    from morv.infra import drafts
+    from morv.ui import draft_ui
+    from morv.ui.reorder_list_dialog import ReorderListDialog
+    from morv.ui.warranty_dialogs import WarrantySearchDialog
+    from morv.ui.widgets import dispose
+
+    con = session.con
+    for n, name in enumerate(("إطار Michelin 205/55R16", "بطارية Varta 70 أمبير")):
+        con.execute("INSERT INTO items(kind,code,name,name_norm,min_qty,price_retail,price_wholesale,price_super)"
+                    " VALUES(?,?,?,?,?,100,100,100)",
+                    ("battery" if n else "tire", f"AUDIT-REORDER-{tag}-{n}", name, name, 6 + n))
+    win.go_key("pos")
+    pos = win.pages["sales"].form_page
+    win.go_key("purchases")
+    purchases = win.pages["purchases"]
+    purchases.open_form()
+    form = purchases.form_page
+    saved = [(kind, drafts.save(con, session.user, kind=kind, payload={"schema": 1}, title=f"{title} · ٢ سطر",
+                                request_key=f"audit-draft-{kind}-{tag}-{n}"))
+             for kind, title in (("sale", "عميل نقدي"), ("purchase", "مورد تجريبي")) for n in range(2)]
+    pos.drafts.refresh_badge()
+    form.drafts.refresh_badge()
+    try:
+        _capture_checked(win, app, out, f"page_purchase_form_drafts_{tag}", report)
+        win.go_key("pos")
+        _capture_checked(win, app, out, f"page_pos_drafts_{tag}", report)
+        for name, make in (
+                ("dlg_drafts_list", lambda: draft_ui.DraftListDialog(pos.drafts, pos)),
+                ("dlg_warranty_search", lambda: WarrantySearchDialog(session)),
+                ("dlg_reorder_list", lambda: ReorderListDialog(session, win))):
+            dlg = make()
+            try:
+                dlg.show()
+                _capture_checked(dlg, app, out, f"{name}_{tag}", report, dialog=True, screen_h=screen_h)
+                if _clipped_buttons(dlg) or not dlg.screen().availableGeometry().contains(dlg.frameGeometry()):
+                    raise RuntimeError(f"audit: {name} controls are clipped")
+            finally:
+                dispose(dlg, app)
+        item_id = con.execute("SELECT id FROM items WHERE code LIKE 'AUDIT-REORDER-%' ORDER BY id LIMIT 1").fetchone()[0]
+        pos.quick_card.open(item_id, QRect(40, 120, 300, 40))
+        _capture_checked(pos.quick_card, app, out, f"dlg_item_quick_card_{tag}", report, dialog=True,
+                         screen_h=screen_h)
+        pos.quick_card.hide()
+    finally:
+        for kind, info in saved:
+            drafts.delete(con, session.user, info.id, kind, info.version)
+        pos.drafts.refresh_badge()
+        form.drafts.refresh_badge()
+        purchases.back_to_list()
+
+
 def _capture_purchase_returns(win, session, app, out, tag, report, screen_h):
     from morv.infra import purchasing, settings
     from morv.infra.purchasing import PurchaseLine
@@ -2382,6 +2436,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                         _capture_reversals(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_purchase_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_purchase_requests(win, session, app, out, f"{w}x{h}_{mode}", report, h)
+                        _capture_ux_features(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_offer_search(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_vat_report(win, app, out, f"{w}x{h}_{mode}", report)
                         _capture_balance_sheet(win, app, out, f"{w}x{h}_{mode}", report)
@@ -2466,6 +2521,9 @@ def validate_capture_report(out, report, size, *, documents_only=False):
             required.update((f"page_offer_search_{tag}", f"popup_offer_search_{tag}", f"page_offer_search_chosen_{tag}",
                              f"dlg_offer_item_compare_{tag}", f"dlg_offer_text_paste_{tag}", f"dlg_offer_text_review_{tag}"))
             required.update((f"form_purchase_vat_details_{tag}", f"form_purchase_vat_detail_lines_{tag}"))
+            required.update(f"{name}_{tag}" for name in (
+                "page_purchase_form_drafts", "page_pos_drafts", "dlg_drafts_list", "dlg_warranty_search",
+                "dlg_reorder_list", "dlg_item_quick_card"))
             for mode_name in ("exclusive", "inclusive"):
                 for freight in ("no_freight", "freight"):
                     required.add(f"form_purchase_vat_{mode_name}_{freight}_{tag}")

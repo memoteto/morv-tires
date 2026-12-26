@@ -43,8 +43,9 @@ def _sale_text(sale: item_quick.QuickSale) -> str:
 
 
 def _purchase_text(purchase: item_quick.QuickPurchase) -> str:
+    basis = f" ({purchase.basis})" if purchase.basis else ""
     return (f"{ltr(purchase.date)} · {purchase.supplier} · "
-            f"{ltr(purchase.qty)} × {_money(purchase.unit_cost)}")
+            f"{ltr(purchase.qty)} × {_money(purchase.unit_cost)}{basis}")
 
 
 class ItemQuickCard(QFrame):
@@ -97,7 +98,9 @@ class ItemQuickCard(QFrame):
         session = self.search.form.session
         try:
             data = item_quick.load(session.con, item_id, show_cost=session.can_see_cost(),
-                                   show_customer=session.can_read("sales.post"))
+                                   show_customer=session.can_read("sales.post"),
+                                   tiers=item_quick.visible_tiers(session.con, session.user,
+                                                                  getattr(self.search.form, "tier", None)))
         except items.ItemError:
             return
         self._scroll.setWidget(self._content(data))

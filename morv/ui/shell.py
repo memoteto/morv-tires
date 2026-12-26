@@ -426,7 +426,7 @@ class MainWindow(QMainWindow):
             for form in forms:
                 form.drafts.stop()
                 if form not in suspended:
-                    form.drafts.drop()
+                    form.drafts.drop(parked=True)
         return left
 
     def logout(self) -> None:

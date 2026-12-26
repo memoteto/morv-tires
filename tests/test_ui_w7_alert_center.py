@@ -126,9 +126,10 @@ class AlertCenterTest(unittest.TestCase):
                 page = win.pages[key]
                 self.assertIs(page.currentWidget(), page.list_page)
                 self.assertEqual(page.list_page.filter_key, selected)
-            with patch('morv.ui.shell.open_reorder_list') as suggested:
+            from morv.ui.reorder_list_dialog import ReorderListDialog
+            with patch.object(ReorderListDialog, 'exec', return_value=0) as suggested:
                 win.open_business_alert(Alert('warn', 'low_stock', 1, 0, '', 'inventory'))
-            suggested.assert_called_once()
+            suggested.assert_called_once()          # the new list opens; the old shortage report stays underneath
             self.assertEqual(win.pages['inventory'].tabs.currentIndex(), 2)
             self.assertEqual(win.pages['inventory'].stock_tab.filter_key, 'low')
             win.open_business_alert(Alert('warn', 'old_dot', 1, 0, '', 'inventory'))

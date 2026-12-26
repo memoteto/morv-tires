@@ -3,7 +3,7 @@ import sqlite3
 from dataclasses import dataclass
 
 from morv.core import item_kinds
-from morv.infra import inventory, items, lot_prices, sales_options
+from morv.infra import inventory, items, lot_prices, sales_options, users
 
 LOT_COLUMNS = {"retail": 0, "wholesale": 1, "super": 2}      # the order lot_prices.effective returns
 
@@ -33,6 +33,7 @@ class QuickPurchase:
     qty: int
     unit_cost: int
     supplier: str
+    basis: str = ""        # the entered price's tax basis; empty for an invoice without tax
 
 
 @dataclass(frozen=True)
@@ -72,7 +73,9 @@ def _last_sale(con: sqlite3.Connection, item_id: int, show_customer: bool) -> Qu
 def _last_purchase(con: sqlite3.Connection, item_id: int) -> QuickPurchase | None:
     """Latest posted purchase line, the same order purchasing.last_cost uses for the entered price."""
     row = con.execute(
-        "SELECT p.number, p.invoice_date, pl.qty, pl.unit_cost, sp.name FROM purchase_lines pl "
+        "SELECT p.number, p.invoice_date, pl.qty, pl.unit_cost, sp.name, "
+        "CASE WHEN p.prices_tax_inclusive = 1 THEN 'شامل الضريبة' WHEN pl.tax_rate > 0 THEN 'قبل الضريبة' "
+        "ELSE '' END FROM purchase_lines pl "
         "JOIN purchase_invoices p ON p.id = pl.invoice_id JOIN suppliers sp ON sp.id = p.supplier_id "
         "WHERE pl.item_id = ? ORDER BY pl.id DESC LIMIT 1", (item_id,)).fetchone()
     return QuickPurchase(*row) if row else None
@@ -91,10 +94,20 @@ def _lots(con: sqlite3.Connection, item_id: int, tiers: tuple, base: tuple, show
     return tuple(lots)
 
 
-def load(con: sqlite3.Connection, item_id: int, *, show_cost: bool, show_customer: bool) -> QuickItem:
+def visible_tiers(con: sqlite3.Connection, user, current: str | None = None) -> tuple[str, ...]:
+    """Every enabled tier for an active manager; anyone else sees only the tier in force (as in the POS)."""
+    enabled = sales_options.load(con).price_tiers
+    if users.is_active_manager(con, user):
+        return enabled
+    return (current if current in enabled else enabled[0],)
+
+
+def load(con: sqlite3.Connection, item_id: int, *, show_cost: bool, show_customer: bool,
+         tiers: tuple[str, ...] | None = None) -> QuickItem:
     """Cost, its lots' costs and the last purchase (with its supplier) are read only when show_cost is set."""
     item = items.get(con, item_id)
-    tiers = sales_options.load(con).price_tiers
+    enabled = sales_options.load(con).price_tiers
+    tiers = tuple(t for t in enabled if tiers is None or t in tiers) or enabled[:1]
     base = lot_prices.effective(con, item_id, None)
     stocked = item.kind in item_kinds.STOCKED
     return QuickItem(

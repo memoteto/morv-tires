@@ -117,7 +117,6 @@ FEATURE_SLOT = {
     "inventory.defective.supplier_return": "record_actions",
     "inventory.old_goods.sell": "record_actions",
     "inventory.old_goods.history": "page_actions",
-    **{f"{domain}.draft.{name}": "page_actions" for domain in ("pos", "purchase") for name in ("suspend", "list")},
     "pos.trade_in.receive": "invoice_fields",
     "sale.return.old_goods": "dialog_fields",
 }
@@ -193,6 +192,19 @@ FEATURE_HOST = {
     **{f"inventory.defective.{name}": ("defective_page", "DefectivePage")
        for name in ("history", "classify", "impair", "recover", "repair", "sell", "supplier_return")},
 }
+
+
+# Header actions of the invoice screens (not ListPages): feature -> the one form class allowed to host it.
+FORM_ACTION_HOST = {
+    "pos.draft.suspend": ("pos_page", "PosPage"), "pos.draft.list": ("pos_page", "PosPage"),
+    "purchase.draft.suspend": ("purchases_page", "PurchaseForm"),
+    "purchase.draft.list": ("purchases_page", "PurchaseForm"),
+}
+
+
+def validate_form_action(feature: str, module: str, page: str) -> None:
+    if FORM_ACTION_HOST.get(feature) != (module, page):
+        raise ValueError(f"Unapproved form action placement: {feature} at {module}.{page}")
 
 
 def list_action_host(cls) -> tuple[str, str]:

@@ -161,6 +161,25 @@ class ReorderListUiTest(NrvBase):
         self.assertEqual(again.model.selected_lines(), ((self.b, 10), (self.c, 40)))
         self.assertEqual(self.con.execute("SELECT count(*) FROM purchase_requests").fetchone()[0], 0)
 
+    def test_changing_the_period_after_edits_asks_before_dropping_them(self):
+        from morv.infra import reorder_list
+        from morv.ui import reorder_list_dialog as ui
+        dlg = self.dialog()
+        position = [r[0] for r in dlg.model.rows].index(self.c)
+        dlg.model.setData(dlg.model.index(position, ui.C_QTY), 99)
+        with patch.object(ui.ReorderListDialog, "confirm", return_value=False) as ask:
+            dlg.cover.setCurrentIndex(dlg.cover.findData(60))
+        ask.assert_called_once()
+        self.assertEqual(dlg.cover.currentData(), reorder_list.DEFAULT_COVER_DAYS)
+        self.assertEqual(dlg.model.selected_lines()[-1], (self.c, 99))
+        with patch.object(ui.ReorderListDialog, "confirm", return_value=True):
+            dlg.cover.setCurrentIndex(dlg.cover.findData(60))
+        self.assertEqual(dlg.cover_days, 60)
+        self.assertNotIn(99, [q for _i, q in dlg.model.selected_lines()])
+        with patch.object(ui.ReorderListDialog, "confirm") as ask:
+            dlg.cover.setCurrentIndex(dlg.cover.findData(30))      # no edits left, so nothing to ask
+        ask.assert_not_called()
+
     def test_period_change_recalculates_from_the_chosen_days(self):
         from morv.ui import reorder_list_dialog as ui
         dlg = self.dialog()

@@ -191,6 +191,7 @@ def restore(form, payload: dict) -> list:
     form.extra_toggle.setChecked(state["details_open"])
     if state["received_date"] != form._received_date:
         notes.append(f"تاريخ الاستلام صار اليوم ({ltr(form._received_date)}) بدل {ltr(state['received_date'])}.")
+        form.recv_date.setToolTip(f"تاريخ الاستلام اليوم؛ كان {ltr(state['received_date'])} عند تعليق المسودة")
     form._on_row_changed()
     return notes
 

@@ -65,11 +65,17 @@ class ReorderModel(TupleModel):
             columns.append(("عروض سارية", lambda r: r[R_OFFER]))
             alignments.append(leading)
         super().__init__(columns, column_alignments=tuple(alignments))
-        self.checked_ids = set()
+        self.checked_ids, self.default_checked, self.edited_ids = set(), frozenset(), set()
 
     def load(self, rows):
         self.checked_ids = {r[0] for r in rows if r[R_QTY]}
+        self.default_checked = frozenset(self.checked_ids)
+        self.edited_ids = set()
         self.reset_rows(rows)
+
+    def has_edits(self) -> bool:
+        """True when the user changed a quantity or the selection since the list was last calculated."""
+        return bool(self.edited_ids) or self.checked_ids != self.default_checked
 
     def flags(self, index):
         flags = super().flags(index)
@@ -100,6 +106,7 @@ class ReorderModel(TupleModel):
                 return False
             self.rows[index.row()] = (*row[:R_QTY], value, *row[R_QTY + 1:])
             self.checked_ids.add(row[0])
+            self.edited_ids.add(row[0])
             self.dataChanged.emit(self.index(index.row(), 0), index)
             return True
         if index.column() == 0 and role == Qt.ItemDataRole.CheckStateRole and not row[R_QTY]:
@@ -180,9 +187,10 @@ class ReorderListDialog(DocumentTableDialog):
         else:
             self.create_btn = None
             self.add_close_footer()
+        self._controls = self._control_state()
         self.period.currentIndexChanged.connect(self._period_changed)
-        self.custom.valueChanged.connect(self.reload)
-        self.cover.currentIndexChanged.connect(self.reload)
+        self.custom.valueChanged.connect(self._recalculate)
+        self.cover.currentIndexChanged.connect(self._recalculate)
         self.view.selectionModel().currentChanged.connect(self.show_detail)
         for signal in (self.model.dataChanged, self.model.modelReset):
             signal.connect(self.refresh_create)
@@ -190,6 +198,29 @@ class ReorderListDialog(DocumentTableDialog):
 
     def _period_changed(self, _index):
         self.custom.setVisible(self.period.currentData() == CUSTOM)
+        self._recalculate()
+
+    def _control_state(self):
+        return self.period.currentIndex(), self.custom.value(), self.cover.currentIndex()
+
+    def _recalculate(self, *_args):
+        """A new period recalculates every quantity, so typed edits are never dropped without asking."""
+        self.editor.finish()
+        if self.model.has_edits() and not self.confirm(
+                "تغيير فترة القياس أو التغطية يعيد حساب الكميات المقترحة ويلغي تعديلاتك واستثناءاتك في هذه "
+                "الجلسة. هل تريد المتابعة؟", "إعادة الحساب"):
+            period, custom, cover = self._controls
+            widgets = (self.period, self.custom, self.cover)
+            for widget in widgets:
+                widget.blockSignals(True)
+            self.period.setCurrentIndex(period)
+            self.custom.setValue(custom)
+            self.cover.setCurrentIndex(cover)
+            for widget in widgets:
+                widget.blockSignals(False)
+            self.custom.setVisible(self.period.currentData() == CUSTOM)
+            return
+        self._controls = self._control_state()
         self.reload()
 
     def select_all(self, selected):
@@ -236,8 +267,9 @@ class ReorderListDialog(DocumentTableDialog):
         return (f"سيُنشأ طلب شراء بالأصناف والكميات التالية ({ltr(len(lines))} صنف):\n{body}\n\n"
                 "لن يُنشأ أمر شراء ولا فاتورة ولا قيد ولا حركة مخزون.")
 
-    def confirm(self, text) -> bool:
-        dialog = Confirm("إنشاء طلب شراء", text, self, yes_text="إنشاء الطلب")
+    def confirm(self, text, yes_text="إنشاء الطلب") -> bool:
+        dialog = Confirm("إنشاء طلب شراء" if yes_text == "إنشاء الطلب" else "قائمة الشراء المقترحة", text, self,
+                         yes_text=yes_text)
         try:
             return dialog.exec() == Confirm.DialogCode.Accepted
         finally:

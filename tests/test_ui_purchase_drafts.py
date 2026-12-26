@@ -110,6 +110,8 @@ class PurchaseDraftTest(PurchaseFixture):
         self.assertIn("المورد", text)
         self.assertIn("ضريبة", text)
         self.assertIn("تاريخ الاستلام", text)
+        self.assertIn("2026-01-02", page.form_page.recv_date.toolTip())
+        self.assertIn(page.form_page._received_date, page.form_page.recv_date.text())
         self.assertTrue(any(r["name_lbl"].text().startswith("⚠") for r in page.form_page._rows))
         before = ledger_rows(self.con)
         page.form_page.post()

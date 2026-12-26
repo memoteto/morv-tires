@@ -47,6 +47,48 @@ class DraftShellLeaveTest(unittest.TestCase):
         self.assertEqual(len(self.drafts()), 1)
         self.assertFalse(self.pos.drafts.timer.isActive())
 
+    def test_a_failed_second_suspension_never_saves_the_first_invoice_twice(self):
+        from morv.infra import drafts
+        self.win.go_key("purchases")
+        purchases = self.win.pages["purchases"]
+        purchases.open_form()
+        form = purchases.form_page
+        form.notes.setText("ملاحظة شراء")
+        self.assertTrue(form.has_draft())
+        real, calls = form.drafts.suspend_for_cancel, []
+
+        def flaky():
+            calls.append(1)
+            return real() if len(calls) > 1 else False
+
+        def choose_suspend(parent, title, text, **kwargs):
+            return kwargs["alternative"][1]()
+
+        with mock.patch.object(form.drafts, "suspend_for_cancel", side_effect=flaky), \
+                mock.patch("morv.ui.widgets.ask", choose_suspend), mock.patch("morv.ui.draft_ui.notify"):
+            self.assertFalse(self.win.confirm_leave())
+            self.assertEqual(len(self.drafts()), 1)
+            self.assertTrue(self.win.confirm_leave())
+        self.assertEqual(len(self.drafts()), 1)
+        self.assertEqual(len(drafts.list_mine(self.con, self.admin, "purchase")), 1)
+
+    def test_discarding_after_a_half_done_suspension_removes_what_it_had_saved(self):
+        self.win.go_key("purchases")
+        purchases = self.win.pages["purchases"]
+        purchases.open_form()
+        purchases.form_page.notes.setText("ملاحظة شراء")
+
+        def choose_suspend(parent, title, text, **kwargs):
+            return kwargs["alternative"][1]()
+
+        with mock.patch.object(purchases.form_page.drafts, "suspend_for_cancel", return_value=False), \
+                mock.patch("morv.ui.widgets.ask", choose_suspend):
+            self.assertFalse(self.win.confirm_leave())
+        self.assertEqual(len(self.drafts()), 1)
+        with mock.patch("morv.ui.widgets.ask", return_value=True):
+            self.assertTrue(self.win.confirm_leave())
+        self.assertEqual(self.drafts(), [])
+
     def test_discarding_removes_a_draft_the_autosave_had_already_written(self):
         self.assertTrue(self.pos.drafts.autosave())
         self.assertEqual(len(self.drafts()), 1)

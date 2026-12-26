@@ -110,8 +110,8 @@ class DraftListTest(PurchaseFixture):
         self.assertEqual(page.note.text(), "أ")
 
     def test_the_drafts_actions_are_declared_and_hidden_without_the_right(self):
-        for feature in ("pos.draft.suspend", "pos.draft.list", "purchase.draft.suspend", "purchase.draft.list"):
-            self.assertEqual(placement.FEATURE_SLOT[feature], "page_actions")
+        self.assertEqual(set(placement.FORM_ACTION_HOST),
+                         {"pos.draft.suspend", "pos.draft.list", "purchase.draft.suspend", "purchase.draft.list"})
         from morv.ui.pos_page import PosPage
         from morv.ui.session import Session
         from morv.ui.widgets import dispose

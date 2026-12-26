@@ -157,6 +157,22 @@ class ItemQuickCardTest(PosFixture):
                 for word in (*COST_WORDS, "800.00", "911.11"):
                     self.assertEqual(word in text, sees_cost, word)
 
+    def test_price_tiers_shown_follow_the_role(self):
+        def text_for(session, tier=None):
+            page = self.pos(session)
+            if tier:
+                page._set_tier(tier)
+            search = self.search(page, "إطار كارت")
+            self.key(search, "Down")
+            self.key(search, "F1")
+            return self.card_text(page.quick_card)
+        manager = text_for(self.session)
+        self.assertTrue(all(label in manager for label in ("قطاعي", "جملة", "جملة الجملة")))
+        cashier = text_for(self.cashier_session, "wholesale")
+        self.assertIn("جملة", cashier)
+        self.assertNotIn("قطاعي", cashier)
+        self.assertNotIn("جملة الجملة", cashier)
+
     def test_card_fits_every_screen_size_in_both_themes(self):
         from PySide6.QtCore import QRect
 
