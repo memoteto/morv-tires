@@ -687,12 +687,12 @@ class ProfitOpeningLossTest(unittest.TestCase):
         self.b = treasury.add_partner(self.con, self.admin, "بهاء").id
         self.n = 0
 
-    def opening(self, retained, cap=100_000):
+    def opening(self, retained, cap=100_000, day=D[8]):
         lines = [OpeningLine("account", cap + retained, account="1110"),
                  OpeningLine("partner_capital", cap, partner_id=self.a)]
         if retained:
             lines.append(OpeningLine("retained", retained))
-        return opening_balances.post_opening(self.con, self.admin, request_key=self.key(), opening_date=D[8],
+        return opening_balances.post_opening(self.con, self.admin, request_key=self.key(), opening_date=day,
                                              lines=lines)
 
     def trade(self):
@@ -767,7 +767,7 @@ class ProfitOpeningLossTest(unittest.TestCase):
         first = self.opening(-20_000)
         opening_balances.reverse_opening(self.con, self.admin, request_key=self.key(), opening_id=first.id,
                                          reason="خطأ إدخال")
-        self.opening(-5_000)
+        self.opening(-5_000, day=D[0])      # a reversed line is re-entered on the reversal date or later
         self.trade()
         self.assertEqual(profit.preview(self.con, D[6]).max_amount, 45_000)
 

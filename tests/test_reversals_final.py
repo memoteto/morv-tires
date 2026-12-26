@@ -5,7 +5,7 @@ import tempfile
 import sqlite3
 import unittest
 import unittest.mock
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from morv.core import eir
@@ -110,8 +110,8 @@ class LegacyCodeBarcodeTwinTest(unittest.TestCase):
 
 
 from morv.core.old_goods import OldGoodsError
-from morv.infra import (dashboard_view, installment_report, installment_view, installments, interest_review, ledger, old_goods,
-                        party_account, settings)
+from morv.infra import (cash_closing, dashboard_view, installment_report, installment_view, installments, interest_review,
+                        ledger, old_goods, party_account, period_lock, profit, settings)
 from morv.infra.installments import ContractError
 from tests import test_defective_stage2b, test_installment_payments, test_old_goods
 
@@ -362,6 +362,76 @@ class DefectiveReturnListNameTest(test_defective_stage2b.Base):
         after = purchase_returns.returnable_defective(self.con, self.sup)[0][2]
         self.assertEqual(after, before)
         self.assertNotEqual(after, "اسم جديد بعد الترحيل")
+
+
+class _LockedBase:
+    """Closes the till and locks the ledger through a day, with interest recognised first."""
+
+    def lock_through(self, day, key):
+        interest_review.post_ready(self.con, self.admin, interest_review.review(self.con, day))
+        book = cash_closing.book_snapshot(self.con)[1]
+        cash_closing.close_day(self.con, self.admin, request_key=f"close-{key}", closing_date=day, counted=book,
+                               expected_book=book)
+        return period_lock.lock_period(self.con, self.admin, request_key=f"lock-{key}", through_date=day)
+
+    def ledger_through(self, day):
+        return self.con.execute(
+            "SELECT e.id, e.entry_date, e.source_type, l.account_code, l.debit, l.credit FROM journal_entries e "
+            "JOIN journal_lines l ON l.entry_id = e.id WHERE e.entry_date <= ? ORDER BY e.id, l.line_no", (day,)).fetchall()
+
+    def counts(self, *tables):
+        return [self.con.execute(f"SELECT count(*) FROM {t}").fetchone()[0] for t in ("journal_entries", *tables)]
+
+
+class CollectionReversalUnderLockTest(_LockedBase, _InstalmentBase):
+    def share_profit(self, through):
+        a = treasury.add_partner(self.con, self.admin, "الشريك الأول").id
+        b = treasury.add_partner(self.con, self.admin, "الشريك الثاني").id
+        profit.set_shares(self.con, self.admin, request_key="shares-0001", effective_from="2026-11-01",
+                          shares=[(a, 5000), (b, 5000)], memo="محضر وهمي")
+
+    def test_the_reversal_posts_today_beyond_the_lock_and_no_locked_or_distributed_figure_moves(self):
+        first = self.pay()
+        yesterday = (date.today() - timedelta(days=1)).isoformat()
+        self.share_profit(yesterday)
+        self.lock_through(yesterday, "0001")
+        preview = profit.preview(self.con, yesterday)
+        profit.distribute(self.con, self.admin, request_key="dist-0001", through_date=yesterday,
+                          amount=preview.max_amount, memo="توزيع وهمي")
+        distributed = self.con.execute("SELECT * FROM profit_distributions").fetchall()
+        self.assertTrue(distributed)
+        locked, recognised = self.ledger_through(yesterday), self.con.execute("SELECT * FROM interest_recognitions").fetchall()
+        done = self.reverse(first)
+        entry = self.con.execute("SELECT entry_date FROM journal_entries WHERE source_type='installment_payment_reversal' "
+                                 "AND source_id=?", (done.id,)).fetchone()[0]
+        self.assertEqual(entry, date.today().isoformat())
+        self.assertEqual(self.ledger_through(yesterday), locked)
+        self.assertEqual(self.con.execute("SELECT * FROM interest_recognitions").fetchall(), recognised)
+        self.assertEqual(self.con.execute("SELECT * FROM profit_distributions").fetchall(), distributed)
+
+    def test_a_lock_can_never_cover_today_so_a_reversal_dated_today_always_lands_outside_it(self):
+        self.pay()
+        with self.assertRaisesRegex(period_lock.LockError, "يوم سابق"):
+            self.lock_through(date.today().isoformat(), "0002")
+
+
+class OldGoodsSaleReversalUnderLockTest(_LockedBase, unittest.TestCase):
+    OldGoodsTest = test_old_goods.OldGoodsTest
+    setUp, tearDown, bal, sell = OldGoodsTest.setUp, OldGoodsTest.tearDown, OldGoodsTest.bal, OldGoodsTest.sell
+    resell = OldGoodsSaleReversalTest.resell
+
+    def test_the_reversal_posts_today_beyond_the_lock_and_leaves_the_locked_period_untouched(self):
+        held, done = self.resell()
+        yesterday = (date.today() - timedelta(days=1)).isoformat()
+        self.lock_through(yesterday, "0003")
+        locked = self.ledger_through(yesterday)
+        value = old_goods.totals(self.con)["value"]
+        rev = old_goods.reverse_sale(self.con, self.admin, request_key="og-rev-0002", sale_id=done.id, reason="خطأ")
+        entry = self.con.execute("SELECT entry_date FROM journal_entries WHERE source_type=? AND source_id=?",
+                                 ("old_goods_sale_reversal", rev.id)).fetchone()
+        self.assertEqual(entry[0], date.today().isoformat())
+        self.assertEqual(self.ledger_through(yesterday), locked)
+        self.assertEqual(old_goods.totals(self.con)["value"], value + held.value)
 
 
 class UnpriceableContractStaysBlockedTest(_InstalmentBase):

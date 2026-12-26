@@ -64,7 +64,7 @@ class DailySalesTest(_Shop):
                                  lines=[ReturnLineIn(line, 1, "sound")], reason="عيب في الصنف", return_date="2026-11-12")
         t = reports.daily_sales(self.con, "2026-11-01", "2026-11-30")
         rows = {cells[0]: cells for kind, cells in t.rows if kind == "line"}
-        self.assertEqual(rows["2026-11-10"][1:], ("2", 800000, 0, 800000, 600000, 0, 200000, 0, 0))
+        self.assertEqual(rows["2026-11-10"][1:], ("2", 800000, 0, 800000, 600000, 0, 200000, 0, 0, 0))
         self.assertEqual(rows["2026-11-12"][1:5], ("0", 0, 200000, -200000))
         grand = t.rows[-1][1]
         self.assertEqual((grand[2], grand[3], grand[4]), (800000, 200000, 600000))
@@ -75,12 +75,13 @@ class DailySalesTest(_Shop):
                         lines=[SaleLineIn(self.tire, 1, 300000)], payments=[Payment("cash", 240000, received=240000)],
                         trade_ins=[TradeIn("battery", "بطارية قديمة", 2, 60000)])
         t = reports.daily_sales(self.con, "2026-11-01", "2026-11-30")
-        self.assertEqual(t.headers[-2:], ("قديم مستلم", "قديم مردود"))
+        self.assertEqual(t.headers[-3:], ("قديم مستلم", "قديم مردود", "صافي القديم"))
         rows = {cells[0]: cells for kind, cells in t.rows if kind == "line"}
         day = rows["2026-11-15"]
         self.assertEqual((day[2], day[5], day[6], day[7], day[8]), (300000, 240000, 0, 0, 60000))
         self.assertEqual(day[2], day[5] + day[6] + day[7] + day[8])         # sales = money classes + old goods
         self.assertEqual(rows["2026-11-10"][8], 0)
+        self.assertEqual(day[10], 60000)
         ledger_old = self.con.execute(
             "SELECT coalesce(sum(l.debit), 0) FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id "
             "WHERE l.account_code = '1420' AND e.source_type = 'sale'").fetchone()[0]
@@ -117,6 +118,13 @@ class DailySalesTest(_Shop):
             "SELECT coalesce(sum(l.credit), 0) FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id "
             "WHERE l.account_code = '1420' AND e.source_type = 'sale_return'").fetchone()[0]
         self.assertEqual(grand[9], ledger_back)
+        self.assertEqual([rows[d][10] for d in ("2026-11-15", "2026-11-16", "2026-11-17", "2026-11-18")],
+                         [60000, 60000, -60000, 0])                     # received minus handed back, per day
+        ledger_net = self.con.execute(
+            "SELECT coalesce(sum(l.debit - l.credit), 0) FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id "
+            "WHERE l.account_code = '1420' AND e.source_type IN ('sale', 'sale_return')").fetchone()[0]
+        self.assertEqual(grand[10], ledger_net)
+        self.assertEqual(grand[10], grand[8] - grand[9])
         self.assertEqual(rows["2026-11-17"][3], 300000)                      # the return's own effect counted once
 
     def test_instalment_and_credit_are_never_counted_as_electronic_and_each_class_matches_its_ledger_account(self):

@@ -34,10 +34,14 @@ class OldBatteryRowTest(unittest.TestCase):
         self.acc = items.create(self.con, self.admin, items.Item(
             None, "accessory", "AC-001", "دعاسة أرضية", brand="Generic", price_retail=10000,
             price_wholesale=9000, price_super=8000)).id
+        self.tire = self.con.execute(
+            "INSERT INTO items (kind, code, name, name_norm, price_retail, price_wholesale, price_super) "
+            "VALUES ('tire','TR-1','إطار وهمي','اطار وهمي',150000,140000,130000) RETURNING id").fetchone()[0]
         purchasing.post_invoice(self.con, self.admin, request_key="buy-key-0001", supplier_id=sup,
                                 supplier_invoice_no="S-1", invoice_date="2026-11-01",
                                 lines=[purchasing.PurchaseLine(self.battery, 10, 200000),
-                                       purchasing.PurchaseLine(self.acc, 10, 6000)])
+                                       purchasing.PurchaseLine(self.acc, 10, 6000),
+                                       purchasing.PurchaseLine(self.tire, 10, 100000, "2425")])
         self.refused = []
         patcher = mock.patch("morv.ui.pos_page.refuse", side_effect=lambda parent, text, title: self.refused.append(text))
         patcher.start()
@@ -55,7 +59,7 @@ class OldBatteryRowTest(unittest.TestCase):
                      for t in ("sales", "sale_trade_ins", "journal_entries"))
 
     def fill(self, page, value="600", qty=1, description=""):
-        page.old_battery.qty.setValue(qty)
+        page.old_battery.qty.setText(str(qty))
         page.old_battery.unit_value.setText(value)
         page.old_battery.description.setText(description)
 
@@ -265,6 +269,193 @@ class OldBatteryRowTest(unittest.TestCase):
         page.pay1_received.setText("2500.00")
         page.post()
         self.assertIsNotNone(page.posted, self.refused)
+
+    def test_a_grant_after_the_screen_opened_applies_on_reopen_and_before_posting(self):
+        from morv.infra import old_goods, users
+        from morv.ui.session import Session
+        page = self.page(Session(self.con, self.cashier))
+        self.assertTrue(page.old_battery.isHidden())
+        self.assertIsNone(page.item_search.extra)
+        users.set_permission(self.con, self.admin, self.cashier.id, old_goods.PERMISSION, True, 50000)
+        page.refresh()                                                     # what re-opening the sale screen calls
+        self.assertFalse(page.old_battery.isHidden())
+        self.assertIsNotNone(page.item_search.extra)
+        users.set_permission(self.con, self.admin, self.cashier.id, old_goods.PERMISSION, False, 0)
+        page.refresh()
+        self.assertTrue(page.old_battery.isHidden())
+        users.set_permission(self.con, self.admin, self.cashier.id, old_goods.PERMISSION, True, 50000)
+        page._rows[0]["price_edit"].setText("3000.00")
+        with self.answer("register") as asked:                             # no refresh: the post itself re-reads the right
+            page.post()
+        asked.assert_called_once()
+        self.assertFalse(page.old_battery.isHidden())
+        self.assertNotIn("للمدير فقط", page.notice.text())
+
+    def test_a_revoke_after_the_screen_opened_refuses_the_post_and_keeps_the_draft(self):
+        from morv.infra import old_goods, users
+        from morv.ui.session import Session
+        users.set_permission(self.con, self.admin, self.cashier.id, old_goods.PERMISSION, True, 50000)
+        page = self.page(Session(self.con, self.cashier))
+        page._rows[0]["price_edit"].setText("3000.00")
+        self.fill(page, "400", description="بطارية 65")
+        page.pay1_received.setText("2600.00")
+        users.set_permission(self.con, self.admin, self.cashier.id, old_goods.PERMISSION, False, 0)
+        before = self.counts()
+        page.post()
+        self.assertIsNone(page.posted)
+        self.assertEqual(self.counts(), before)
+        self.assertTrue(any("صلاحية" in text for text in self.refused), self.refused)
+        self.assertEqual(len(page._rows), 1)
+        self.assertEqual(page.old_battery.unit_value.text(), "400")
+        self.assertEqual(page.old_battery.description.text(), "بطارية 65")
+        self.assertFalse(page.old_battery.isHidden())                      # still there to clear or to re-submit later
+        self.assertTrue(page.has_draft())
+        users.set_permission(self.con, self.admin, self.cashier.id, old_goods.PERMISSION, True, 50000)
+        page.post()
+        self.assertIsNotNone(page.posted, self.refused)
+
+    def test_old_tire_row_sits_under_the_last_tire_line_and_is_the_same_component(self):
+        from morv.ui.trade_in_dialog import OldGoodsRow
+        page = self.page(battery=False)
+        container, row = page._rows_container, page.old_tire
+        self.assertIsInstance(row, OldGoodsRow)
+        self.assertIs(type(row), type(page.old_battery))
+        self.assertEqual(row.title.text(), "استلام إطار قديم")
+        self.assertTrue(row.isHidden())
+        page._add_row(self.tire, "tire", "إطار وهمي")
+        page._add_row(self.acc, "accessory", "دعاسة أرضية")
+        self.assertFalse(row.isHidden())
+        self.assertEqual(container.indexOf(row), container.indexOf(page._rows[0]["widget"]) + 1)
+        self.assertTrue(page.old_battery.isHidden())
+        page._add_row(self.battery, "battery", "بطارية وهمية")
+        self.assertEqual(container.indexOf(page.old_battery), container.indexOf(page._rows[2]["widget"]) + 1)
+        self.assertEqual(container.indexOf(row), container.indexOf(page._rows[0]["widget"]) + 1)
+        page._drop_row(page._rows[0])
+        self.assertTrue(row.isHidden())
+
+    def test_old_tire_is_a_payment_posted_as_a_tire_line_and_empty_means_no_stock_movement(self):
+        page = self.page(battery=False)
+        page._add_row(self.tire, "tire", "إطار وهمي")
+        page._rows[0]["price_edit"].setText("1500.00")
+        page.pay1_received.setText("1500.00")
+        before = self.counts()
+        with self.answer("cancel") as asked:                  # a tire never raises the forgotten-battery question
+            page.post()
+        asked.assert_not_called()
+        self.assertIsNotNone(page.posted, self.refused)
+        self.assertEqual(self.counts()[1], before[1])
+        self.assertEqual(self.con.execute("SELECT count(*) FROM journal_lines WHERE account_code='1420'"
+                                          ).fetchone()[0], 0)
+        page._add_row(self.tire, "tire", "إطار وهمي")
+        page._rows[0]["price_edit"].setText("1500.00")
+        page.old_tire.qty.setText("2")
+        page.old_tire.unit_value.setText("100")
+        self.assertEqual(page.old_tire.total_label.text(), ltr("200.00"))
+        self.assertEqual(page.trade_in.value(), 20000)
+        self.assertEqual(page._line_discount_minor(), 0)
+        self.assertEqual(page.total_minor(), 150000)
+        page.pay1_received.setText("1300.00")
+        page.post()
+        self.assertIsNotNone(page.posted, self.refused)
+        self.assertEqual(self.con.execute("SELECT category, qty, value, description FROM sale_trade_ins").fetchall(),
+                         [("tire", 2, 20000, "إطار قديم")])
+        self.assertEqual(self.con.execute("SELECT coalesce(sum(debit-credit),0) FROM journal_lines "
+                                          "WHERE account_code='1420'").fetchone()[0], 20000)
+        self.assertTrue(page.old_tire.is_empty())
+
+    def test_old_tire_and_old_battery_rows_post_together_with_a_half_filled_tire_refused(self):
+        page = self.page()
+        page._add_row(self.tire, "tire", "إطار وهمي")
+        page._rows[0]["price_edit"].setText("3000.00")
+        page._rows[1]["price_edit"].setText("1500.00")
+        self.fill(page, "500")
+        page.old_tire.description.setText("إطار 205")
+        before = self.counts()
+        page.post()
+        self.assertIsNone(page.posted)
+        self.assertEqual(self.counts(), before)
+        self.assertIn("قيمة القطعة", page.notice.text())
+        page.old_tire.unit_value.setText("300")
+        page.pay1_received.setText("3700.00")
+        page.post()
+        self.assertIsNotNone(page.posted, self.refused)
+        self.assertEqual(self.con.execute("SELECT category, value FROM sale_trade_ins ORDER BY line_no").fetchall(),
+                         [("battery", 50000), ("tire", 30000)])
+
+    def test_old_tire_row_follows_the_valuation_right_and_a_cashier_never_sees_it(self):
+        from morv.ui.session import Session
+        page = self.page(Session(self.con, self.cashier), battery=False)
+        page._add_row(self.tire, "tire", "إطار وهمي")
+        self.assertTrue(page.old_tire.isHidden())
+        self.assertTrue(page.has_draft())
+        self.assertTrue(page.old_tire.is_empty())
+
+    def type_text(self, edit, text):
+        edit.clear()
+        edit.setFocus()
+        for char in text:                                   # one insert per character, as typing or pasting does
+            edit.insert(char)
+
+    def test_a_typed_count_is_never_reshaped_and_an_invalid_one_refuses_the_post_keeping_the_draft(self):
+        for typed in ("1.5", "-2", "+2", "2,5", "1_0", "٢٫٥", "abc", "0", "1001", ""):
+            for kind in ("battery", "tire"):
+                with self.subTest(typed=typed, kind=kind):
+                    page = self.page(battery=False)
+                    page._add_row(self.tire, "tire", "إطار وهمي")
+                    page._add_row(self.battery, "battery", "بطارية وهمية")
+                    page._rows[0]["price_edit"].setText("1500.00")
+                    page._rows[1]["price_edit"].setText("3000.00")
+                    row = page.old_tire if kind == "tire" else page.old_battery
+                    row.unit_value.setText("100")
+                    self.type_text(row.qty, typed)
+                    self.assertEqual(row.qty.text(), typed)                       # what was typed is what is there
+                    self.assertEqual(row.qty.property("invalid"), bool(typed) and typed not in ("0", "1001"))
+                    before = self.counts()
+                    with self.answer("none"):
+                        page.post()
+                    self.assertIsNone(page.posted)
+                    self.assertEqual(self.counts(), before)
+                    self.assertTrue(any(word in page.notice.text() for word in ("الكمية", "العدد")), page.notice.text())
+                    self.assertEqual(row.unit_value.text(), "100")                # the draft is kept
+                    self.assertEqual(len(page._rows), 2)
+
+    def test_an_arabic_indic_count_is_read_through_the_central_parser(self):
+        page = self.page()
+        page._rows[0]["price_edit"].setText("3000.00")
+        page.old_battery.unit_value.setText("100")
+        self.type_text(page.old_battery.qty, "٣")
+        self.assertEqual([(i.qty, i.value) for i in page.trade_in.all_items()], [(3, 30000)])
+
+    def test_the_old_goods_dialogs_refuse_a_decimal_count_too(self):
+        from morv.core.old_goods import OldGoodsError
+        from morv.infra import old_goods
+        from morv.ui.trade_in_dialog import OldGoodsSellDialog, TradeInDialog
+        dialog = own_widget(self, TradeInDialog(300000, []))
+        row = dialog._rows[0]
+        row["value"].setText("100")
+        self.type_text(row["qty"], "1.5")
+        self.assertEqual(row["qty"].text(), "1.5")
+        with self.assertRaises(OldGoodsError):
+            dialog._read()
+        dialog.save()
+        self.assertEqual(dialog.items, [])
+        self.assertTrue(dialog.notice.text())
+        self.type_text(row["qty"], "2")
+        self.assertEqual([i.qty for i in dialog._read()], [2])
+        from morv.core.sales_rules import Payment
+        from morv.infra import sales
+        from morv.infra.sales import SaleLineIn
+        from morv.core.old_goods import TradeIn
+        sales.post_sale(self.con, self.admin, request_key="sale-key-og01", customer_id=None, sale_date="2026-11-10",
+                        lines=[SaleLineIn(self.acc, 1, 10000)], payments=[Payment("cash", 6000, received=6000)],
+                        trade_ins=[TradeIn("tire", "إطار قديم", 4, 4000)])
+        sell = own_widget(self, OldGoodsSellDialog(self.session, old_goods.stock(self.con)[0]))
+        sell.price.setText("15")
+        self.type_text(sell.qty, "1.5")
+        sell.save()
+        self.assertIsNone(sell.posted)
+        self.assertEqual(sell.qty.text(), "1.5")
+        self.assertEqual(self.con.execute("SELECT count(*) FROM old_goods_sales").fetchone()[0], 0)
 
     def test_clearing_the_row_removes_the_old_goods_and_a_draft_with_old_goods_is_dirty(self):
         page = self.page()

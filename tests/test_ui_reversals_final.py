@@ -111,7 +111,7 @@ class InstalmentReceiptReversalUiTest(unittest.TestCase):
         self.assertEqual(record.key[1], done.id)
         shown = {}
 
-        def capture(parent, sess, load, *, email_ref=None, whatsapp_ref=None):
+        def capture(parent, sess, load, *, email_ref=None, whatsapp_ref=None, link=None):
             shown["doc"], shown["ref"] = load()[0], (email_ref, whatsapp_ref)
 
         with mock.patch.object(printing, "open_reviewed_document", capture):
@@ -122,6 +122,61 @@ class InstalmentReceiptReversalUiTest(unittest.TestCase):
         self.assertEqual(shown["ref"], (None, None))
         with self.assertRaises(ValueError):
             party_account_documents.open_record(None, session, "customer", self.cust + 99, record)
+
+    def test_the_reversed_original_receipt_opens_stamped_linked_to_its_reversal_and_is_not_shareable(self):
+        from unittest import mock
+        from morv.infra import party_account
+        from morv.ui import party_account_documents, printing
+        from morv.ui.session import Session
+        get_app()
+        session = Session(self.con, self.admin)
+        first = self.pay()
+        installments = __import__("morv.infra.installments", fromlist=["x"])
+        done = installments.reverse_payment(self.con, self.admin, request_key="rev-ui-0002", payment_id=first.id,
+                                            reason="خطأ في الإدخال")
+        records = party_account.page(self.con, self.admin, "customer", self.cust).records
+        original = next(r for r in records if r.kind == "installment_receipt")
+        self.assertTrue(original.reversed)
+        shown = {}
+
+        def capture(parent, sess, load, *, email_ref=None, whatsapp_ref=None, link=None):
+            shown["doc"], shown["refs"], shown["link"] = load()[0], (email_ref, whatsapp_ref), link
+            shown.setdefault("calls", []).append(shown["doc"].title)
+
+        with mock.patch.object(printing, "open_reviewed_document", capture):
+            party_account_documents.open_record(None, session, "customer", self.cust, original)
+            doc, link = shown["doc"], shown["link"]
+            self.assertIn("معكوس", doc.title)
+            self.assertEqual(doc.number, first.number)
+            self.assertIn(("الحالة", "معكوس"), doc.info)
+            self.assertIn(("مستند العكس", done.number), doc.info)
+            self.assertIn("المبلغ المحصّل (معكوس)", [label for label, _ in doc.totals])
+            self.assertEqual(shown["refs"], (None, None))              # neither e-mail nor WhatsApp is offered
+            self.assertEqual(link[0], "فتح مستند العكس")
+            link[1]()                                                  # the link opens the reversal document itself
+        self.assertEqual(shown["calls"][-1], "مستند عكس تحصيل قسط")
+        self.assertEqual(shown["doc"].number, done.number)
+
+    def test_an_effective_receipt_keeps_its_plain_title_and_sharing(self):
+        from unittest import mock
+        from morv.infra import party_account
+        from morv.ui import party_account_documents, printing
+        from morv.ui.session import Session
+        get_app()
+        session = Session(self.con, self.admin)
+        first = self.pay()
+        record = next(r for r in party_account.page(self.con, self.admin, "customer", self.cust).records
+                      if r.kind == "installment_receipt")
+        shown = {}
+
+        def capture(parent, sess, load, *, email_ref=None, whatsapp_ref=None, link=None):
+            shown["doc"], shown["wa"], shown["link"] = load()[0], whatsapp_ref, link
+
+        with mock.patch.object(printing, "open_reviewed_document", capture):
+            party_account_documents.open_record(None, session, "customer", self.cust, record)
+        self.assertEqual((shown["doc"].title, shown["doc"].number), ("إيصال تحصيل قسط", first.number))
+        self.assertEqual(shown["wa"], ("installment_receipt", first.id, self.cust))
+        self.assertIsNone(shown["link"])
 
 
 if __name__ == "__main__":

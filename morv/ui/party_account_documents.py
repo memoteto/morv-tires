@@ -67,8 +67,6 @@ def open_record(parent, session, party, party_id, record, *, contract_kind="inst
                 if doc.customer_id != party_id:
                     raise ValueError("المستند لا يخص هذا الحساب")
                 return printing.receipt_document(doc), print_doc.receipt_identity(shop_data)
-            if kind == "installment_receipt" and record.reversed:
-                raise ValueError("التحصيل معكوس؛ لا يُعرض إيصاله كمستند ساري")
             if kind == "installment_receipt":
                 doc = installment_view.payment_receipt(session.con, session.user, identity)
                 if doc.customer_id != party_id:
@@ -80,8 +78,11 @@ def open_record(parent, session, party, party_id, record, *, contract_kind="inst
                 return table, print_doc.a4_identity(shop_data)
             raise ValueError("نوع المستند غير مدعوم")
 
-    if kind == "installment_receipt_reversal":
+    link = None
+    if kind == "installment_receipt_reversal" or (kind == "installment_receipt" and record.reversed):
         ref = None
+        if kind == "installment_receipt":
+            link = ("فتح مستند العكس", lambda: _open_reversal(parent, session, party, party_id, identity))
     elif kind == "opening_balance":
         ref = (None if record.reversed or record.variant == "reversal" else
                Ref(f"{party}_opening_balance", shared_documents.opening_identity(
@@ -89,5 +90,19 @@ def open_record(parent, session, party, party_id, record, *, contract_kind="inst
     else:
         ref = Ref(kind, identity)
     wa_ref = ((kind, identity, party_id)
-              if kind in ("sale_return", "purchase_return", "installment_receipt") else None)
-    printing.open_reviewed_document(parent, session, load, email_ref=ref, whatsapp_ref=wa_ref)
+              if kind in ("sale_return", "purchase_return") or (kind == "installment_receipt" and not record.reversed)
+              else None)
+    printing.open_reviewed_document(parent, session, load, email_ref=ref, whatsapp_ref=wa_ref, link=link)
+
+
+def _open_reversal(parent, session, party, party_id, payment_id):
+    """Open the collection-reversal document of a reversed instalment receipt through the same path."""
+    try:
+        reversal_id = installment_view.payment_receipt(session.con, session.user, payment_id).reversal_id
+        reversal = party_account.record(session.con, session.user, party, party_id,
+                                        ("installment_receipt_reversal", reversal_id))
+        open_record(parent, session, party, party_id, reversal)
+    except (installment_view.ReceiptError, ValueError) as error:
+        notice = getattr(parent, "notice", None)
+        if notice is not None:
+            notice.show_message(str(error))

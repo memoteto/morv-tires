@@ -261,6 +261,12 @@ class PartyAccountDialog(AccountFiltersMixin, printing.AccountReportActionsMixin
                 if self.send_button is not None:
                     self.send_button.setToolTip(scope)
             self.set_page_records(data.rows, "لا توجد عمليات مطابقة")
+            if data.diagnostics:
+                shown = "؛ ".join(f"قيد {ltr(str(entry))} · {ltr(day)} · {ltr(fmt(debit - credit))}"
+                                  for entry, day, debit, credit in data.diagnostics[:3])
+                more = " …" if len(data.diagnostics) > 3 else ""
+                self.notice.show_message("قيد غير منسوب إلى مستند في حساب التقسيط (لا يدخل في كشف أي عميل): "
+                                         + shown + more, "warn")
             if not self.offset and not data.has_more and data.rows:
                 self.count.setText(f"{len(data.rows)} عملية")
             self.next.setEnabled(data.has_more)

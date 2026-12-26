@@ -3,7 +3,7 @@ import uuid
 from datetime import date
 
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSpinBox,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton,
                                QVBoxLayout, QWidget)
 
 from morv.core import old_goods as rules
@@ -14,9 +14,21 @@ from morv.infra import ledger, old_goods, settings
 from morv.ui import icons
 from morv.ui.modal import Modal
 from morv.ui.document_table import HistoryDialog, HistoryRecord
-from morv.ui.widgets import DateEdit, ICON_MUTED, ask, field, ltr_edit, muted
+from morv.ui.widgets import DateEdit, ICON_MUTED, ask, field, int_edit, ltr_edit, muted, whole_number
 
 METHOD_LABELS = {"cash": "نقدًا", "card": "بطاقة", "transfer": "تحويل", "wallet": "محفظة"}
+MAX_PIECES = 1000
+
+
+def read_count(edit, label: str, maximum: int = MAX_PIECES) -> int:
+    """A typed piece count; text that is not a whole number in range is refused whole, never reshaped."""
+    try:
+        count = whole_number(edit.text())
+    except ValueError as e:
+        raise OldGoodsError(f"{label}: {e}") from e
+    if not 1 <= count <= maximum:
+        raise OldGoodsError(f"{label}: العدد من 1 إلى {maximum}")
+    return count
 
 
 class TradeInDialog(Modal):
@@ -58,8 +70,8 @@ class TradeInDialog(Modal):
         description = QLineEdit()
         description.setPlaceholderText("الوصف (مثال: بطارية 65 أمبير)")
         description.setMaxLength(120)
-        qty = QSpinBox()
-        qty.setRange(1, 1000)
+        qty = int_edit("1")
+        qty.setText("1")
         qty.setMinimumWidth(80)
         value = ltr_edit("0.00")
         remove = QPushButton("حذف")
@@ -71,9 +83,10 @@ class TradeInDialog(Modal):
         if item:
             category.setCurrentIndex(max(category.findData(item.category), 0))
             description.setText(item.description)
-            qty.setValue(item.qty)
+            qty.setText(str(item.qty))
             value.setText(f"{item.value // 100}.{item.value % 100:02d}")
         value.textChanged.connect(self._refresh)
+        qty.textChanged.connect(self._refresh)
         self._rows.append(row)
         self.rows_box.addWidget(box)
         self.add_btn.setVisible(len(self._rows) < rules.MAX_LINES)
@@ -94,7 +107,8 @@ class TradeInDialog(Modal):
                 value = parse_money(r["value"].text())
             except MoneyError as e:
                 raise OldGoodsError(f"القديم {no}: {e}") from e
-            out.append(TradeIn(r["category"].currentData(), r["description"].text(), r["qty"].value(), value))
+            out.append(TradeIn(r["category"].currentData(), r["description"].text(),
+                               read_count(r["qty"], f"القديم {no}"), value))
         return out
 
     def _refresh(self, *_args) -> None:
@@ -213,15 +227,21 @@ class _EmptyCell(QLabel):
         return ""
 
 
-class OldBatteryRow(QFrame):
-    """Old-battery receipt as a row of the invoice table; an empty row receives nothing."""
+class OldGoodsRow(QFrame):
+    """Old-goods receipt of one category as a row of the invoice table; an empty row receives nothing."""
 
     changed = Signal()
-    TITLE = "استلام بطارية قديمة"
-    DEFAULT_DESCRIPTION = "بطارية قديمة"
+    # category -> (row title, default description, count tooltip, clear tooltip)
+    TEXTS = {
+        "battery": ("استلام بطارية قديمة", "بطارية قديمة", "عدد البطاريات القديمة المستلمة",
+                    "مسح استلام البطارية القديمة"),
+        "tire": ("استلام إطار قديم", "إطار قديم", "عدد الإطارات القديمة المستلمة", "مسح استلام الإطار القديم"),
+    }
 
-    def __init__(self, line_table, parent=None):
+    def __init__(self, line_table, category="battery", parent=None):
         super().__init__(parent)
+        self.category = category
+        self.TITLE, self.DEFAULT_DESCRIPTION, count_tip, clear_tip = self.TEXTS[category]
         self.setObjectName("oldBatteryRow")
         h = line_table.sale_row_layout(self)
         top = Qt.AlignmentFlag.AlignTop
@@ -241,11 +261,10 @@ class OldBatteryRow(QFrame):
         h.addWidget(name, 1, top)
         dot_cell = QLabel("")                            # DOT column: old goods carry no DOT
         h.addWidget(dot_cell, 0, top)
-        self.qty = QSpinBox()
-        self.qty.setRange(1, 1000)
-        self.qty.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
+        self.qty = int_edit("1")
+        self.qty.setText("1")
         self.qty.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.qty.setToolTip("عدد البطاريات القديمة المستلمة")
+        self.qty.setToolTip(count_tip)
         h.addWidget(self.qty, 1, top)
         self.unit_value = ltr_edit("0.00")
         self.unit_value.setToolTip("قيمة القطعة الواحدة")
@@ -262,31 +281,32 @@ class OldBatteryRow(QFrame):
         self.clear_btn.setFlat(True)
         self.clear_btn.setIcon(icons.icon("trash", ICON_MUTED, 16))
         self.clear_btn.setFixedSize(30, 30)
-        self.clear_btn.setToolTip("مسح استلام البطارية القديمة")
+        self.clear_btn.setToolTip(clear_tip)
         h.addWidget(self.clear_btn, 0, top)
         line_table.register_sale_row(self, self.tax_label)
         self._invoice_blank_cells = (dot_cell, discount_cell)
         self.clear_btn.clicked.connect(self.clear)
-        self.qty.valueChanged.connect(self._edited)
+        self.qty.textChanged.connect(self._edited)
         self.unit_value.textChanged.connect(self._edited)
         self.description.textChanged.connect(self._edited)
         self.setVisible(False)
 
     def is_empty(self) -> bool:
-        return not (self.unit_value.text().strip() or self.description.text().strip()) and self.qty.value() == 1
+        return not (self.unit_value.text().strip() or self.description.text().strip()) and self.qty.text().strip() == "1"
 
     def read(self) -> TradeIn | None:
         """The received line, None when the row is empty; a half-filled row raises a fit-to-show error."""
         if self.is_empty():
             return None
+        count = read_count(self.qty, self.TITLE)
         try:
             unit = parse_money(self.unit_value.text())
         except MoneyError as e:
             raise OldGoodsError(f"{self.TITLE}: قيمة القطعة: {e}") from e
         if unit <= 0:
             raise OldGoodsError(f"{self.TITLE}: قيمة القطعة يجب أن تكون أكبر من صفر")
-        return TradeIn("battery", self.description.text().strip() or self.DEFAULT_DESCRIPTION,
-                       self.qty.value(), unit * self.qty.value())
+        return TradeIn(self.category, self.description.text().strip() or self.DEFAULT_DESCRIPTION,
+                       count, unit * count)
 
     def item(self) -> TradeIn | None:
         try:
@@ -307,7 +327,7 @@ class OldBatteryRow(QFrame):
         with QSignalBlocker(self.description), QSignalBlocker(self.unit_value), QSignalBlocker(self.qty):
             self.description.clear()
             self.unit_value.clear()
-            self.qty.setValue(1)
+            self.qty.setText("1")
         self._edited()
 
 
@@ -351,9 +371,8 @@ class OldGoodsSellDialog(Modal):
         self._key = uuid.uuid4().hex
         self.body.addWidget(muted(f"{row.description} · المتاح {ltr(str(row.qty))} · "
                                   f"تكلفة المتاح {ltr(fmt(row.value))} ج.م"))
-        self.qty = QSpinBox()
-        self.qty.setRange(1, row.qty)
-        self.qty.setValue(row.qty)
+        self.qty = int_edit()
+        self.qty.setText(str(row.qty))
         self.price = ltr_edit("0.00")
         self.method = QComboBox()
         for key in rules.SALE_METHODS:
@@ -374,6 +393,11 @@ class OldGoodsSellDialog(Modal):
 
     def save(self) -> None:
         try:
+            count = read_count(self.qty, "الكمية المباعة", self.row.qty)
+        except OldGoodsError as e:
+            self.notice.show_message(str(e))
+            return
+        try:
             price = parse_money(self.price.text())
         except MoneyError as e:
             self.price_field.set_error(str(e))
@@ -381,7 +405,7 @@ class OldGoodsSellDialog(Modal):
         try:
             self.posted = old_goods.sell(
                 self.session.con, self.session.user, request_key=self._key,
-                lines=[(self.row.id, self.qty.value(), price)], method=self.method.currentData(),
+                lines=[(self.row.id, count, price)], method=self.method.currentData(),
                 sale_date=self.date.text().strip(), reference=self.reference.text(),
                 prices_tax_inclusive=self.inclusive.isChecked())
         except (OldGoodsError, ledger.LedgerError) as e:

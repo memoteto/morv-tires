@@ -777,13 +777,15 @@ def daily_sales(con, start: str, end: str) -> Table:
     rows, totals = [], [0] * 8
     for d in sorted(days):
         invoices, sales, returns, cash, electronic, credit, old, handed_back = days[d]
-        rows.append(("line", (d, str(invoices), sales, returns, sales - returns, cash, electronic, credit, old, handed_back)))
+        rows.append(("line", (d, str(invoices), sales, returns, sales - returns, cash, electronic, credit, old,
+                              handed_back, old - handed_back)))
         totals = [a + b for a, b in zip(totals, days[d], strict=True)]
     rows.append(("grand", ("الإجمالي", str(totals[0]), totals[1], totals[2], totals[1] - totals[2],
-                           totals[3], totals[4], totals[5], totals[6], totals[7])))
-    return Table("daily_sales", TITLES["daily_sales"], f"من {start} إلى {end} · مبالغ الفواتير شاملة الضريبة إن وجدت · الصافي بعد المرتجعات · القديم المستلم يسدّد جزءًا من المستحق فهو غير داخل في طرق الدفع · القديم المردود بعينه حركة مستقلة تخفض صافي القديم، ورد قيمته نقدًا يظهر في تسويات المرتجع لا هنا",
-                 ("التاريخ", "الفواتير", "المبيعات", "المرتجعات", "الصافي", "نقدي", "بطاقة وتحويل ومحفظة", "آجل وتقسيط", "قديم مستلم", "قديم مردود"),
-                 (DATE, CODE, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY), tuple(rows), 0)
+                           totals[3], totals[4], totals[5], totals[6], totals[7], totals[6] - totals[7])))
+    return Table("daily_sales", TITLES["daily_sales"], f"من {start} إلى {end} · مبالغ الفواتير شاملة الضريبة إن وجدت · الصافي بعد المرتجعات · القديم المستلم يسدّد جزءًا من المستحق فهو غير داخل في طرق الدفع · القديم المردود بعينه حركة مستقلة تخفض صافي القديم، ورد قيمته نقدًا يظهر في تسويات المرتجع لا هنا · صافي القديم المستلم = المستلم − المردود (يطابق صافي 1420)",
+                 ("التاريخ", "الفواتير", "المبيعات", "المرتجعات", "الصافي", "نقدي", "بطاقة وتحويل ومحفظة", "آجل وتقسيط", "قديم مستلم", "قديم مردود",
+                  "صافي القديم"),
+                 (DATE, CODE, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY), tuple(rows), 0)
 
 
 def top_items(con, start: str, end: str) -> Table:
@@ -1639,7 +1641,8 @@ def restrict(table: Table, can_cost: bool) -> Table:
         return table
     keep = [i for i, h in enumerate(table.headers) if h not in hidden]
     stretch = sum(1 for i in keep if i < table.stretch)
-    return replace(table, subtitle=report_access.clean_subtitle(table.subtitle),
+    centered = tuple(keep.index(i) for i in table.centered if i in keep)      # indexes shift when columns hide
+    return replace(table, subtitle=report_access.clean_subtitle(table.subtitle), centered=centered,
                    headers=tuple(table.headers[i] for i in keep), kinds=tuple(table.kinds[i] for i in keep),
                    rows=tuple((kind, tuple(cells[i] for i in keep)) for kind, cells in table.rows), stretch=stretch)
 

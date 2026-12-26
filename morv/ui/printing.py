@@ -292,7 +292,8 @@ def reviewed_snapshot(load):
     return doc, identity, review
 
 
-def open_reviewed_document(parent, session, load, *, email_ref=None, whatsapp_ref=None):
+def open_reviewed_document(parent, session, load, *, email_ref=None, whatsapp_ref=None, link=None):
+    """Preview a document; link is (label, callback) for a button that opens a related document."""
     from morv.infra.reports import Table
 
     try:
@@ -312,6 +313,10 @@ def open_reviewed_document(parent, session, load, *, email_ref=None, whatsapp_re
         return
     try:
         add_reviewed_sharing(dialog, session, review, email_ref=email_ref, whatsapp_ref=whatsapp_ref)
+        if link is not None:
+            button = QPushButton(link[0])
+            button.clicked.connect(link[1])
+            dialog.add_footer_widget(button)
         dialog.exec()
     finally:
         dialog.deleteLater()
@@ -391,16 +396,22 @@ def receipt_document(receipt) -> print_doc.Document:
     if receipt.contract_number:
         info.append(("رقم العقد", receipt.contract_number))
     reversal = receipt.kind == "installment_receipt_reversal"
+    reversed_original = receipt.kind == "installment_receipt" and bool(receipt.reversal_number)
     if reversal:
         info += [("الإيصال الأصلي", receipt.original_number), ("سبب العكس", receipt.reason)]
+    if reversed_original:
+        info += [("الحالة", "معكوس"), ("مستند العكس", receipt.reversal_number)]
     title = {"customer_receipt": "سند قبض", "installment_receipt_reversal": "مستند عكس تحصيل قسط"}.get(
-        receipt.kind, "إيصال تحصيل قسط")
+        receipt.kind, "إيصال تحصيل قسط (معكوس)" if reversed_original else "إيصال تحصيل قسط")
+    note = ("عكس تحصيل بتاريخ العكس؛ الإيصال الأصلي يبقى كما صدر." if reversal
+            else "إيصال معكوس: لا يُحتسب تحصيلًا فعالًا؛ انظر مستند العكس المذكور." if reversed_original
+            else "إثبات تحصيل، وليس فاتورة ضريبية.")
     return print_doc.Document(
         title=title, number=receipt.number, date=receipt.day, info=info,
-        totals=[("المبلغ المعكوس" if reversal else "المبلغ المحصّل", f"{fmt(receipt.amount)} ج.م")],
+        totals=[("المبلغ المعكوس" if reversal else "المبلغ المحصّل (معكوس)" if reversed_original
+                 else "المبلغ المحصّل", f"{fmt(receipt.amount)} ج.م")],
         payment_details=[(f"القسط {no} · {due}", fmt(amount)) for no, due, amount in receipt.allocations],
-        note=("عكس تحصيل بتاريخ العكس؛ الإيصال الأصلي يبقى كما صدر." if reversal
-              else "إثبات تحصيل، وليس فاتورة ضريبية."), contact_in_header=True)
+        note=note, contact_in_header=True)
 
 
 def _cancellation_info(contract) -> list[tuple[str, str]]:
