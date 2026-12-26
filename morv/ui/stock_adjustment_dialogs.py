@@ -24,7 +24,7 @@ SOURCE_TEXT = {"source_lot": "تكلفة الدفعة المصدر", "last_purch
 class StockAdjustmentDialog(DocumentDraftDialog):
     def __init__(self, session, item_id: int | None = None, parent=None):
         super().__init__("تسوية جرد", parent)
-        self.session, self.saved, self.previewed = session, None, False
+        self.session, self.saved, self.previewed, self.shown = session, None, False, None
         self._key = uuid.uuid4().hex     # one key per dialog: a double click or a retry cannot post twice
         self.lines: list[AdjustLine] = []
         self.names: dict[int, str] = {}
@@ -134,7 +134,8 @@ class StockAdjustmentDialog(DocumentDraftDialog):
             return
         self._invalidate()
         try:
-            priced = stock_adjustments.preview(self.session.con, self.session.user, self.lines)
+            priced = stock_adjustments.preview(self.session.con, self.session.user, self.lines,
+                                               self.date.text().strip())
         except (StockAdjustError, ledger.LedgerError) as e:
             self.notice.show_message(str(e))
             return
@@ -157,6 +158,7 @@ class StockAdjustmentDialog(DocumentDraftDialog):
         self.journal_table.columns.schedule()
         self.summary.setText(f"جاهز للاعتماد · أسطر التسوية: {len(self.lines)}")
         self.previewed = True
+        self.shown = stock_adjustments.fingerprint(priced)
         self.post_btn.setEnabled(True)
 
     def save(self) -> None:
@@ -166,9 +168,10 @@ class StockAdjustmentDialog(DocumentDraftDialog):
         try:
             self.saved = stock_adjustments.post_adjustment(
                 self.session.con, self.session.user, request_key=self._key, adjust_date=self.date.text().strip(),
-                reason=self.reason.text(), lines=self.lines)
+                reason=self.reason.text(), lines=self.lines, expected=self.shown)
         except (StockAdjustError, ledger.LedgerError) as e:
-            self.notice.show_message(str(e))
+            figures = isinstance(e, stock_adjustments.StockChanged) and self.session.can_see_cost()
+            self.notice.show_message(e.detail if figures else str(e))
             return
         except DatabaseFailure:
             log.exception("Stock adjustment posting failed unexpectedly")

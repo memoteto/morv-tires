@@ -200,6 +200,10 @@ def _shape_return_lines(con, supplier_id: int, lines: list[ReturnLine], day: str
             raise PurchaseReturnError(f"السطر {no}: الكمية أكبر من المتاح في الدفعة {row[9]} ({min(row[5], row[7])})")
         if row[10] - row[11] != row[8]:
             raise PurchaseReturnError(f"السطر {no}: تكلفة الطبقة لا تطابق صافي تخصيصاتها المسجلة؛ راجع المخزون")
+        try:
+            inventory.require_layer_free(con, row[0], row[6], row[4], ln.qty, day)
+        except inventory.StockError as e:
+            raise PurchaseReturnError(f"السطر {no}: {e}") from e
         value = costing.slice_cost(row[8], row[7], ln.qty)
         shaped.append((no, ln, row, value))
     return shaped

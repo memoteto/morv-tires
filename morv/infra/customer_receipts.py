@@ -58,8 +58,8 @@ def customer_balance(con: sqlite3.Connection, customer_id: int) -> int:
     return opening + sold - refunded - received(con, customer_id) - applied_deposits(con, customer_id)
 
 
-def installment_balance(con: sqlite3.Connection, customer_id: int) -> int:
-    """Instalment receivable the customer owes on 1320, attributed from each ledger line's source document."""
+def _installment_lines(con: sqlite3.Connection) -> tuple[str, str]:
+    """Posted 1320 lines joined to their source documents, and the SQL naming the customer who owns each."""
     # Historical fixtures built before the reversal tables have no reversal entries to attribute.
     reversals = con.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
                             "AND name='installment_payment_reversals'").fetchone() is not None
@@ -67,8 +67,8 @@ def installment_balance(con: sqlite3.Connection, customer_id: int) -> int:
                      "AND pv.id = e.source_id LEFT JOIN installment_payments pp ON pp.id = pv.payment_id "
                      if reversals else "")
     contract = "coalesce(p.contract_id, pp.contract_id)" if reversals else "p.contract_id"
-    return con.execute(
-        "SELECT coalesce(sum(l.debit - l.credit), 0) FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id "
+    source = (
+        "FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id "
         "LEFT JOIN sales s ON e.source_type = 'sale' AND s.id = e.source_id "
         "LEFT JOIN installment_contracts c ON e.source_type = 'installment_contract' AND c.id = e.source_id "
         "LEFT JOIN installment_payments p ON e.source_type = 'installment_payment' AND p.id = e.source_id "
@@ -76,8 +76,22 @@ def installment_balance(con: sqlite3.Connection, customer_id: int) -> int:
         "LEFT JOIN installment_contracts pc ON pc.id = " + contract + " "
         "LEFT JOIN sale_returns r ON e.source_type = 'sale_return' AND r.id = e.source_id "
         "LEFT JOIN sales rs ON rs.id = r.sale_id "
-        "WHERE l.account_code = '1320' AND e.status = 'posted' "
-        "AND coalesce(s.customer_id, c.customer_id, pc.customer_id, rs.customer_id) = ?", (customer_id,)).fetchone()[0]
+        "WHERE l.account_code = '1320' AND e.status = 'posted' ")
+    return source, "coalesce(s.customer_id, c.customer_id, pc.customer_id, rs.customer_id)"
+
+
+def installment_balance(con: sqlite3.Connection, customer_id: int) -> int:
+    """Instalment receivable the customer owes on 1320, attributed from each ledger line's source document."""
+    source, owner = _installment_lines(con)
+    return con.execute(f"SELECT coalesce(sum(l.debit - l.credit), 0) {source}AND {owner} = ?",
+                       (customer_id,)).fetchone()[0]
+
+
+def unattributed_installment(con: sqlite3.Connection) -> list[tuple]:
+    """(entry, date, debit, credit) of 1320 entries no document owns; never given to a customer."""
+    source, owner = _installment_lines(con)
+    return con.execute(f"SELECT e.id, e.entry_date, sum(l.debit), sum(l.credit) {source}AND {owner} IS NULL "
+                       "GROUP BY e.id ORDER BY e.entry_date, e.id").fetchall()
 
 
 def credit_exposure(con, customer_id: int) -> int:

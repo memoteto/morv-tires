@@ -209,7 +209,7 @@ class OpeningSignTest(OpeningBase):
         opening = self.con.execute("SELECT max(id) FROM opening_balances").fetchone()[0]
         opening_balances.reverse_opening(self.con, self.admin, request_key="gap-open-rev1", opening_id=opening,
                                          reason="تصحيح")
-        opening_balances.post_opening(self.con, self.admin, request_key="gap-open-0002", opening_date="2026-11-02",
+        opening_balances.post_opening(self.con, self.admin, request_key="gap-open-0002", opening_date=date.today().isoformat(),
                                       lines=[Line("account", 350000, account="1110"),
                                              Line("partner_capital", 400000, partner_id=self.p1.id),
                                              Line("partner_current", -50000, partner_id=self.p2.id)])
