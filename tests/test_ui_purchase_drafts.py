@@ -156,6 +156,15 @@ class PurchaseDraftTest(PurchaseFixture):
         self.assertIsNotNone(form.posted)
         self.assertEqual(drafts.list_mine(self.con, self.admin, "purchase"), [])
 
+    def test_a_posted_purchase_form_is_never_autosaved_as_a_draft_again(self):
+        page = self.purchases_page()
+        form = page.form_page
+        self.fill_purchase(form, paid=False)
+        form.post()
+        self.assertIsNotNone(form.posted)
+        self.assertFalse(form.drafts.autosave())
+        self.assertEqual(drafts.list_mine(self.con, self.admin, "purchase"), [])
+
     def test_going_back_offers_suspend_and_discard_drops_the_draft(self):
         page = self.purchases_page()
         form = page.form_page

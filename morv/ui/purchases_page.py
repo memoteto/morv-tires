@@ -1140,6 +1140,7 @@ class PurchaseForm(QWidget):
             or self.sup_search.text().strip()
             or self.inv_no.text().strip()
             or self.notes.text().strip()
+            or any(w.text().strip() for w in (self.ship, self.paid, self.disc_edit))
             or self.inv_date.text() != self._received_date
         )
 
@@ -1215,6 +1216,7 @@ class PurchaseForm(QWidget):
                 return
             self.posted = done.invoice
             self.drafts.drop()
+            self.drafts.stop()                      # a posted invoice must never be autosaved as a draft again
         except PurchaseFundingRequired as e:
             guidance_dialog.show_guidance(self, e.guidance)
         except PurchaseError as e:

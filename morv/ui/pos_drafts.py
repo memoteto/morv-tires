@@ -110,7 +110,9 @@ def parse(payload) -> dict:
 
 def has_content(page) -> bool:
     return bool(page._rows or page._has_old_goods() or page._customer[0] is not None or page.customer.pending
-                or any(w.text().strip() for w in (page.note, page.plate, page.odometer)))
+                or any(w.text().strip() for w in (page.note, page.plate, page.odometer, page.invoice_disc,
+                                                  page.pay1_received, page.pay1_amount, page.pay2_amount,
+                                                  page.pay1_ref, page.pay2_ref)))
 
 
 def title(page) -> str:

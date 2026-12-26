@@ -412,9 +412,11 @@ class MainWindow(QMainWindow):
         suspended = []
 
         def suspend() -> bool:
-            if not all(form.drafts.suspend_for_cancel() for form in dirty):
-                return False
-            suspended.append(True)
+            for form in dirty:
+                if form not in suspended and not form.drafts.suspend_for_cancel():
+                    return False                    # forms already suspended stay so; a retry never saves them twice
+                if form not in suspended:
+                    suspended.append(form)
             return True
 
         allowed = not restore and bool(dirty) and all(form.drafts.allowed() for form in dirty)
@@ -423,7 +425,7 @@ class MainWindow(QMainWindow):
         if left and not restore:
             for form in forms:
                 form.drafts.stop()
-                if not suspended:
+                if form not in suspended:
                     form.drafts.drop()
         return left
 

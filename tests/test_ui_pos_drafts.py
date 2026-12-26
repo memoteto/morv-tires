@@ -307,6 +307,29 @@ class PosDraftSafetyTest(ShopFixture):
         page._busy = False
         self.assertEqual(drafts.list_mine(self.con, self.admin, "sale"), [])
 
+    def test_cancel_with_only_a_discount_typed_really_saves_what_it_announces(self):
+        page = self.page()
+        page.invoice_disc.setText("5.00")
+        self.assertTrue(page.has_draft())
+        self.assertTrue(page.drafts.suspend_for_cancel())
+        self.assertEqual(len(drafts.list_mine(self.con, self.admin, "sale")), 1)
+
+    def test_a_posted_draft_removal_names_the_unrecorded_warranty_serials(self):
+        from types import SimpleNamespace
+        page = self.page()
+        draft = SimpleNamespace(id=1, version=1, payload={"rows": [{"warranty": [{"serial": "ZX-9001"}]}]})
+        with mock.patch("morv.ui.draft_ui.ask", return_value=False) as confirm:
+            self.assertFalse(page.drafts._offer_removal_of_posted(draft, "S-000001"))
+        self.assertIn("ZX-9001", confirm.call_args.args[2])
+
+    def test_a_failed_warranty_record_after_posting_keeps_the_serials_in_the_notice(self):
+        from morv.infra import warranties
+        from morv.ui import warranty_dialogs
+        plan = [(1, [warranties.Entry("ZX-9002", "2026-12-26", "2027-12-26")])]
+        with mock.patch("morv.infra.warranties.record_sale", side_effect=warranties.WarrantyError("سبب")):
+            notice = warranty_dialogs.record_posted(self.session, 1, plan)
+        self.assertIn("ZX-9002", notice)
+
     def test_a_crashed_session_draft_is_listed_on_the_next_start_but_not_opened(self):
         page = self.page()
         self.add(page, "service", 1)

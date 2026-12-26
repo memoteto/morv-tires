@@ -213,7 +213,9 @@ def record_posted(session, sale_id: int, plan: list) -> str | None:
         reason = "خطأ غير متوقع"
     else:
         return None
-    return f"رُحِّلت الفاتورة لكن لم يُسجَّل الضمان ({reason}). سجّله من الفاتورة في قائمة فواتير البيع."
+    serials = "، ".join(ltr(e.serial) for _line, entries in plan for e in entries)
+    return (f"رُحِّلت الفاتورة لكن لم يُسجَّل الضمان ({reason}). الأرقام التسلسلية: {serials}. "
+            "سجّله من الفاتورة في قائمة فواتير البيع.")
 
 
 # ---------- Register on an existing invoice ----------

@@ -364,7 +364,9 @@ class DraftFlow:
         return self.suspend_for_cancel if self.allowed() else None
 
     def suspend_for_cancel(self) -> bool:
-        if self.hooks.has_content() and not self.save_and_release():
+        if not self.hooks.has_content():
+            return True                                     # nothing was written, so nothing is announced as saved
+        if not self.save_and_release():
             return False
         notify(self.page, "عُلِّقت الفاتورة", "تجدها في قائمة «المسودات».")
         return True
@@ -421,6 +423,11 @@ class DraftFlow:
     def _offer_removal_of_posted(self, draft, number: str) -> bool:
         text = (f"هذه المسودة رُحِّلت فعلًا كفاتورة {ltr(number)} (انقطع البرنامج قبل حذفها)، ولن تُفتح حتى لا "
                 "تتكرر الفاتورة. هل تريد حذف المسودة؟")
+        serials = [str(e.get("serial", "")) for r in draft.payload.get("rows", []) if isinstance(r, dict)
+                   for e in r.get("warranty") or [] if isinstance(e, dict)]
+        if serials:
+            text += ("\n\nفيها أرقام تسلسلية ضمان قد لا تكون سُجّلت على الفاتورة: "
+                     + "، ".join(ltr(s) for s in serials) + ". سجّلها من الفاتورة قبل الحذف.")
         if ask(self.page, "مسودة رُحِّلت سابقًا", text, danger=True):
             error = self._delete(draft.id, draft.version)
             if error:
