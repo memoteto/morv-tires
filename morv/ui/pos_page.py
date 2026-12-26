@@ -29,6 +29,7 @@ from morv.ui.item_search import ItemSearch, KIND_ICON
 from morv.ui.party_search import (FoldableDetails, PartyInfoStrip, PartySearch,
                                   create_party_from_search, party_field)
 from morv.ui.notifications import notify
+from morv.ui.qty_stepper import QtyStepper
 from morv.ui.trade_in_dialog import OldGoodsRow, TradeInControl, ask_forgotten_old_battery
 from morv.ui.sales_presentation import POS_PAYMENT_LABELS, TIER_LABELS, TIER_SHORT, tier_price
 from morv.ui.widgets import (InvoiceFooter, InvoiceTotal, ask, confirm_discard_invoice, chip, deferred_button, field, field_label, ICON_MUTED, ICON_PRIMARY, kbd, kv_row, ltr_edit, muted, Notice, section_card, trail_icon)
@@ -799,21 +800,13 @@ class PosPage(QWidget):
         qty_spin.setValue(qty)
         qty_spin.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
         qty_spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        minus_btn = QPushButton("−")
-        minus_btn.setObjectName("stepperBtn")
-        minus_btn.clicked.connect(qty_spin.stepDown)
-        minus_btn.clicked.connect(lambda _=False: self._settle(item_id))
-        plus_btn = QPushButton("+")
-        plus_btn.setObjectName("stepperBtn")
-        plus_btn.clicked.connect(qty_spin.stepUp)
-        plus_btn.clicked.connect(lambda _=False: self._settle(item_id))
-        qty_w = QWidget()
-        qh = QHBoxLayout(qty_w)
-        qh.setContentsMargins(0, 0, 0, 0)
-        qh.setSpacing(2)
-        qh.addWidget(minus_btn)
-        qh.addWidget(qty_spin, 1)
-        qh.addWidget(plus_btn)
+
+        def step(delta: int, spin=qty_spin) -> None:
+            spin.stepBy(delta)
+            self._settle(item_id)
+
+        qty_w = QtyStepper(qty_spin, step)
+        minus_btn, plus_btn = qty_w.minus, qty_w.plus
         h.addWidget(qty_w, 1, Qt.AlignmentFlag.AlignTop)
 
         price_edit = ltr_edit("0.00")

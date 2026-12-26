@@ -2,9 +2,9 @@
 import uuid
 from datetime import date
 
-from PySide6.QtCore import QSignalBlocker, Qt, Signal
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton,
-                               QVBoxLayout, QWidget)
+from PySide6.QtCore import QSignalBlocker, QSize, Qt, Signal
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+                               QPushButton, QVBoxLayout, QWidget)
 
 from morv.core import old_goods as rules
 from morv.core.money import MoneyError, fmt, parse_money
@@ -13,6 +13,7 @@ from morv.core.text import ltr
 from morv.infra import ledger, old_goods, settings
 from morv.ui import icons
 from morv.ui.modal import Modal
+from morv.ui.qty_stepper import QtyStepper
 from morv.ui.document_table import HistoryDialog, HistoryRecord
 from morv.ui.widgets import DateEdit, ICON_MUTED, ask, field, int_edit, ltr_edit, muted, whole_number
 
@@ -227,6 +228,45 @@ class _EmptyCell(QLabel):
         return ""
 
 
+class _TitleAndDescription(QWidget):
+    """Title and description share one line; only a cell too narrow for both stacks them."""
+
+    MIN_DESCRIPTION = 150
+
+    def __init__(self, title: QLabel, description: QWidget):
+        super().__init__()
+        self._title, self._description = title, description
+        self._grid = QGridLayout(self)
+        self._grid.setContentsMargins(0, 0, 0, 0)
+        self._grid.setHorizontalSpacing(8)
+        self._grid.setVerticalSpacing(2)
+        self._grid.setColumnStretch(1, 1)
+        self._stacked = None
+        self._arrange(False)
+
+    def minimumSizeHint(self):
+        hint = super().minimumSizeHint()
+        stacked = max(self._title.minimumSizeHint().width(), self._description.minimumSizeHint().width())
+        return QSize(stacked, hint.height())
+
+    def _arrange(self, stacked: bool) -> None:
+        if stacked == self._stacked:
+            return
+        self._stacked = stacked
+        for widget in (self._title, self._description):
+            self._grid.removeWidget(widget)
+        self._grid.addWidget(self._title, 0, 0)
+        if stacked:
+            self._grid.addWidget(self._description, 1, 0, 1, 2)
+        else:
+            self._grid.addWidget(self._description, 0, 1)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        room = self._title.sizeHint().width() + self._grid.horizontalSpacing() + self.MIN_DESCRIPTION
+        self._arrange(self.width() < room)
+
+
 class OldGoodsRow(QFrame):
     """Old-goods receipt of one category as a row of the invoice table; an empty row receives nothing."""
 
@@ -247,25 +287,20 @@ class OldGoodsRow(QFrame):
         top = Qt.AlignmentFlag.AlignTop
         self.number = muted("")
         h.addWidget(self.number, 0, top)
-        name = QWidget()
-        column = QVBoxLayout(name)
-        column.setContentsMargins(0, 0, 0, 0)
-        column.setSpacing(2)
         self.title = QLabel(self.TITLE)
         self.title.setObjectName("cardTitle")
         self.description = QLineEdit()
         self.description.setPlaceholderText("وصف إضافي (اختياري)")
         self.description.setMaxLength(120)
-        column.addWidget(self.title)
-        column.addWidget(self.description)
-        h.addWidget(name, 1, top)
+        h.addWidget(_TitleAndDescription(self.title, self.description), 1, top)
         dot_cell = QLabel("")                            # DOT column: old goods carry no DOT
         h.addWidget(dot_cell, 0, top)
         self.qty = int_edit("1")
         self.qty.setText("1")
         self.qty.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.qty.setToolTip(count_tip)
-        h.addWidget(self.qty, 1, top)
+        self.stepper = QtyStepper(self.qty, self._step)
+        h.addWidget(self.stepper, 1, top)
         self.unit_value = ltr_edit("0.00")
         self.unit_value.setToolTip("قيمة القطعة الواحدة")
         h.addWidget(self.unit_value, 1, top)
@@ -290,6 +325,14 @@ class OldGoodsRow(QFrame):
         self.unit_value.textChanged.connect(self._edited)
         self.description.textChanged.connect(self._edited)
         self.setVisible(False)
+
+    def _step(self, delta: int) -> None:
+        """Minus and plus move a valid count within its limits; text that is not a count is left as typed."""
+        try:
+            count = whole_number(self.qty.text())
+        except ValueError:
+            return
+        self.qty.setText(str(min(max(count + delta, 1), MAX_PIECES)))
 
     def is_empty(self) -> bool:
         return not (self.unit_value.text().strip() or self.description.text().strip()) and self.qty.text().strip() == "1"

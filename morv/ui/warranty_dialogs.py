@@ -1,7 +1,7 @@
 """Battery warranty UI: serial entry dialog, POS row hooks, search screen and the return panel."""
 from datetime import date
 
-from PySide6.QtCore import QTimer, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QTimer, Qt, Signal
 from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
@@ -145,16 +145,45 @@ class WarrantyEntryDialog(Modal):
 
 
 # ---------- POS rows ----------
+class _ButtonPlacement(QObject):
+    """The button sits beside the name while the cell keeps a readable name; a narrower cell puts it below."""
+
+    MIN_NAME = 170
+
+    def __init__(self, cell: QWidget, name_row, column, button: QPushButton):
+        super().__init__(cell)
+        self.cell, self.name_row, self.column, self.button = cell, name_row, column, button
+        self.beside = None
+        cell.installEventFilter(self)
+        self.place()
+
+    def eventFilter(self, watched, event):
+        if watched is self.cell and event.type() == QEvent.Type.Resize:
+            self.place()
+        return False
+
+    def place(self) -> None:
+        room = self.cell.width() >= self.button.sizeHint().width() + self.name_row.spacing() + self.MIN_NAME
+        if room == self.beside:
+            return
+        self.beside = room
+        (self.column if room else self.name_row).removeWidget(self.button)
+        if room:
+            self.name_row.addWidget(self.button, 0)
+        else:
+            self.column.addWidget(self.button, 0, Qt.AlignmentFlag.AlignLeading)
+
+
 def attach_row_button(page, row: dict, layout) -> None:
-    """Optional per-row warranty button of a battery line, under its name; entries live in row['warranty']."""
+    """Optional per-row warranty button of a battery line, beside its name when room allows."""
     button = QPushButton("ضمان")
     button.setObjectName("link")
     button.setToolTip("ضمان وأرقام تسلسلية للبطارية (اختياري)")
     button.clicked.connect(lambda _=False: edit_row(page, row))
     row["warranty_btn"] = button
-    if layout.count():          # keep the name cell as tall as the field beside it; the button sits below
-        layout.itemAt(0).widget().setMinimumHeight(row["price_edit"].sizeHint().height())
-    layout.addWidget(button, 0, Qt.AlignmentFlag.AlignLeading)
+    name_cell = layout.itemAt(0).widget()      # keep the name cell as tall as the field beside it
+    name_cell.setMinimumHeight(row["price_edit"].sizeHint().height())
+    _ButtonPlacement(layout.parentWidget(), name_cell.layout(), layout, button)
 
 
 def set_row_entries(row: dict, entries) -> None:

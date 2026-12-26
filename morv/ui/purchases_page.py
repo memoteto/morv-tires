@@ -34,6 +34,7 @@ from morv.ui.party_search import (FoldableDetails, PartyInfoStrip, PartySearch,
 from morv.ui.listpage import ListPage
 from morv.ui.modal import ask
 from morv.ui.notifications import notify
+from morv.ui.qty_stepper import QtyStepper
 from morv.ui.purchase_return_dialogs import PurchaseReturnDialog, SupplierReturnsDialog
 from morv.ui.purchase_vat import PurchaseVatDetails, VAT_MODES, invoice_vat_control
 from morv.ui.widgets import (DateEdit, InvoiceFooter, InvoiceTotal, chip, confirm_discard_invoice, deferred_button, field, ICON_MUTED, kv_row, ltr_edit, muted, muted_icon, Notice, primary_button, section_card)
@@ -794,30 +795,12 @@ class PurchaseForm(QWidget):
         iw.addWidget(name_lbl, 1)
         h.addWidget(item_w, 1, Qt.AlignmentFlag.AlignTop)
 
-        # Quantity stepper: explicit −/+ buttons instead of the spin box's
-        # own tiny native arrows.
         qty_spin = QSpinBox()
         qty_spin.setRange(1, 100000)
         qty_spin.setValue(1)
         qty_spin.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
         qty_spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        # The base QPushButton rule pads every button 14px each side; a
-        # fixed-width button narrower than that padding has no room left
-        # to draw its own glyph, which is why it looked blank. #stepperBtn
-        # overrides the padding instead of fighting it with widget sizing.
-        minus_btn = QPushButton("−")
-        minus_btn.setObjectName("stepperBtn")
-        minus_btn.clicked.connect(qty_spin.stepDown)
-        plus_btn = QPushButton("+")
-        plus_btn.setObjectName("stepperBtn")
-        plus_btn.clicked.connect(qty_spin.stepUp)
-        qty_w = QWidget()
-        qh = QHBoxLayout(qty_w)
-        qh.setContentsMargins(0, 0, 0, 0)
-        qh.setSpacing(2)
-        qh.addWidget(minus_btn)
-        qh.addWidget(qty_spin, 1)
-        qh.addWidget(plus_btn)
+        qty_w = QtyStepper(qty_spin, qty_spin.stepBy)
         h.addWidget(qty_w, 1, Qt.AlignmentFlag.AlignTop)
 
         # Cost + an inline note comparing it against the item's last purchase cost
