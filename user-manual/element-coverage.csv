@@ -1185,76 +1185,76 @@
 عنصر محتمل,"self.tabs.addTab(QWidget(), muted_icon('check'), 'الجرد والتسويات')",morv/ui/inventory_page.py,41,InventoryPage.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,"self.tabs.addTab(QWidget(), muted_icon('alert'), 'المخزون المعيب')",morv/ui/inventory_page.py,43,InventoryPage.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,"self.tabs.addTab(QWidget(), muted_icon('inventory'), OLD_GOODS_TITLE)",morv/ui/inventory_page.py,45,InventoryPage.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-نافذة محتملة,ItemsPage,morv/ui/inventory_page.py,92,ItemsPage,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"ask(self, verb, f'{verb} الصنف «{it.name}»؟' + (' لن يظهر في البيع.' if it.active else ''), danger=it.active)",morv/ui/inventory_page.py,173,ItemsPage.toggle_active,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-نافذة محتملة,ItemDialog,morv/ui/inventory_page.py,187,ItemDialog,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,muted('نوع الصنف'),morv/ui/inventory_page.py,194,ItemDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QPushButton(label),morv/ui/inventory_page.py,197,ItemDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"self.add_footer('حفظ', self.save)",morv/ui/inventory_page.py,214,ItemDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,b.setEnabled(False),morv/ui/inventory_page.py,222,ItemDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QComboBox(),morv/ui/inventory_page.py,254,ItemDialog._build_editor,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,w.addItem(''),morv/ui/inventory_page.py,258,ItemDialog._build_editor,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,w.addItems(options),morv/ui/inventory_page.py,259,ItemDialog._build_editor,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,w.lineEdit(),morv/ui/inventory_page.py,265,ItemDialog._build_editor,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QCheckBox(label),morv/ui/inventory_page.py,272,ItemDialog._build_editor,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QSpinBox(),morv/ui/inventory_page.py,275,ItemDialog._build_editor,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,"w.setRange(0, 100000)",morv/ui/inventory_page.py,277,ItemDialog._build_editor,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QLineEdit(current),morv/ui/inventory_page.py,284,ItemDialog._build_editor,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,w.setPlaceholderText(hint),morv/ui/inventory_page.py,285,ItemDialog._build_editor,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,w.setEnabled(False),morv/ui/inventory_page.py,288,ItemDialog._build_editor,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,w.setToolTip('يُقترح تلقائيًا عند تركه فارغًا، ويمكن تعديله يدويًا.'),morv/ui/inventory_page.py,290,ItemDialog._build_editor,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"field(self._labels[k], editor)",morv/ui/inventory_page.py,308,ItemDialog._cells,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QSpinBox(),morv/ui/inventory_page.py,432,ItemDialog._arrange,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,"stepper.setRange(0, 100000)",morv/ui/inventory_page.py,434,ItemDialog._arrange,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QLineEdit(),morv/ui/inventory_page.py,436,ItemDialog._arrange,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QCheckBox('إظهار البيانات الإضافية'),morv/ui/inventory_page.py,441,ItemDialog._arrange,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,pad.setVisible(not expanded),morv/ui/inventory_page.py,448,ItemDialog._arrange,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,pad.setVisible(not self.fold_toggle.isChecked()),morv/ui/inventory_page.py,449,ItemDialog._arrange,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,old.hide(),morv/ui/inventory_page.py,451,ItemDialog._arrange,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QComboBox(),morv/ui/inventory_page.py,476,ItemDialog._add_tax_fields,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"self.tax_treatment.addItem(label, key)",morv/ui/inventory_page.py,485,ItemDialog._add_tax_fields,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.tax_treatment.setEnabled(self._vat_editable),morv/ui/inventory_page.py,494,ItemDialog._add_tax_fields,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.tax_rate.setEnabled(self._vat_editable),morv/ui/inventory_page.py,495,ItemDialog._add_tax_fields,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.tax_rate.setToolTip('للمدير فقط.'),morv/ui/inventory_page.py,496,ItemDialog._add_tax_fields,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"field('النسبة الخاصة (%)', self.tax_rate)",morv/ui/inventory_page.py,497,ItemDialog._add_tax_fields,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"field('المعاملة الضريبية', self.tax_treatment)",morv/ui/inventory_page.py,498,ItemDialog._add_tax_fields,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,rate.setVisible(visible),morv/ui/inventory_page.py,504,ItemDialog._add_tax_fields.refresh,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,rate_field.setVisible(visible),morv/ui/inventory_page.py,505,ItemDialog._add_tax_fields.refresh,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,origin.setPlaceholderText(f'المنطقة (ليست بلدًا): {entry.region}' if entry and entry.region else self._origin_hint),morv/ui/inventory_page.py,536,ItemDialog._brand_edited,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.widgets['name'].setPlaceholderText(name or 'اسم الصنف كما يظهر في الفاتورة'),morv/ui/inventory_page.py,574,ItemDialog._suggest,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.widgets['code'].setPlaceholderText(code),morv/ui/inventory_page.py,576,ItemDialog._suggest,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.notice.show_message(f'السعر: {e}'),morv/ui/inventory_page.py,594,ItemDialog.save,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.notice.show_message('أدخل النسبة الخاصة أو اختر «خاضع للضريبة» بالنسبة العامة.'),morv/ui/inventory_page.py,606,ItemDialog.save,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.notice.show_message(f'نسبة الضريبة: {e}'),morv/ui/inventory_page.py,611,ItemDialog.save,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.notice.show_message(str(e)),morv/ui/inventory_page.py,620,ItemDialog.save,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,muted('عرض فقط — تعديل الحقول يتطلب صلاحية إدارة الأصناف.'),morv/ui/inventory_page.py,638,ItemFieldsTab.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.hint.hide(),morv/ui/inventory_page.py,639,ItemFieldsTab.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QComboBox(),morv/ui/inventory_page.py,643,ItemFieldsTab.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"self.kind.addItem(label, k)",morv/ui/inventory_page.py,645,ItemFieldsTab.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,muted('مجموعة الحقول'),morv/ui/inventory_page.py,646,ItemFieldsTab.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,head.setToolTip(self.COLS[col]),morv/ui/inventory_page.py,659,ItemFieldsTab.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.table.verticalHeader().setVisible(False),morv/ui/inventory_page.py,662,ItemFieldsTab.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.add_btn.setEnabled(editable),morv/ui/inventory_page.py,686,ItemFieldsTab.reload,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.hint.setVisible(not editable),morv/ui/inventory_page.py,687,ItemFieldsTab.reload,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,name.setToolTip(f.label + (' — حقل أساسي' if f.builtin else '')),morv/ui/inventory_page.py,697,ItemFieldsTab.reload,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,example.setToolTip(example.text()),morv/ui/inventory_page.py,700,ItemFieldsTab.reload,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,cell.setToolTip(self.COLS[col] + (' — حقل أساسي' if locked else '')),morv/ui/inventory_page.py,710,ItemFieldsTab.reload,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.notice.show_message(str(e)),morv/ui/inventory_page.py,731,ItemFieldsTab.on_change,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.notice.show_message('لا تملك صلاحية إدارة الأصناف'),morv/ui/inventory_page.py,736,ItemFieldsTab.add_custom,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.notice.show_message(str(e)),morv/ui/inventory_page.py,746,ItemFieldsTab.add_custom,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-نافذة محتملة,CustomFieldDialog,morv/ui/inventory_page.py,752,CustomFieldDialog,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QLineEdit(),morv/ui/inventory_page.py,757,CustomFieldDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QComboBox(),morv/ui/inventory_page.py,758,CustomFieldDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"self.type.addItem(v, k)",morv/ui/inventory_page.py,760,CustomFieldDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QLineEdit(),morv/ui/inventory_page.py,761,CustomFieldDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.opts.setPlaceholderText('الاختيارات مفصولة بـ |'),morv/ui/inventory_page.py,762,CustomFieldDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"field('اسم الحقل *', self.name)",morv/ui/inventory_page.py,763,CustomFieldDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"field('النوع', self.type)",morv/ui/inventory_page.py,764,CustomFieldDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"field('الاختيارات *', self.opts)",morv/ui/inventory_page.py,765,CustomFieldDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"self.add_footer('إضافة الحقل', self.go)",morv/ui/inventory_page.py,769,CustomFieldDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.options_field.setVisible(self.type.currentData() == 'sel'),morv/ui/inventory_page.py,772,CustomFieldDialog._type_changed,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.notice.show_message('اسم الحقل مطلوب'),morv/ui/inventory_page.py,780,CustomFieldDialog.go,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.notice.show_message('قائمة الاختيارات مطلوبة'),morv/ui/inventory_page.py,784,CustomFieldDialog.go,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
+نافذة محتملة,ItemsPage,morv/ui/inventory_page.py,92,ItemsPage,items#find-item,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"ask(self, verb, f'{verb} الصنف «{it.name}»؟' + (' لن يظهر في البيع.' if it.active else ''), danger=it.active)",morv/ui/inventory_page.py,173,ItemsPage.toggle_active,items#find-item,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+نافذة محتملة,ItemDialog,morv/ui/inventory_page.py,187,ItemDialog,items#editor,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,muted('نوع الصنف'),morv/ui/inventory_page.py,194,ItemDialog.__init__,items#editor,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QPushButton(label),morv/ui/inventory_page.py,197,ItemDialog.__init__,items#editor,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"self.add_footer('حفظ', self.save)",morv/ui/inventory_page.py,214,ItemDialog.__init__,items#editor,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,b.setEnabled(False),morv/ui/inventory_page.py,222,ItemDialog.__init__,items#editor,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QComboBox(),morv/ui/inventory_page.py,254,ItemDialog._build_editor,items#editor,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,w.addItem(''),morv/ui/inventory_page.py,258,ItemDialog._build_editor,items#editor,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,w.addItems(options),morv/ui/inventory_page.py,259,ItemDialog._build_editor,items#editor,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,w.lineEdit(),morv/ui/inventory_page.py,265,ItemDialog._build_editor,items#editor,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QCheckBox(label),morv/ui/inventory_page.py,272,ItemDialog._build_editor,items#editor,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QSpinBox(),morv/ui/inventory_page.py,275,ItemDialog._build_editor,items#editor,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,"w.setRange(0, 100000)",morv/ui/inventory_page.py,277,ItemDialog._build_editor,items#editor,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QLineEdit(current),morv/ui/inventory_page.py,284,ItemDialog._build_editor,items#editor,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,w.setPlaceholderText(hint),morv/ui/inventory_page.py,285,ItemDialog._build_editor,items#editor,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,w.setEnabled(False),morv/ui/inventory_page.py,288,ItemDialog._build_editor,items#editor,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,w.setToolTip('يُقترح تلقائيًا عند تركه فارغًا، ويمكن تعديله يدويًا.'),morv/ui/inventory_page.py,290,ItemDialog._build_editor,items#editor,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"field(self._labels[k], editor)",morv/ui/inventory_page.py,308,ItemDialog._cells,items#editor,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QSpinBox(),morv/ui/inventory_page.py,432,ItemDialog._arrange,items#editor,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,"stepper.setRange(0, 100000)",morv/ui/inventory_page.py,434,ItemDialog._arrange,items#editor,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QLineEdit(),morv/ui/inventory_page.py,436,ItemDialog._arrange,items#editor,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QCheckBox('إظهار البيانات الإضافية'),morv/ui/inventory_page.py,441,ItemDialog._arrange,items#editor,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,pad.setVisible(not expanded),morv/ui/inventory_page.py,448,ItemDialog._arrange,items#editor,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,pad.setVisible(not self.fold_toggle.isChecked()),morv/ui/inventory_page.py,449,ItemDialog._arrange,items#editor,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,old.hide(),morv/ui/inventory_page.py,451,ItemDialog._arrange,items#editor,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QComboBox(),morv/ui/inventory_page.py,476,ItemDialog._add_tax_fields,items#item-tax,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"self.tax_treatment.addItem(label, key)",morv/ui/inventory_page.py,485,ItemDialog._add_tax_fields,items#item-tax,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.tax_treatment.setEnabled(self._vat_editable),morv/ui/inventory_page.py,494,ItemDialog._add_tax_fields,items#item-tax,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.tax_rate.setEnabled(self._vat_editable),morv/ui/inventory_page.py,495,ItemDialog._add_tax_fields,items#item-tax,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.tax_rate.setToolTip('للمدير فقط.'),morv/ui/inventory_page.py,496,ItemDialog._add_tax_fields,items#item-tax,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"field('النسبة الخاصة (%)', self.tax_rate)",morv/ui/inventory_page.py,497,ItemDialog._add_tax_fields,items#item-tax,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"field('المعاملة الضريبية', self.tax_treatment)",morv/ui/inventory_page.py,498,ItemDialog._add_tax_fields,items#item-tax,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,rate.setVisible(visible),morv/ui/inventory_page.py,504,ItemDialog._add_tax_fields.refresh,items#item-tax,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,rate_field.setVisible(visible),morv/ui/inventory_page.py,505,ItemDialog._add_tax_fields.refresh,items#item-tax,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,origin.setPlaceholderText(f'المنطقة (ليست بلدًا): {entry.region}' if entry and entry.region else self._origin_hint),morv/ui/inventory_page.py,536,ItemDialog._brand_edited,items#editor,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.widgets['name'].setPlaceholderText(name or 'اسم الصنف كما يظهر في الفاتورة'),morv/ui/inventory_page.py,574,ItemDialog._suggest,items#editor,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.widgets['code'].setPlaceholderText(code),morv/ui/inventory_page.py,576,ItemDialog._suggest,items#editor,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.notice.show_message(f'السعر: {e}'),morv/ui/inventory_page.py,594,ItemDialog.save,items#editor,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.notice.show_message('أدخل النسبة الخاصة أو اختر «خاضع للضريبة» بالنسبة العامة.'),morv/ui/inventory_page.py,606,ItemDialog.save,items#editor,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.notice.show_message(f'نسبة الضريبة: {e}'),morv/ui/inventory_page.py,611,ItemDialog.save,items#editor,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.notice.show_message(str(e)),morv/ui/inventory_page.py,620,ItemDialog.save,items#editor,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,muted('عرض فقط — تعديل الحقول يتطلب صلاحية إدارة الأصناف.'),morv/ui/inventory_page.py,638,ItemFieldsTab.__init__,items#custom-fields,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.hint.hide(),morv/ui/inventory_page.py,639,ItemFieldsTab.__init__,items#custom-fields,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QComboBox(),morv/ui/inventory_page.py,643,ItemFieldsTab.__init__,items#custom-fields,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"self.kind.addItem(label, k)",morv/ui/inventory_page.py,645,ItemFieldsTab.__init__,items#custom-fields,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,muted('مجموعة الحقول'),morv/ui/inventory_page.py,646,ItemFieldsTab.__init__,items#custom-fields,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,head.setToolTip(self.COLS[col]),morv/ui/inventory_page.py,659,ItemFieldsTab.__init__,items#custom-fields,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.table.verticalHeader().setVisible(False),morv/ui/inventory_page.py,662,ItemFieldsTab.__init__,items#custom-fields,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.add_btn.setEnabled(editable),morv/ui/inventory_page.py,686,ItemFieldsTab.reload,items#custom-fields,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.hint.setVisible(not editable),morv/ui/inventory_page.py,687,ItemFieldsTab.reload,items#custom-fields,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,name.setToolTip(f.label + (' — حقل أساسي' if f.builtin else '')),morv/ui/inventory_page.py,697,ItemFieldsTab.reload,items#custom-fields,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,example.setToolTip(example.text()),morv/ui/inventory_page.py,700,ItemFieldsTab.reload,items#custom-fields,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,cell.setToolTip(self.COLS[col] + (' — حقل أساسي' if locked else '')),morv/ui/inventory_page.py,710,ItemFieldsTab.reload,items#custom-fields,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.notice.show_message(str(e)),morv/ui/inventory_page.py,731,ItemFieldsTab.on_change,items#custom-fields,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.notice.show_message('لا تملك صلاحية إدارة الأصناف'),morv/ui/inventory_page.py,736,ItemFieldsTab.add_custom,items#custom-fields,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.notice.show_message(str(e)),morv/ui/inventory_page.py,746,ItemFieldsTab.add_custom,items#custom-fields,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+نافذة محتملة,CustomFieldDialog,morv/ui/inventory_page.py,752,CustomFieldDialog,items#custom-fields,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QLineEdit(),morv/ui/inventory_page.py,757,CustomFieldDialog.__init__,items#custom-fields,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QComboBox(),morv/ui/inventory_page.py,758,CustomFieldDialog.__init__,items#custom-fields,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"self.type.addItem(v, k)",morv/ui/inventory_page.py,760,CustomFieldDialog.__init__,items#custom-fields,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QLineEdit(),morv/ui/inventory_page.py,761,CustomFieldDialog.__init__,items#custom-fields,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.opts.setPlaceholderText('الاختيارات مفصولة بـ |'),morv/ui/inventory_page.py,762,CustomFieldDialog.__init__,items#custom-fields,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"field('اسم الحقل *', self.name)",morv/ui/inventory_page.py,763,CustomFieldDialog.__init__,items#custom-fields,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"field('النوع', self.type)",morv/ui/inventory_page.py,764,CustomFieldDialog.__init__,items#custom-fields,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"field('الاختيارات *', self.opts)",morv/ui/inventory_page.py,765,CustomFieldDialog.__init__,items#custom-fields,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"self.add_footer('إضافة الحقل', self.go)",morv/ui/inventory_page.py,769,CustomFieldDialog.__init__,items#custom-fields,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.options_field.setVisible(self.type.currentData() == 'sel'),morv/ui/inventory_page.py,772,CustomFieldDialog._type_changed,items#custom-fields,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.notice.show_message('اسم الحقل مطلوب'),morv/ui/inventory_page.py,780,CustomFieldDialog.go,items#custom-fields,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.notice.show_message('قائمة الاختيارات مطلوبة'),morv/ui/inventory_page.py,784,CustomFieldDialog.go,items#custom-fields,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,QLabel(text),morv/ui/invoice_lines.py,15,wrapping_line_label,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,muted(title),morv/ui/invoice_lines.py,54,InvoiceLineTable.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,muted('خصم'),morv/ui/invoice_lines.py,105,InvoiceLineTable.purchase_row_layout,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
@@ -1286,20 +1286,20 @@
 شرط أو قيد,self.headers[6].setVisible(self.purchase_freight_visible and (not self.compact_freight)),morv/ui/invoice_lines.py,415,InvoiceLineTable.sync_columns,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 شرط أو قيد,self.headers[disc_col].setVisible(self.sale_discount_visible and (not self.compact_sale_discount)),morv/ui/invoice_lines.py,431,InvoiceLineTable.sync_columns,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 شرط أو قيد,self.headers[2].setVisible(not self.compact_sale_dot),morv/ui/invoice_lines.py,433,InvoiceLineTable.sync_columns,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QLabel(text),morv/ui/item_quick_card.py,24,_text,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"QShortcut(QKeySequence(key), page, activated=self.toggle)",morv/ui/item_quick_card.py,69,ItemQuickCard.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,search.setToolTip('F1: بطاقة الصنف السريعة للنتيجة المحددة أو الصنف الحالي'),morv/ui/item_quick_card.py,72,ItemQuickCard.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.hide(),morv/ui/item_quick_card.py,73,ItemQuickCard.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.hide(),morv/ui/item_quick_card.py,79,ItemQuickCard.toggle,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.show(),morv/ui/item_quick_card.py,107,ItemQuickCard.open,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,muted(spec),morv/ui/item_quick_card.py,123,ItemQuickCard._content,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"kv_row(label, _text(value), pad=1)",morv/ui/item_quick_card.py,127,ItemQuickCard._content,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"kv_row(TIER_SHORT[tier], _text(_money(price)), pad=1)",morv/ui/item_quick_card.py,132,ItemQuickCard._content,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QLabel(ltr(data.on_hand)),morv/ui/item_quick_card.py,143,ItemQuickCard._add_stock,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"kv_row('الرصيد الفعلي', pill, pad=2)",morv/ui/item_quick_card.py,146,ItemQuickCard._add_stock,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,muted(f'و{ltr(len(data.lots) - MAX_LOTS)} دفعة أخرى'),morv/ui/item_quick_card.py,150,ItemQuickCard._add_stock,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.hide(),morv/ui/item_quick_card.py,187,ItemQuickCard.eventFilter,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.hide(),morv/ui/item_quick_card.py,192,ItemQuickCard.eventFilter,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QLabel(text),morv/ui/item_quick_card.py,24,_text,items#quick-item,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"QShortcut(QKeySequence(key), page, activated=self.toggle)",morv/ui/item_quick_card.py,69,ItemQuickCard.__init__,items#quick-item,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,search.setToolTip('F1: بطاقة الصنف السريعة للنتيجة المحددة أو الصنف الحالي'),morv/ui/item_quick_card.py,72,ItemQuickCard.__init__,items#quick-item,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.hide(),morv/ui/item_quick_card.py,73,ItemQuickCard.__init__,items#quick-item,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.hide(),morv/ui/item_quick_card.py,79,ItemQuickCard.toggle,items#quick-item,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.show(),morv/ui/item_quick_card.py,107,ItemQuickCard.open,items#quick-item,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,muted(spec),morv/ui/item_quick_card.py,123,ItemQuickCard._content,items#quick-item,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"kv_row(label, _text(value), pad=1)",morv/ui/item_quick_card.py,127,ItemQuickCard._content,items#quick-item,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"kv_row(TIER_SHORT[tier], _text(_money(price)), pad=1)",morv/ui/item_quick_card.py,132,ItemQuickCard._content,items#quick-item,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QLabel(ltr(data.on_hand)),morv/ui/item_quick_card.py,143,ItemQuickCard._add_stock,items#quick-item,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"kv_row('الرصيد الفعلي', pill, pad=2)",morv/ui/item_quick_card.py,146,ItemQuickCard._add_stock,items#quick-item,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,muted(f'و{ltr(len(data.lots) - MAX_LOTS)} دفعة أخرى'),morv/ui/item_quick_card.py,150,ItemQuickCard._add_stock,items#quick-item,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.hide(),morv/ui/item_quick_card.py,187,ItemQuickCard.eventFilter,items#quick-item,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.hide(),morv/ui/item_quick_card.py,192,ItemQuickCard.eventFilter,items#quick-item,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,QPushButton(),morv/ui/item_search.py,69,_ItemPopup.show_results,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,QLabel(),morv/ui/item_search.py,78,_ItemPopup.show_results,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,name_lbl.setToolTip(name),morv/ui/item_search.py,83,_ItemPopup.show_results,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
@@ -1410,11 +1410,11 @@
 عنصر محتمل,self.notice.show_message('اكتب سبب التصحيح'),morv/ui/lot_dot_dialog.py,37,LotDotDialog.save,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,"ask(self, 'تأكيد تصحيح DOT', f'سيتغير رمز الدفعة من {ltr(self.current_dot)} إلى {ltr(fixed)}. متابعة؟')",morv/ui/lot_dot_dialog.py,39,LotDotDialog.save,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,self.notice.show_message(str(e)),morv/ui/lot_dot_dialog.py,45,LotDotDialog.save,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-نافذة محتملة,LotPriceDialog,morv/ui/lot_price_dialog.py,10,LotPriceDialog,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,muted('اترك الحقل فارغًا ليتبع سعر الصنف. لا يتغير سعر أي فاتورة سابقة، ولا تتأثر تكلفة الشراء أو FIFO.'),morv/ui/lot_price_dialog.py,16,LotPriceDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"field(title, edit)",morv/ui/lot_price_dialog.py,23,LotPriceDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"self.add_footer('حفظ الأسعار', self.save, 'إلغاء')",morv/ui/lot_price_dialog.py,24,LotPriceDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.notice.show_message(str(e)),morv/ui/lot_price_dialog.py,31,LotPriceDialog.save,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
+نافذة محتملة,LotPriceDialog,morv/ui/lot_price_dialog.py,10,LotPriceDialog,dot-lots#lot-prices,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,muted('اترك الحقل فارغًا ليتبع سعر الصنف. لا يتغير سعر أي فاتورة سابقة، ولا تتأثر تكلفة الشراء أو FIFO.'),morv/ui/lot_price_dialog.py,16,LotPriceDialog.__init__,dot-lots#lot-prices,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"field(title, edit)",morv/ui/lot_price_dialog.py,23,LotPriceDialog.__init__,dot-lots#lot-prices,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"self.add_footer('حفظ الأسعار', self.save, 'إلغاء')",morv/ui/lot_price_dialog.py,24,LotPriceDialog.__init__,dot-lots#lot-prices,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.notice.show_message(str(e)),morv/ui/lot_price_dialog.py,31,LotPriceDialog.save,dot-lots#lot-prices,موضع شرح المجموعة، مراجعة العنصر منفردًا معلقة,b8439f4c11455887b6a49095eaa0bb466f618491
 نافذة محتملة,Modal,morv/ui/modal.py,36,Modal,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,QLabel(title),morv/ui/modal.py,80,Modal.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,QToolButton(),morv/ui/modal.py,82,Modal.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
@@ -3876,3 +3876,79 @@
 عنصر مفصل,ربط البدائل,morv/ui/rfq_decision.py,102,rfq_decision,offer-options,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر مفصل,اشتراطات الصنف المحدد,morv/ui/rfq_decision.py,103,rfq_decision,offer-options,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر مفصل,تفاصيل التنبيهات,morv/ui/rfq_decision.py,93,rfq_decision,offer-options,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إطار,اسم الصنف,morv/infra/items.py,121,visible_fields/tire/name,items#tire-name,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إطار,الكود الداخلي,morv/infra/items.py,121,visible_fields/tire/code,items#tire-code,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إطار,سعر القطاعي,morv/infra/items.py,121,visible_fields/tire/price_retail,items#tire-price_retail,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إطار,الماركة,morv/infra/items.py,121,visible_fields/tire/brand,items#tire-brand,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إطار,الموديل / النقشة,morv/infra/items.py,121,visible_fields/tire/model,items#tire-model,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إطار,الباركود,morv/infra/items.py,121,visible_fields/tire/barcode,items#tire-barcode,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إطار,بلد التصنيع,morv/infra/items.py,121,visible_fields/tire/origin,items#tire-origin,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إطار,سعر الجملة,morv/infra/items.py,121,visible_fields/tire/price_wholesale,items#tire-price_wholesale,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إطار,سعر جملة الجملة,morv/infra/items.py,121,visible_fields/tire/price_super,items#tire-price_super,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إطار,حد الطلب,morv/infra/items.py,121,visible_fields/tire/min_qty,items#tire-min_qty,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إطار,مكان التخزين,morv/infra/items.py,121,visible_fields/tire/loc,items#tire-loc,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إطار,مدة الضمان (شهر),morv/infra/items.py,121,visible_fields/tire/war,items#tire-war,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إطار,الحالة,morv/infra/items.py,121,visible_fields/tire/cond,items#tire-cond,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إطار,ملاحظات,morv/infra/items.py,121,visible_fields/tire/notes,items#tire-notes,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إطار,بلد العلامة,morv/infra/items.py,121,visible_fields/tire/brand_country,items#tire-brand_country,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إطار,المقاس,morv/infra/items.py,121,visible_fields/tire/size,items#tire-size,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إطار,مؤشر الحمل,morv/infra/items.py,121,visible_fields/tire/li,items#tire-li,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إطار,رمز السرعة,morv/infra/items.py,121,visible_fields/tire/si,items#tire-si,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إطار,الفئة,morv/infra/items.py,121,visible_fields/tire/cat,items#tire-cat,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إطار,الإنشاء,morv/infra/items.py,121,visible_fields/tire/cons,items#tire-cons,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إطار,تحمّل إضافي (XL),morv/infra/items.py,121,visible_fields/tire/xl,items#tire-xl,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إطار,عدد الطبقات (PR),morv/infra/items.py,121,visible_fields/tire/pr,items#tire-pr,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إطار,Run-Flat,morv/infra/items.py,121,visible_fields/tire/rf,items#tire-rf,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إطار,بدون أنبوبة (Tubeless),morv/infra/items.py,121,visible_fields/tire/tl,items#tire-tl,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إطار,الموسم,morv/infra/items.py,121,visible_fields/tire/season,items#tire-season,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إطار,عمق المداس (مم),morv/infra/items.py,121,visible_fields/tire/tread,items#tire-tread,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة بطارية,اسم الصنف,morv/infra/items.py,121,visible_fields/battery/name,items#battery-name,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة بطارية,الكود الداخلي,morv/infra/items.py,121,visible_fields/battery/code,items#battery-code,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة بطارية,سعر القطاعي,morv/infra/items.py,121,visible_fields/battery/price_retail,items#battery-price_retail,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة بطارية,الماركة,morv/infra/items.py,121,visible_fields/battery/brand,items#battery-brand,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة بطارية,الموديل / النقشة,morv/infra/items.py,121,visible_fields/battery/model,items#battery-model,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة بطارية,الباركود,morv/infra/items.py,121,visible_fields/battery/barcode,items#battery-barcode,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة بطارية,بلد التصنيع,morv/infra/items.py,121,visible_fields/battery/origin,items#battery-origin,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة بطارية,سعر الجملة,morv/infra/items.py,121,visible_fields/battery/price_wholesale,items#battery-price_wholesale,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة بطارية,سعر جملة الجملة,morv/infra/items.py,121,visible_fields/battery/price_super,items#battery-price_super,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة بطارية,حد الطلب,morv/infra/items.py,121,visible_fields/battery/min_qty,items#battery-min_qty,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة بطارية,مكان التخزين,morv/infra/items.py,121,visible_fields/battery/loc,items#battery-loc,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة بطارية,مدة الضمان (شهر),morv/infra/items.py,121,visible_fields/battery/war,items#battery-war,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة بطارية,الحالة,morv/infra/items.py,121,visible_fields/battery/cond,items#battery-cond,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة بطارية,ملاحظات,morv/infra/items.py,121,visible_fields/battery/notes,items#battery-notes,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة بطارية,بلد العلامة,morv/infra/items.py,121,visible_fields/battery/brand_country,items#battery-brand_country,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة بطارية,الجهد,morv/infra/items.py,121,visible_fields/battery/volt,items#battery-volt,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة بطارية,السعة (أمبير),morv/infra/items.py,121,visible_fields/battery/ah,items#battery-ah,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة بطارية,CCA,morv/infra/items.py,121,visible_fields/battery/cca,items#battery-cca,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة بطارية,التقنية,morv/infra/items.py,121,visible_fields/battery/tech,items#battery-tech,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة بطارية,مقاس الصندوق,morv/infra/items.py,121,visible_fields/battery/box,items#battery-box,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة بطارية,الأسماء المكافئة,morv/infra/items.py,121,visible_fields/battery/eq,items#battery-eq,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة بطارية,القطبية,morv/infra/items.py,121,visible_fields/battery/pol,items#battery-pol,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة بطارية,الأبعاد (ط×ع×ار) مم,morv/infra/items.py,121,visible_fields/battery/dims,items#battery-dims,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة بطارية,السعة الاحتياطية (دقيقة),morv/infra/items.py,121,visible_fields/battery/rc,items#battery-rc,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة بطارية,نوع القطب,morv/infra/items.py,121,visible_fields/battery/term,items#battery-term,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة بطارية,مناسبة لسيارات Start-Stop,morv/infra/items.py,121,visible_fields/battery/ss,items#battery-ss,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إكسسوار,اسم الصنف,morv/infra/items.py,121,visible_fields/accessory/name,items#accessory-name,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إكسسوار,الكود الداخلي,morv/infra/items.py,121,visible_fields/accessory/code,items#accessory-code,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إكسسوار,سعر القطاعي,morv/infra/items.py,121,visible_fields/accessory/price_retail,items#accessory-price_retail,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إكسسوار,الماركة,morv/infra/items.py,121,visible_fields/accessory/brand,items#accessory-brand,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إكسسوار,الموديل / النقشة,morv/infra/items.py,121,visible_fields/accessory/model,items#accessory-model,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إكسسوار,الباركود,morv/infra/items.py,121,visible_fields/accessory/barcode,items#accessory-barcode,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إكسسوار,بلد التصنيع,morv/infra/items.py,121,visible_fields/accessory/origin,items#accessory-origin,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إكسسوار,سعر الجملة,morv/infra/items.py,121,visible_fields/accessory/price_wholesale,items#accessory-price_wholesale,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إكسسوار,سعر جملة الجملة,morv/infra/items.py,121,visible_fields/accessory/price_super,items#accessory-price_super,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إكسسوار,حد الطلب,morv/infra/items.py,121,visible_fields/accessory/min_qty,items#accessory-min_qty,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إكسسوار,مكان التخزين,morv/infra/items.py,121,visible_fields/accessory/loc,items#accessory-loc,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إكسسوار,مدة الضمان (شهر),morv/infra/items.py,121,visible_fields/accessory/war,items#accessory-war,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إكسسوار,الحالة,morv/infra/items.py,121,visible_fields/accessory/cond,items#accessory-cond,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إكسسوار,ملاحظات,morv/infra/items.py,121,visible_fields/accessory/notes,items#accessory-notes,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة إكسسوار,بلد العلامة,morv/infra/items.py,121,visible_fields/accessory/brand_country,items#accessory-brand_country,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة خدمة,اسم الصنف,morv/infra/items.py,121,visible_fields/service/name,items#service-name,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة خدمة,الكود الداخلي,morv/infra/items.py,121,visible_fields/service/code,items#service-code,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة خدمة,سعر القطاعي,morv/infra/items.py,121,visible_fields/service/price_retail,items#service-price_retail,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة خدمة,الباركود,morv/infra/items.py,121,visible_fields/service/barcode,items#service-barcode,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة خدمة,سعر الجملة,morv/infra/items.py,121,visible_fields/service/price_wholesale,items#service-price_wholesale,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة خدمة,سعر جملة الجملة,morv/infra/items.py,121,visible_fields/service/price_super,items#service-price_super,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة خدمة,ملاحظات,morv/infra/items.py,121,visible_fields/service/notes,items#service-notes,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة خدمة,مدة التنفيذ (دقيقة),morv/infra/items.py,121,visible_fields/service/dur,items#service-dur,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491
+حقل بطاقة خدمة,تُحسب لكل,morv/infra/items.py,121,visible_fields/service/per,items#service-per,قراءة تعريف الحقل من قاعدة تجريبية وحفظ بطاقة النوع، دون اختبار كل قيمة,b8439f4c11455887b6a49095eaa0bb466f618491

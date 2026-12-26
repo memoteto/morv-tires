@@ -10,6 +10,10 @@ Open http://127.0.0.1:8765/morv-manual.html. No application install, account, da
 
 The single-file HTML embeds CSS and JavaScript, including the offline navigation, search, theme and print controls. Edit the source fragments in `src/` and regenerate with `python3 user-manual/build.py`. Run `python3 user-manual/check.py --check-repo` to check fragment links and report catalog coverage. The optional example scripts in `tools/` require the application's Python environment and use temporary databases; their results must be verified independently.
 
+See [REVIEW.md](REVIEW.md) for current measurements. Earlier counts below describe historical checkpoints.
+
+## Historical notes
+
 This consolidated guide includes 83 pages (45 guide pages + 38 report
 pages). The application source baselines are documented below. Examples and
 journal entries were run on fictional data (`tools/scenario.py` and
