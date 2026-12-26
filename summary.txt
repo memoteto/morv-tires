@@ -1,0 +1,912 @@
+SCREEN 1366x768: available 1366x768
+SCREEN 1920x1080: available 1920x1080
+SCREEN 1093x614: available 1093x614
+CLIPPED form_purchase_vat_exclusive_no_freight_1366x768_light: window [1366, 728]: button '%' at (913,724) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_no_freight_summary_1366x768_light: window [1366, 728]: button '%' at (913,724) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_freight_1366x768_light: window [1366, 728]: button '%' at (913,724) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_freight_summary_1366x768_light: window [1366, 728]: button '%' at (913,724) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_details_1366x768_light: window [1366, 728]: button '−' at (813,727) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_details_1366x768_light: window [1366, 728]: button '+' at (698,727) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_details_1366x768_light: window [1366, 728]: button '%' at (913,773) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_details_1366x768_light: window [1366, 728]: button '−' at (813,821) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_details_1366x768_light: window [1366, 728]: button '+' at (698,821) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_details_1366x768_light: window [1366, 728]: button '%' at (913,865) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_detail_lines_1366x768_light: window [1366, 728]: button '−' at (813,727) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_detail_lines_1366x768_light: window [1366, 728]: button '+' at (698,727) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_detail_lines_1366x768_light: window [1366, 728]: button '%' at (913,773) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_detail_lines_1366x768_light: window [1366, 728]: button '−' at (813,821) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_detail_lines_1366x768_light: window [1366, 728]: button '+' at (698,821) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_detail_lines_1366x768_light: window [1366, 728]: button '%' at (913,865) 30x30 - inside a scroll area (reachable by scrolling)
+TABLE-SCROLL page_treasury_preview_1366x768_light: QTableView needs 1074px in 640px
+TABLE-SCROLL page_settings_tab_item_fields_1366x768_light: QTableWidget needs 1066px in 1066px
+CLIPPED page_settings_tab_printing_1366x768_light: window [1366, 728]: button 'إدارة البنود' at (979,747) 104x40 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_printing_1366x768_light: window [1366, 728]: button 'معاينة كاملة' at (322,741) 113x40 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_printing_1366x768_light: window [1366, 728]: button 'طباعة صفحة تجريبية' at (155,741) 159x40 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_contract_preview_1366x768_light: window [1366, 728]: button 'إدارة البنود' at (979,747) 104x40 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_contract_preview_1366x768_light: window [1366, 728]: button 'معاينة كاملة' at (322,741) 113x40 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_contract_preview_1366x768_light: window [1366, 728]: button 'طباعة صفحة تجريبية' at (155,741) 159x40 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_email_1366x768_light: window [1366, 728]: button 'حذف كلمة المرور المحفوظة' at (892,729) 191x40 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_light: window [1366, 728]: button 'اعتماد عقود التقسيط' at (75,721) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_light: window [1366, 728]: button 'سندات قبض العملاء وعكسها' at (75,748) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_light: window [1366, 728]: button 'إضافة وتعديل الموردين' at (75,831) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_light: window [1366, 728]: button 'إضافة وتعديل الأصناف' at (75,858) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_light: window [1366, 728]: button 'تعديل أسعار البيع' at (75,885) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_light: window [1366, 728]: button 'رؤية التكلفة والهامش' at (75,912) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_light: window [1366, 728]: button 'عرض طلبات عروض الأسعار وإصدارات الموردين' at (75,939) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_light: window [1366, 728]: button 'إنشاء وتعديل طلبات عروض الأسعار' at (75,966) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_light: window [1366, 728]: button 'تسجيل وسحب عروض أسعار الموردين' at (75,993) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_light: window [1366, 728]: button 'إلغاء طلبات عروض الأسعار' at (75,1020) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_light: window [1366, 728]: button 'مقارنة عروض الموردين واعتماد خطة الشراء' at (75,1047) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_light: window [1366, 728]: button 'عرض طلبات الشراء' at (75,1074) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_light: window [1366, 728]: button 'إنشاء وتعديل طلبات الشراء' at (75,1101) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_light: window [1366, 728]: button 'ترحيل فواتير الشراء واستلام البضاعة' at (75,1128) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_light: window [1366, 728]: button 'اختيار دفعة DOT غير الأقدم عند الصرف' at (75,1155) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_light: window [1366, 728]: button 'تسوية الجرد (زيادة وعجز) وعكسها' at (75,1182) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_light: window [1366, 728]: button 'الاطلاع على الخزينة وحركة الأموال' at (75,1265) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_light: window [1366, 728]: button 'تسجيل حركات الخزينة وإدارة الشركاء' at (75,1292) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_light: window [1366, 728]: button 'الاطلاع على التقارير المالية' at (75,1319) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_light: window [1366, 728]: button 'حصص الشركاء وتوزيع الأرباح' at (75,1346) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_light: window [1366, 728]: button 'قفل الفترة المالية وفتحها' at (75,1373) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_light: window [1366, 728]: button 'إقفال الصندوق اليومي وإلغاء الإقفال' at (75,1400) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_light: window [1366, 728]: button 'إدخال الأرصدة الافتتاحية وعكسها' at (75,1427) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_light: window [1366, 728]: button 'إعداد مستند تقييم المخزون بصافي القيمة البيعية' at (75,1510) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_light: window [1366, 728]: button 'اعتماد مستند تقييم المخزون أو رفضه' at (75,1537) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_light: window [1366, 728]: button 'إبطال مستند تقييم مخزون مرحّل' at (75,1564) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_light: window [1366, 728]: button 'تصرفات المخزون المعيب: انخفاض واسترداد وغيرها' at (75,1591) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_light: window [1366, 728]: button 'تصنيف المخزون المعيب (بانتظار الفحص، تجميلي، سلامة)' at (75,1618) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_light: window [1366, 728]: button 'عكس تصرف في المخزون المعيب' at (75,1645) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_light: window [1366, 728]: button 'ترحيل أرصدة المخزون المعيب القديمة إلى سجل القطع' at (75,1672) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_light: window [1366, 728]: button 'المستخدمون والصلاحيات' at (75,1699) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_light: window [1366, 728]: button 'الإعدادات العامة' at (75,1726) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_light: window [1366, 728]: button 'التواصل عبر واتساب' at (75,1753) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_light: window [1366, 728]: button 'إعدادات حساب البريد الإلكتروني (للمدير فقط)' at (75,1780) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_light: window [1366, 728]: button 'إرسال المستندات بالبريد الإلكتروني' at (75,1807) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_light: window [1366, 728]: button 'تعديل الإعدادات الضريبية (للمدير فقط)' at (75,1834) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_light: window [1366, 728]: button 'الاستعادة من نسخة احتياطية' at (75,1861) 648x21 - inside a scroll area (reachable by scrolling)
+TABLE-SCROLL page_installments_reminder_action_diagnostic_1366x768_light: QTableView needs 1074px in 640px
+TABLE-SCROLL page_installments_reminder_action_1366x768_light: QTableView needs 1074px in 640px
+TABLE-SCROLL page_installments_receipt_action_1366x768_light: QTableView needs 1074px in 640px
+CLIPPED form_purchase_vat_exclusive_no_freight_1366x768_dark: window [1366, 728]: button '%' at (913,724) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_no_freight_summary_1366x768_dark: window [1366, 728]: button '%' at (913,724) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_freight_1366x768_dark: window [1366, 728]: button '%' at (913,724) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_freight_summary_1366x768_dark: window [1366, 728]: button '%' at (913,724) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_details_1366x768_dark: window [1366, 728]: button '−' at (813,727) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_details_1366x768_dark: window [1366, 728]: button '+' at (698,727) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_details_1366x768_dark: window [1366, 728]: button '%' at (913,773) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_details_1366x768_dark: window [1366, 728]: button '−' at (813,821) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_details_1366x768_dark: window [1366, 728]: button '+' at (698,821) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_details_1366x768_dark: window [1366, 728]: button '%' at (913,865) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_detail_lines_1366x768_dark: window [1366, 728]: button '−' at (813,727) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_detail_lines_1366x768_dark: window [1366, 728]: button '+' at (698,727) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_detail_lines_1366x768_dark: window [1366, 728]: button '%' at (913,773) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_detail_lines_1366x768_dark: window [1366, 728]: button '−' at (813,821) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_detail_lines_1366x768_dark: window [1366, 728]: button '+' at (698,821) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_detail_lines_1366x768_dark: window [1366, 728]: button '%' at (913,865) 30x30 - inside a scroll area (reachable by scrolling)
+TABLE-SCROLL page_treasury_preview_1366x768_dark: QTableView needs 1066px in 632px
+CLIPPED page_settings_tab_printing_1366x768_dark: window [1366, 728]: button 'إدارة البنود' at (979,747) 104x40 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_printing_1366x768_dark: window [1366, 728]: button 'معاينة كاملة' at (322,741) 113x40 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_printing_1366x768_dark: window [1366, 728]: button 'طباعة صفحة تجريبية' at (155,741) 159x40 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_contract_preview_1366x768_dark: window [1366, 728]: button 'إدارة البنود' at (979,747) 104x40 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_contract_preview_1366x768_dark: window [1366, 728]: button 'معاينة كاملة' at (322,741) 113x40 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_contract_preview_1366x768_dark: window [1366, 728]: button 'طباعة صفحة تجريبية' at (155,741) 159x40 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_email_1366x768_dark: window [1366, 728]: button 'حذف كلمة المرور المحفوظة' at (892,729) 191x40 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_dark: window [1366, 728]: button 'اعتماد عقود التقسيط' at (75,721) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_dark: window [1366, 728]: button 'سندات قبض العملاء وعكسها' at (75,748) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_dark: window [1366, 728]: button 'إضافة وتعديل الموردين' at (75,831) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_dark: window [1366, 728]: button 'إضافة وتعديل الأصناف' at (75,858) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_dark: window [1366, 728]: button 'تعديل أسعار البيع' at (75,885) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_dark: window [1366, 728]: button 'رؤية التكلفة والهامش' at (75,912) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_dark: window [1366, 728]: button 'عرض طلبات عروض الأسعار وإصدارات الموردين' at (75,939) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_dark: window [1366, 728]: button 'إنشاء وتعديل طلبات عروض الأسعار' at (75,966) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_dark: window [1366, 728]: button 'تسجيل وسحب عروض أسعار الموردين' at (75,993) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_dark: window [1366, 728]: button 'إلغاء طلبات عروض الأسعار' at (75,1020) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_dark: window [1366, 728]: button 'مقارنة عروض الموردين واعتماد خطة الشراء' at (75,1047) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_dark: window [1366, 728]: button 'عرض طلبات الشراء' at (75,1074) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_dark: window [1366, 728]: button 'إنشاء وتعديل طلبات الشراء' at (75,1101) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_dark: window [1366, 728]: button 'ترحيل فواتير الشراء واستلام البضاعة' at (75,1128) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_dark: window [1366, 728]: button 'اختيار دفعة DOT غير الأقدم عند الصرف' at (75,1155) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_dark: window [1366, 728]: button 'تسوية الجرد (زيادة وعجز) وعكسها' at (75,1182) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_dark: window [1366, 728]: button 'الاطلاع على الخزينة وحركة الأموال' at (75,1265) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_dark: window [1366, 728]: button 'تسجيل حركات الخزينة وإدارة الشركاء' at (75,1292) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_dark: window [1366, 728]: button 'الاطلاع على التقارير المالية' at (75,1319) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_dark: window [1366, 728]: button 'حصص الشركاء وتوزيع الأرباح' at (75,1346) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_dark: window [1366, 728]: button 'قفل الفترة المالية وفتحها' at (75,1373) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_dark: window [1366, 728]: button 'إقفال الصندوق اليومي وإلغاء الإقفال' at (75,1400) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_dark: window [1366, 728]: button 'إدخال الأرصدة الافتتاحية وعكسها' at (75,1427) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_dark: window [1366, 728]: button 'إعداد مستند تقييم المخزون بصافي القيمة البيعية' at (75,1510) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_dark: window [1366, 728]: button 'اعتماد مستند تقييم المخزون أو رفضه' at (75,1537) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_dark: window [1366, 728]: button 'إبطال مستند تقييم مخزون مرحّل' at (75,1564) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_dark: window [1366, 728]: button 'تصرفات المخزون المعيب: انخفاض واسترداد وغيرها' at (75,1591) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_dark: window [1366, 728]: button 'تصنيف المخزون المعيب (بانتظار الفحص، تجميلي، سلامة)' at (75,1618) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_dark: window [1366, 728]: button 'عكس تصرف في المخزون المعيب' at (75,1645) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_dark: window [1366, 728]: button 'ترحيل أرصدة المخزون المعيب القديمة إلى سجل القطع' at (75,1672) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_dark: window [1366, 728]: button 'المستخدمون والصلاحيات' at (75,1699) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_dark: window [1366, 728]: button 'الإعدادات العامة' at (75,1726) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_dark: window [1366, 728]: button 'التواصل عبر واتساب' at (75,1753) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_dark: window [1366, 728]: button 'إعدادات حساب البريد الإلكتروني (للمدير فقط)' at (75,1780) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_dark: window [1366, 728]: button 'إرسال المستندات بالبريد الإلكتروني' at (75,1807) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_dark: window [1366, 728]: button 'تعديل الإعدادات الضريبية (للمدير فقط)' at (75,1834) 648x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1366x768_dark: window [1366, 728]: button 'الاستعادة من نسخة احتياطية' at (75,1861) 648x21 - inside a scroll area (reachable by scrolling)
+TABLE-SCROLL page_installments_reminder_action_diagnostic_1366x768_dark: QTableView needs 1074px in 640px
+TABLE-SCROLL page_installments_reminder_action_1366x768_dark: QTableView needs 1074px in 640px
+TABLE-SCROLL page_installments_receipt_action_1366x768_dark: QTableView needs 1074px in 640px
+CLIPPED page_settings_tab_users_1920x1080_light: window [1920, 1040]: button 'المستخدمون والصلاحيات' at (75,1020) 580x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1920x1080_light: window [1920, 1040]: button 'الإعدادات العامة' at (75,1047) 580x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1920x1080_light: window [1920, 1040]: button 'التواصل عبر واتساب' at (75,1074) 580x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1920x1080_light: window [1920, 1040]: button 'إعدادات حساب البريد الإلكتروني (للمدير فقط)' at (75,1101) 580x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1920x1080_light: window [1920, 1040]: button 'إرسال المستندات بالبريد الإلكتروني' at (75,1128) 580x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1920x1080_light: window [1920, 1040]: button 'تعديل الإعدادات الضريبية (للمدير فقط)' at (75,1155) 580x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1920x1080_light: window [1920, 1040]: button 'الاستعادة من نسخة احتياطية' at (75,1182) 580x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1920x1080_dark: window [1920, 1040]: button 'المستخدمون والصلاحيات' at (75,1020) 580x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1920x1080_dark: window [1920, 1040]: button 'الإعدادات العامة' at (75,1047) 580x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1920x1080_dark: window [1920, 1040]: button 'التواصل عبر واتساب' at (75,1074) 580x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1920x1080_dark: window [1920, 1040]: button 'إعدادات حساب البريد الإلكتروني (للمدير فقط)' at (75,1101) 580x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1920x1080_dark: window [1920, 1040]: button 'إرسال المستندات بالبريد الإلكتروني' at (75,1128) 580x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1920x1080_dark: window [1920, 1040]: button 'تعديل الإعدادات الضريبية (للمدير فقط)' at (75,1155) 580x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1920x1080_dark: window [1920, 1040]: button 'الاستعادة من نسخة احتياطية' at (75,1182) 580x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_1093x614_light: window [1093, 574]: button 'تقسيم الدفع على وسيلتين' at (52,547) 162x28 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_vat_inclusive_1093x614_light: window [1093, 574]: button 'بيانات الفاتورة والعميل' at (791,-137) 155x34 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_vat_inclusive_1093x614_light: window [1093, 574]: button 'تفاصيل المركبة والملاحظة' at (613,-137) 176x34 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_vat_inclusive_1093x614_light: window [1093, 574]: button 'تقسيم الدفع على وسيلتين' at (52,578) 162x28 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_vat_inclusive_1093x614_light: window [1093, 574]: button '⁦12,600.00⁩' at (517,721) 447x32 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_vat_inclusive_1093x614_light: window [1093, 574]: button '⁦13,000.00⁩' at (65,721) 446x32 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_vat_exclusive_1093x614_light: window [1093, 574]: button 'بيانات الفاتورة والعميل' at (791,-137) 155x34 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_vat_exclusive_1093x614_light: window [1093, 574]: button 'تفاصيل المركبة والملاحظة' at (613,-137) 176x34 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_vat_exclusive_1093x614_light: window [1093, 574]: button 'تقسيم الدفع على وسيلتين' at (52,578) 162x28 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_vat_exclusive_1093x614_light: window [1093, 574]: button '⁦14,400.00⁩' at (517,721) 447x32 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_vat_exclusive_1093x614_light: window [1093, 574]: button '⁦14,500.00⁩' at (65,721) 446x32 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_accessory_1093x614_light: window [1093, 574]: button 'بيانات الفاتورة والعميل' at (791,-137) 155x34 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_accessory_1093x614_light: window [1093, 574]: button 'تفاصيل المركبة والملاحظة' at (613,-137) 176x34 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_old_battery_empty_1093x614_light: window [1093, 574]: button 'بيانات الفاتورة والعميل' at (791,-137) 155x34 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_old_battery_empty_1093x614_light: window [1093, 574]: button 'تفاصيل المركبة والملاحظة' at (613,-137) 176x34 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_old_battery_filled_1093x614_light: window [1093, 574]: button 'بيانات الفاتورة والعميل' at (791,-137) 155x34 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_old_battery_filled_1093x614_light: window [1093, 574]: button 'تفاصيل المركبة والملاحظة' at (613,-137) 176x34 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_trade_in_1093x614_light: window [1093, 574]: button 'بيانات الفاتورة والعميل' at (791,-137) 155x34 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_trade_in_1093x614_light: window [1093, 574]: button 'تفاصيل المركبة والملاحظة' at (613,-137) 176x34 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_trade_in_1093x614_light: window [1093, 574]: button '⁦2,000.00⁩' at (65,574) 899x32 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_lots_1093x614_light: window [1093, 574]: button 'بيانات الفاتورة والعميل' at (791,-137) 155x34 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_lots_1093x614_light: window [1093, 574]: button 'تفاصيل المركبة والملاحظة' at (613,-137) 176x34 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_no_freight_1093x614_light: window [1093, 574]: button '%' at (812,594) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_no_freight_1093x614_light: window [1093, 574]: button '−' at (457,642) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_no_freight_1093x614_light: window [1093, 574]: button '+' at (342,642) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_no_freight_1093x614_light: window [1093, 574]: button '%' at (812,724) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_no_freight_1093x614_light: window [1093, 574]: button 'ج.م' at (44,943) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_no_freight_summary_1093x614_light: window [1093, 574]: button 'المورد والفاتورة' at (839,-438) 115x34 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_no_freight_summary_1093x614_light: window [1093, 574]: button 'تفاصيل الفاتورة والملاحظة ●' at (650,-438) 187x34 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_no_freight_summary_1093x614_light: window [1093, 574]: button 'صنف جديد' at (44,-198) 91x40 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_no_freight_summary_1093x614_light: window [1093, 574]: button '−' at (457,-101) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_no_freight_summary_1093x614_light: window [1093, 574]: button '+' at (342,-101) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_no_freight_summary_1093x614_light: window [1093, 574]: button '%' at (812,-19) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_freight_1093x614_light: window [1093, 574]: button '%' at (812,594) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_freight_1093x614_light: window [1093, 574]: button '−' at (457,642) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_freight_1093x614_light: window [1093, 574]: button '+' at (342,642) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_freight_1093x614_light: window [1093, 574]: button '%' at (812,724) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_freight_1093x614_light: window [1093, 574]: button 'ج.م' at (44,943) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_freight_summary_1093x614_light: window [1093, 574]: button 'المورد والفاتورة' at (839,-517) 115x34 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_freight_summary_1093x614_light: window [1093, 574]: button 'تفاصيل الفاتورة والملاحظة ●' at (650,-517) 187x34 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_freight_summary_1093x614_light: window [1093, 574]: button 'صنف جديد' at (44,-277) 91x40 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_freight_summary_1093x614_light: window [1093, 574]: button '−' at (457,-180) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_freight_summary_1093x614_light: window [1093, 574]: button '+' at (342,-180) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_freight_summary_1093x614_light: window [1093, 574]: button '%' at (812,-98) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_freight_summary_1093x614_light: window [1093, 574]: button '−' at (457,-50) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_freight_summary_1093x614_light: window [1093, 574]: button '+' at (342,-50) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_no_freight_1093x614_light: window [1093, 574]: button '%' at (812,556) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_no_freight_1093x614_light: window [1093, 574]: button '−' at (457,604) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_no_freight_1093x614_light: window [1093, 574]: button '+' at (342,604) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_no_freight_1093x614_light: window [1093, 574]: button '%' at (812,648) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_no_freight_1093x614_light: window [1093, 574]: button 'ج.م' at (44,837) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_no_freight_summary_1093x614_light: window [1093, 574]: button 'المورد والفاتورة' at (839,-332) 115x34 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_no_freight_summary_1093x614_light: window [1093, 574]: button 'تفاصيل الفاتورة والملاحظة ●' at (650,-332) 187x34 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_no_freight_summary_1093x614_light: window [1093, 574]: button 'صنف جديد' at (44,-92) 91x40 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_freight_1093x614_light: window [1093, 574]: button '%' at (812,556) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_freight_1093x614_light: window [1093, 574]: button '−' at (457,604) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_freight_1093x614_light: window [1093, 574]: button '+' at (342,604) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_freight_1093x614_light: window [1093, 574]: button '%' at (812,648) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_freight_1093x614_light: window [1093, 574]: button 'ج.م' at (44,867) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_freight_summary_1093x614_light: window [1093, 574]: button 'المورد والفاتورة' at (839,-441) 115x34 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_freight_summary_1093x614_light: window [1093, 574]: button 'تفاصيل الفاتورة والملاحظة ●' at (650,-441) 187x34 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_freight_summary_1093x614_light: window [1093, 574]: button 'صنف جديد' at (44,-201) 91x40 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_freight_summary_1093x614_light: window [1093, 574]: button '−' at (457,-104) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_freight_summary_1093x614_light: window [1093, 574]: button '+' at (342,-104) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_freight_summary_1093x614_light: window [1093, 574]: button '%' at (812,-60) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_freight_summary_1093x614_light: window [1093, 574]: button '−' at (457,-12) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_freight_summary_1093x614_light: window [1093, 574]: button '+' at (342,-12) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_details_1093x614_light: window [1093, 574]: button 'المورد والفاتورة' at (839,-62) 115x34 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_details_1093x614_light: window [1093, 574]: button 'تفاصيل الفاتورة والملاحظة ●' at (650,-62) 187x34 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_details_1093x614_light: window [1093, 574]: button '−' at (457,582) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_details_1093x614_light: window [1093, 574]: button '+' at (342,582) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_details_1093x614_light: window [1093, 574]: button '%' at (812,626) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_details_1093x614_light: window [1093, 574]: button 'ج.م' at (44,845) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_detail_lines_1093x614_light: window [1093, 574]: button 'المورد والفاتورة' at (839,-62) 115x34 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_detail_lines_1093x614_light: window [1093, 574]: button 'تفاصيل الفاتورة والملاحظة ●' at (650,-62) 187x34 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_detail_lines_1093x614_light: window [1093, 574]: button '−' at (457,582) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_detail_lines_1093x614_light: window [1093, 574]: button '+' at (342,582) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_detail_lines_1093x614_light: window [1093, 574]: button '%' at (812,626) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_detail_lines_1093x614_light: window [1093, 574]: button 'ج.م' at (44,845) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_accessory_1093x614_light: window [1093, 574]: button 'ج.م' at (44,654) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_1093x614_light: window [1093, 574]: button 'تفضيلات البرنامج' at (51,543) 438x40 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_sidebar_open_1093x614_light: window [1093, 574]: button 'تفضيلات البرنامج' at (51,543) 352x40 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_printing_1093x614_light: window [1093, 574]: button 'إدارة البنود' at (878,747) 104x40 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_printing_1093x614_light: window [1093, 574]: button 'معاينة كاملة' at (281,741) 113x40 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_printing_1093x614_light: window [1093, 574]: button 'طباعة صفحة تجريبية' at (114,741) 159x40 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_contract_preview_1093x614_light: window [1093, 574]: button 'إدارة البنود' at (878,747) 104x40 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_contract_preview_1093x614_light: window [1093, 574]: button 'معاينة كاملة' at (281,741) 113x40 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_contract_preview_1093x614_light: window [1093, 574]: button 'طباعة صفحة تجريبية' at (114,741) 159x40 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_whatsapp_1093x614_light: window [1093, 574]: button 'رصيد افتتاحي عميل' at (764,566) 218x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_whatsapp_1093x614_light: window [1093, 574]: button 'رصيد افتتاحي مورد' at (535,566) 217x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_whatsapp_1093x614_light: window [1093, 574]: button 'إعادة تحميل المحفوظ' at (819,714) 163x40 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_email_1093x614_light: window [1093, 574]: button 'حفظ كلمة المرور المدخلة على هذا الجهاز' at (535,629) 447x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_email_1093x614_light: window [1093, 574]: button 'اختبار الاتصال' at (862,683) 120x40 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_email_1093x614_light: window [1093, 574]: button 'حذف كلمة المرور المحفوظة' at (791,729) 191x40 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'استعادة عروض المبيعات من الأرشيف والمحذوفات' at (75,559) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'ترحيل مرتجعات البيع' at (75,586) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'البيع بسعر غير أسعار الفئات' at (75,613) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'منح خصم على الفاتورة (بحد أقصى نسبة)' at (75,640) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'البيع بأقل من التكلفة' at (75,667) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'استلام القديم وتقييمه وبيعه' at (75,694) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'اعتماد عقود التقسيط' at (75,721) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'سندات قبض العملاء وعكسها' at (75,748) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'إضافة وتعديل الموردين' at (75,831) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'إضافة وتعديل الأصناف' at (75,858) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'تعديل أسعار البيع' at (75,885) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'رؤية التكلفة والهامش' at (75,912) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'عرض طلبات عروض الأسعار وإصدارات الموردين' at (75,939) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'إنشاء وتعديل طلبات عروض الأسعار' at (75,966) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'تسجيل وسحب عروض أسعار الموردين' at (75,993) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'إلغاء طلبات عروض الأسعار' at (75,1020) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'مقارنة عروض الموردين واعتماد خطة الشراء' at (75,1047) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'عرض طلبات الشراء' at (75,1074) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'إنشاء وتعديل طلبات الشراء' at (75,1101) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'ترحيل فواتير الشراء واستلام البضاعة' at (75,1128) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'اختيار دفعة DOT غير الأقدم عند الصرف' at (75,1155) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'تسوية الجرد (زيادة وعجز) وعكسها' at (75,1182) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'الاطلاع على الخزينة وحركة الأموال' at (75,1265) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'تسجيل حركات الخزينة وإدارة الشركاء' at (75,1292) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'الاطلاع على التقارير المالية' at (75,1319) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'حصص الشركاء وتوزيع الأرباح' at (75,1346) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'قفل الفترة المالية وفتحها' at (75,1373) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'إقفال الصندوق اليومي وإلغاء الإقفال' at (75,1400) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'إدخال الأرصدة الافتتاحية وعكسها' at (75,1427) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'إعداد مستند تقييم المخزون بصافي القيمة البيعية' at (75,1510) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'اعتماد مستند تقييم المخزون أو رفضه' at (75,1537) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'إبطال مستند تقييم مخزون مرحّل' at (75,1564) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'تصرفات المخزون المعيب: انخفاض واسترداد وغيرها' at (75,1591) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'تصنيف المخزون المعيب (بانتظار الفحص، تجميلي، سلامة)' at (75,1618) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'عكس تصرف في المخزون المعيب' at (75,1645) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'ترحيل أرصدة المخزون المعيب القديمة إلى سجل القطع' at (75,1672) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'المستخدمون والصلاحيات' at (75,1699) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'الإعدادات العامة' at (75,1726) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'التواصل عبر واتساب' at (75,1753) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'إعدادات حساب البريد الإلكتروني (للمدير فقط)' at (75,1780) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'إرسال المستندات بالبريد الإلكتروني' at (75,1807) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'تعديل الإعدادات الضريبية (للمدير فقط)' at (75,1834) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_light: window [1093, 574]: button 'الاستعادة من نسخة احتياطية' at (75,1861) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_drafts_1093x614_light: window [1093, 574]: button 'بيانات الفاتورة والعميل' at (791,-137) 155x34 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_drafts_1093x614_light: window [1093, 574]: button 'تفاصيل المركبة والملاحظة' at (613,-137) 176x34 - inside a scroll area (reachable by scrolling)
+TABLE-SCROLL page_reports_count_variances_top_1093x614_light: QTableView needs 995px in 973px
+TABLE-SCROLL page_reports_count_variances_mid_1093x614_light: QTableView needs 995px in 973px
+TABLE-SCROLL page_reports_count_variances_end_1093x614_light: QTableView needs 995px in 973px
+CLIPPED w67_pos_success_1093x614_light: window [1093, 574]: button 'بيانات الفاتورة والعميل' at (791,-137) 155x34 - inside a scroll area (reachable by scrolling)
+CLIPPED w67_pos_success_1093x614_light: window [1093, 574]: button 'تفاصيل المركبة والملاحظة' at (613,-137) 176x34 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_1093x614_dark: window [1093, 574]: button 'تقسيم الدفع على وسيلتين' at (52,547) 162x28 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_vat_inclusive_1093x614_dark: window [1093, 574]: button 'بيانات الفاتورة والعميل' at (791,-137) 155x34 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_vat_inclusive_1093x614_dark: window [1093, 574]: button 'تفاصيل المركبة والملاحظة' at (613,-137) 176x34 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_vat_inclusive_1093x614_dark: window [1093, 574]: button 'تقسيم الدفع على وسيلتين' at (52,578) 162x28 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_vat_inclusive_1093x614_dark: window [1093, 574]: button '⁦11,900.00⁩' at (517,721) 447x32 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_vat_inclusive_1093x614_dark: window [1093, 574]: button '⁦12,000.00⁩' at (65,721) 446x32 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_vat_exclusive_1093x614_dark: window [1093, 574]: button 'بيانات الفاتورة والعميل' at (791,-137) 155x34 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_vat_exclusive_1093x614_dark: window [1093, 574]: button 'تفاصيل المركبة والملاحظة' at (613,-137) 176x34 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_vat_exclusive_1093x614_dark: window [1093, 574]: button 'تقسيم الدفع على وسيلتين' at (52,578) 162x28 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_vat_exclusive_1093x614_dark: window [1093, 574]: button '⁦13,600.00⁩' at (517,721) 447x32 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_vat_exclusive_1093x614_dark: window [1093, 574]: button '⁦14,000.00⁩' at (65,721) 446x32 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_accessory_1093x614_dark: window [1093, 574]: button 'بيانات الفاتورة والعميل' at (791,-137) 155x34 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_accessory_1093x614_dark: window [1093, 574]: button 'تفاصيل المركبة والملاحظة' at (613,-137) 176x34 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_old_battery_empty_1093x614_dark: window [1093, 574]: button 'بيانات الفاتورة والعميل' at (791,-137) 155x34 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_old_battery_empty_1093x614_dark: window [1093, 574]: button 'تفاصيل المركبة والملاحظة' at (613,-137) 176x34 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_old_battery_filled_1093x614_dark: window [1093, 574]: button 'بيانات الفاتورة والعميل' at (791,-137) 155x34 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_old_battery_filled_1093x614_dark: window [1093, 574]: button 'تفاصيل المركبة والملاحظة' at (613,-137) 176x34 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_trade_in_1093x614_dark: window [1093, 574]: button 'بيانات الفاتورة والعميل' at (791,-137) 155x34 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_trade_in_1093x614_dark: window [1093, 574]: button 'تفاصيل المركبة والملاحظة' at (613,-137) 176x34 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_trade_in_1093x614_dark: window [1093, 574]: button '⁦2,000.00⁩' at (65,574) 899x32 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_lots_1093x614_dark: window [1093, 574]: button 'بيانات الفاتورة والعميل' at (791,-137) 155x34 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_lots_1093x614_dark: window [1093, 574]: button 'تفاصيل المركبة والملاحظة' at (613,-137) 176x34 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_no_freight_1093x614_dark: window [1093, 574]: button '%' at (812,594) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_no_freight_1093x614_dark: window [1093, 574]: button '−' at (457,642) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_no_freight_1093x614_dark: window [1093, 574]: button '+' at (342,642) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_no_freight_1093x614_dark: window [1093, 574]: button '%' at (812,724) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_no_freight_1093x614_dark: window [1093, 574]: button 'ج.م' at (44,943) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_no_freight_summary_1093x614_dark: window [1093, 574]: button 'المورد والفاتورة' at (839,-438) 115x34 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_no_freight_summary_1093x614_dark: window [1093, 574]: button 'تفاصيل الفاتورة والملاحظة ●' at (650,-438) 187x34 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_no_freight_summary_1093x614_dark: window [1093, 574]: button 'صنف جديد' at (44,-198) 91x40 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_no_freight_summary_1093x614_dark: window [1093, 574]: button '−' at (457,-101) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_no_freight_summary_1093x614_dark: window [1093, 574]: button '+' at (342,-101) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_no_freight_summary_1093x614_dark: window [1093, 574]: button '%' at (812,-19) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_freight_1093x614_dark: window [1093, 574]: button '%' at (812,594) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_freight_1093x614_dark: window [1093, 574]: button '−' at (457,642) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_freight_1093x614_dark: window [1093, 574]: button '+' at (342,642) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_freight_1093x614_dark: window [1093, 574]: button '%' at (812,724) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_freight_1093x614_dark: window [1093, 574]: button 'ج.م' at (44,943) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_freight_summary_1093x614_dark: window [1093, 574]: button 'المورد والفاتورة' at (839,-517) 115x34 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_freight_summary_1093x614_dark: window [1093, 574]: button 'تفاصيل الفاتورة والملاحظة ●' at (650,-517) 187x34 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_freight_summary_1093x614_dark: window [1093, 574]: button 'صنف جديد' at (44,-277) 91x40 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_freight_summary_1093x614_dark: window [1093, 574]: button '−' at (457,-180) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_freight_summary_1093x614_dark: window [1093, 574]: button '+' at (342,-180) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_freight_summary_1093x614_dark: window [1093, 574]: button '%' at (812,-98) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_freight_summary_1093x614_dark: window [1093, 574]: button '−' at (457,-50) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_exclusive_freight_summary_1093x614_dark: window [1093, 574]: button '+' at (342,-50) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_no_freight_1093x614_dark: window [1093, 574]: button '%' at (812,556) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_no_freight_1093x614_dark: window [1093, 574]: button '−' at (457,604) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_no_freight_1093x614_dark: window [1093, 574]: button '+' at (342,604) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_no_freight_1093x614_dark: window [1093, 574]: button '%' at (812,648) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_no_freight_1093x614_dark: window [1093, 574]: button 'ج.م' at (44,837) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_no_freight_summary_1093x614_dark: window [1093, 574]: button 'المورد والفاتورة' at (839,-332) 115x34 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_no_freight_summary_1093x614_dark: window [1093, 574]: button 'تفاصيل الفاتورة والملاحظة ●' at (650,-332) 187x34 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_no_freight_summary_1093x614_dark: window [1093, 574]: button 'صنف جديد' at (44,-92) 91x40 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_freight_1093x614_dark: window [1093, 574]: button '%' at (812,556) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_freight_1093x614_dark: window [1093, 574]: button '−' at (457,604) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_freight_1093x614_dark: window [1093, 574]: button '+' at (342,604) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_freight_1093x614_dark: window [1093, 574]: button '%' at (812,648) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_freight_1093x614_dark: window [1093, 574]: button 'ج.م' at (44,867) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_freight_summary_1093x614_dark: window [1093, 574]: button 'المورد والفاتورة' at (839,-441) 115x34 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_freight_summary_1093x614_dark: window [1093, 574]: button 'تفاصيل الفاتورة والملاحظة ●' at (650,-441) 187x34 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_freight_summary_1093x614_dark: window [1093, 574]: button 'صنف جديد' at (44,-201) 91x40 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_freight_summary_1093x614_dark: window [1093, 574]: button '−' at (457,-104) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_freight_summary_1093x614_dark: window [1093, 574]: button '+' at (342,-104) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_freight_summary_1093x614_dark: window [1093, 574]: button '%' at (812,-60) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_freight_summary_1093x614_dark: window [1093, 574]: button '−' at (457,-12) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_inclusive_freight_summary_1093x614_dark: window [1093, 574]: button '+' at (342,-12) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_details_1093x614_dark: window [1093, 574]: button 'المورد والفاتورة' at (839,-62) 115x34 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_details_1093x614_dark: window [1093, 574]: button 'تفاصيل الفاتورة والملاحظة ●' at (650,-62) 187x34 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_details_1093x614_dark: window [1093, 574]: button '−' at (457,582) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_details_1093x614_dark: window [1093, 574]: button '+' at (342,582) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_details_1093x614_dark: window [1093, 574]: button '%' at (812,626) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_details_1093x614_dark: window [1093, 574]: button 'ج.م' at (44,845) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_detail_lines_1093x614_dark: window [1093, 574]: button 'المورد والفاتورة' at (839,-62) 115x34 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_detail_lines_1093x614_dark: window [1093, 574]: button 'تفاصيل الفاتورة والملاحظة ●' at (650,-62) 187x34 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_detail_lines_1093x614_dark: window [1093, 574]: button '−' at (457,582) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_detail_lines_1093x614_dark: window [1093, 574]: button '+' at (342,582) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_detail_lines_1093x614_dark: window [1093, 574]: button '%' at (812,626) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_vat_detail_lines_1093x614_dark: window [1093, 574]: button 'ج.م' at (44,845) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED form_purchase_accessory_1093x614_dark: window [1093, 574]: button 'ج.م' at (44,654) 30x30 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_1093x614_dark: window [1093, 574]: button 'تفضيلات البرنامج' at (51,543) 438x40 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_sidebar_open_1093x614_dark: window [1093, 574]: button 'تفضيلات البرنامج' at (51,543) 352x40 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_printing_1093x614_dark: window [1093, 574]: button 'إدارة البنود' at (878,747) 104x40 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_printing_1093x614_dark: window [1093, 574]: button 'معاينة كاملة' at (281,741) 113x40 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_printing_1093x614_dark: window [1093, 574]: button 'طباعة صفحة تجريبية' at (114,741) 159x40 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_contract_preview_1093x614_dark: window [1093, 574]: button 'إدارة البنود' at (878,747) 104x40 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_contract_preview_1093x614_dark: window [1093, 574]: button 'معاينة كاملة' at (281,741) 113x40 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_contract_preview_1093x614_dark: window [1093, 574]: button 'طباعة صفحة تجريبية' at (114,741) 159x40 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_whatsapp_1093x614_dark: window [1093, 574]: button 'رصيد افتتاحي عميل' at (764,566) 218x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_whatsapp_1093x614_dark: window [1093, 574]: button 'رصيد افتتاحي مورد' at (535,566) 217x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_whatsapp_1093x614_dark: window [1093, 574]: button 'إعادة تحميل المحفوظ' at (819,714) 163x40 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_email_1093x614_dark: window [1093, 574]: button 'حفظ كلمة المرور المدخلة على هذا الجهاز' at (535,629) 447x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_email_1093x614_dark: window [1093, 574]: button 'اختبار الاتصال' at (862,683) 120x40 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_email_1093x614_dark: window [1093, 574]: button 'حذف كلمة المرور المحفوظة' at (791,729) 191x40 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'استعادة عروض المبيعات من الأرشيف والمحذوفات' at (75,559) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'ترحيل مرتجعات البيع' at (75,586) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'البيع بسعر غير أسعار الفئات' at (75,613) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'منح خصم على الفاتورة (بحد أقصى نسبة)' at (75,640) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'البيع بأقل من التكلفة' at (75,667) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'استلام القديم وتقييمه وبيعه' at (75,694) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'اعتماد عقود التقسيط' at (75,721) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'سندات قبض العملاء وعكسها' at (75,748) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'إضافة وتعديل الموردين' at (75,831) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'إضافة وتعديل الأصناف' at (75,858) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'تعديل أسعار البيع' at (75,885) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'رؤية التكلفة والهامش' at (75,912) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'عرض طلبات عروض الأسعار وإصدارات الموردين' at (75,939) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'إنشاء وتعديل طلبات عروض الأسعار' at (75,966) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'تسجيل وسحب عروض أسعار الموردين' at (75,993) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'إلغاء طلبات عروض الأسعار' at (75,1020) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'مقارنة عروض الموردين واعتماد خطة الشراء' at (75,1047) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'عرض طلبات الشراء' at (75,1074) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'إنشاء وتعديل طلبات الشراء' at (75,1101) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'ترحيل فواتير الشراء واستلام البضاعة' at (75,1128) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'اختيار دفعة DOT غير الأقدم عند الصرف' at (75,1155) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'تسوية الجرد (زيادة وعجز) وعكسها' at (75,1182) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'الاطلاع على الخزينة وحركة الأموال' at (75,1265) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'تسجيل حركات الخزينة وإدارة الشركاء' at (75,1292) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'الاطلاع على التقارير المالية' at (75,1319) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'حصص الشركاء وتوزيع الأرباح' at (75,1346) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'قفل الفترة المالية وفتحها' at (75,1373) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'إقفال الصندوق اليومي وإلغاء الإقفال' at (75,1400) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'إدخال الأرصدة الافتتاحية وعكسها' at (75,1427) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'إعداد مستند تقييم المخزون بصافي القيمة البيعية' at (75,1510) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'اعتماد مستند تقييم المخزون أو رفضه' at (75,1537) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'إبطال مستند تقييم مخزون مرحّل' at (75,1564) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'تصرفات المخزون المعيب: انخفاض واسترداد وغيرها' at (75,1591) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'تصنيف المخزون المعيب (بانتظار الفحص، تجميلي، سلامة)' at (75,1618) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'عكس تصرف في المخزون المعيب' at (75,1645) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'ترحيل أرصدة المخزون المعيب القديمة إلى سجل القطع' at (75,1672) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'المستخدمون والصلاحيات' at (75,1699) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'الإعدادات العامة' at (75,1726) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'التواصل عبر واتساب' at (75,1753) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'إعدادات حساب البريد الإلكتروني (للمدير فقط)' at (75,1780) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'إرسال المستندات بالبريد الإلكتروني' at (75,1807) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'تعديل الإعدادات الضريبية (للمدير فقط)' at (75,1834) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_settings_tab_users_1093x614_dark: window [1093, 574]: button 'الاستعادة من نسخة احتياطية' at (75,1861) 553x21 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_drafts_1093x614_dark: window [1093, 574]: button 'بيانات الفاتورة والعميل' at (791,-137) 155x34 - inside a scroll area (reachable by scrolling)
+CLIPPED page_pos_drafts_1093x614_dark: window [1093, 574]: button 'تفاصيل المركبة والملاحظة' at (613,-137) 176x34 - inside a scroll area (reachable by scrolling)
+TABLE-SCROLL page_reports_count_variances_top_1093x614_dark: QTableView needs 995px in 973px
+TABLE-SCROLL page_reports_count_variances_mid_1093x614_dark: QTableView needs 995px in 973px
+TABLE-SCROLL page_reports_count_variances_end_1093x614_dark: QTableView needs 995px in 973px
+CLIPPED w67_pos_success_1093x614_dark: window [1093, 574]: button 'بيانات الفاتورة والعميل' at (791,-137) 155x34 - inside a scroll area (reachable by scrolling)
+CLIPPED w67_pos_success_1093x614_dark: window [1093, 574]: button 'تفاصيل المركبة والملاحظة' at (613,-137) 176x34 - inside a scroll area (reachable by scrolling)
+TALL dlg_installment_contract_print_1366x768_light: dialog 430x708 on screen height 768
+TALL dlg_installment_schedule_print_1366x768_light: dialog 504x708 on screen height 768
+TALL dlg_installment_bundle_print_1366x768_light: dialog 471x708 on screen height 768
+TALL dlg_installment_statement_1366x768_light: dialog 1120x708 on screen height 768
+TALL dlg_installment_payment_receipt_1366x768_light: dialog 447x708 on screen height 768
+TALL dlg_damaged_restore_identity_1366x768_light: dialog 600x708 on screen height 768
+CLIPPED dlg_item_vat_tire_standard_1366x768_light: window [600, 708]: button 'إطار' at (460,-10) 47x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_tire_standard_1366x768_light: window [600, 708]: button 'بطارية' at (388,-10) 60x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_tire_standard_1366x768_light: window [600, 708]: button 'إكسسوار' at (304,-10) 72x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_tire_standard_1366x768_light: window [600, 708]: button 'خدمة' at (236,-10) 56x36 - inside a scroll area (reachable by scrolling)
+TALL dlg_item_vat_tire_standard_1366x768_light: dialog 600x708 on screen height 768
+CLIPPED dlg_item_vat_tire_exempt_1366x768_light: window [600, 708]: button 'إطار' at (460,-10) 47x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_tire_exempt_1366x768_light: window [600, 708]: button 'بطارية' at (388,-10) 60x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_tire_exempt_1366x768_light: window [600, 708]: button 'إكسسوار' at (304,-10) 72x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_tire_exempt_1366x768_light: window [600, 708]: button 'خدمة' at (236,-10) 56x36 - inside a scroll area (reachable by scrolling)
+TALL dlg_item_vat_tire_exempt_1366x768_light: dialog 600x708 on screen height 768
+CLIPPED dlg_item_vat_battery_standard_1366x768_light: window [600, 708]: button 'إطار' at (460,-10) 47x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_battery_standard_1366x768_light: window [600, 708]: button 'بطارية' at (388,-10) 60x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_battery_standard_1366x768_light: window [600, 708]: button 'إكسسوار' at (304,-10) 72x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_battery_standard_1366x768_light: window [600, 708]: button 'خدمة' at (236,-10) 56x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_battery_standard_1366x768_light: window [600, 708]: button 'مناسبة لسيارات Start-Stop' at (217,721) 174x38 - inside a scroll area (reachable by scrolling)
+TALL dlg_item_vat_battery_standard_1366x768_light: dialog 600x708 on screen height 768
+CLIPPED dlg_item_vat_battery_exempt_1366x768_light: window [600, 708]: button 'إطار' at (460,-10) 47x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_battery_exempt_1366x768_light: window [600, 708]: button 'بطارية' at (388,-10) 60x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_battery_exempt_1366x768_light: window [600, 708]: button 'إكسسوار' at (304,-10) 72x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_battery_exempt_1366x768_light: window [600, 708]: button 'خدمة' at (236,-10) 56x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_battery_exempt_1366x768_light: window [600, 708]: button 'مناسبة لسيارات Start-Stop' at (217,721) 174x38 - inside a scroll area (reachable by scrolling)
+TALL dlg_item_vat_battery_exempt_1366x768_light: dialog 600x708 on screen height 768
+TALL dlg_item_card_tire_extras_1366x768_light: dialog 600x708 on screen height 768
+TALL dlg_vat_print_preview_1366x768_light: dialog 421x708 on screen height 768
+TALL dlg_sale_print_with_old_goods_1366x768_light: dialog 421x708 on screen height 768
+TALL dlg_sale_print_without_old_goods_1366x768_light: dialog 421x708 on screen height 768
+TALL dlg_purchase_request_print_1366x768_light: dialog 421x708 on screen height 768
+TALL dlg_sale_quote_document_long_1366x768_light: dialog 512x708 on screen height 768
+TALL dlg_sale_quote_storage_hidden_1366x768_light: dialog 1072x708 on screen height 768
+TALL dlg_whatsapp_statement_pdf_customer_1366x768_light: dialog 852x708 on screen height 768
+TALL dlg_whatsapp_statement_pdf_supplier_1366x768_light: dialog 852x708 on screen height 768
+TALL dlg_wa_customer_receipt_pdf_1366x768_light: dialog 421x708 on screen height 768
+TALL dlg_wa_installment_receipt_pdf_1366x768_light: dialog 447x708 on screen height 768
+TALL dlg_wa_sale_return_pdf_1366x768_light: dialog 421x708 on screen height 768
+TALL dlg_wa_purchase_return_pdf_1366x768_light: dialog 421x708 on screen height 768
+CLIPPED dlg_whatsapp_card_customer_folded_1366x768_light: window [600, 708]: button 'إظهار بيانات التقسيط والآجل' at (46,697) 516x21 - inside a scroll area (reachable by scrolling)
+TALL dlg_whatsapp_card_customer_folded_1366x768_light: dialog 600x708 on screen height 768
+CLIPPED dlg_whatsapp_card_customer_expanded_1366x768_light: window [900, 708]: button 'إظهار بيانات التقسيط والآجل' at (475,697) 387x21 - inside a scroll area (reachable by scrolling)
+TALL dlg_whatsapp_card_customer_expanded_1366x768_light: dialog 900x708 on screen height 768
+TALL dlg_whatsapp_card_supplier_expanded_1366x768_light: dialog 900x708 on screen height 768
+TALL dlg_email_manual_1366x768_light: dialog 600x708 on screen height 768
+TALL dlg_email_saved_1366x768_light: dialog 600x708 on screen height 768
+TALL dlg_email_sent_1366x768_light: dialog 600x708 on screen height 768
+CLIPPED dlg_customer_1366x768_light: window [600, 708]: button 'إظهار بيانات التقسيط والآجل' at (46,697) 516x21 - inside a scroll area (reachable by scrolling)
+TALL dlg_customer_1366x768_light: dialog 600x708 on screen height 768
+CLIPPED dlg_customer_expanded_1366x768_light: window [900, 708]: button 'إظهار بيانات التقسيط والآجل' at (475,697) 387x21 - inside a scroll area (reachable by scrolling)
+TALL dlg_customer_expanded_1366x768_light: dialog 900x708 on screen height 768
+TALL dlg_installment_contract_print_1366x768_dark: dialog 430x708 on screen height 768
+TALL dlg_installment_schedule_print_1366x768_dark: dialog 504x708 on screen height 768
+TALL dlg_installment_bundle_print_1366x768_dark: dialog 471x708 on screen height 768
+TALL dlg_installment_statement_1366x768_dark: dialog 1120x708 on screen height 768
+TALL dlg_installment_payment_receipt_1366x768_dark: dialog 447x708 on screen height 768
+TALL dlg_damaged_restore_identity_1366x768_dark: dialog 600x708 on screen height 768
+CLIPPED dlg_item_vat_tire_standard_1366x768_dark: window [600, 708]: button 'إطار' at (460,-10) 47x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_tire_standard_1366x768_dark: window [600, 708]: button 'بطارية' at (388,-10) 60x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_tire_standard_1366x768_dark: window [600, 708]: button 'إكسسوار' at (304,-10) 72x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_tire_standard_1366x768_dark: window [600, 708]: button 'خدمة' at (236,-10) 56x36 - inside a scroll area (reachable by scrolling)
+TALL dlg_item_vat_tire_standard_1366x768_dark: dialog 600x708 on screen height 768
+CLIPPED dlg_item_vat_tire_exempt_1366x768_dark: window [600, 708]: button 'إطار' at (460,-10) 47x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_tire_exempt_1366x768_dark: window [600, 708]: button 'بطارية' at (388,-10) 60x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_tire_exempt_1366x768_dark: window [600, 708]: button 'إكسسوار' at (304,-10) 72x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_tire_exempt_1366x768_dark: window [600, 708]: button 'خدمة' at (236,-10) 56x36 - inside a scroll area (reachable by scrolling)
+TALL dlg_item_vat_tire_exempt_1366x768_dark: dialog 600x708 on screen height 768
+CLIPPED dlg_item_vat_battery_standard_1366x768_dark: window [600, 708]: button 'إطار' at (460,-10) 47x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_battery_standard_1366x768_dark: window [600, 708]: button 'بطارية' at (388,-10) 60x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_battery_standard_1366x768_dark: window [600, 708]: button 'إكسسوار' at (304,-10) 72x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_battery_standard_1366x768_dark: window [600, 708]: button 'خدمة' at (236,-10) 56x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_battery_standard_1366x768_dark: window [600, 708]: button 'مناسبة لسيارات Start-Stop' at (217,721) 174x38 - inside a scroll area (reachable by scrolling)
+TALL dlg_item_vat_battery_standard_1366x768_dark: dialog 600x708 on screen height 768
+CLIPPED dlg_item_vat_battery_exempt_1366x768_dark: window [600, 708]: button 'إطار' at (460,-10) 47x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_battery_exempt_1366x768_dark: window [600, 708]: button 'بطارية' at (388,-10) 60x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_battery_exempt_1366x768_dark: window [600, 708]: button 'إكسسوار' at (304,-10) 72x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_battery_exempt_1366x768_dark: window [600, 708]: button 'خدمة' at (236,-10) 56x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_battery_exempt_1366x768_dark: window [600, 708]: button 'مناسبة لسيارات Start-Stop' at (217,721) 174x38 - inside a scroll area (reachable by scrolling)
+TALL dlg_item_vat_battery_exempt_1366x768_dark: dialog 600x708 on screen height 768
+TALL dlg_item_card_tire_extras_1366x768_dark: dialog 600x708 on screen height 768
+TALL dlg_vat_print_preview_1366x768_dark: dialog 421x708 on screen height 768
+TALL dlg_sale_print_with_old_goods_1366x768_dark: dialog 421x708 on screen height 768
+TALL dlg_sale_print_without_old_goods_1366x768_dark: dialog 421x708 on screen height 768
+TALL dlg_purchase_request_print_1366x768_dark: dialog 421x708 on screen height 768
+TALL dlg_sale_quote_document_long_1366x768_dark: dialog 512x708 on screen height 768
+TALL dlg_sale_quote_storage_hidden_1366x768_dark: dialog 1072x708 on screen height 768
+TALL dlg_whatsapp_statement_pdf_customer_1366x768_dark: dialog 852x708 on screen height 768
+TALL dlg_whatsapp_statement_pdf_supplier_1366x768_dark: dialog 852x708 on screen height 768
+TALL dlg_wa_customer_receipt_pdf_1366x768_dark: dialog 421x708 on screen height 768
+TALL dlg_wa_installment_receipt_pdf_1366x768_dark: dialog 447x708 on screen height 768
+TALL dlg_wa_sale_return_pdf_1366x768_dark: dialog 421x708 on screen height 768
+TALL dlg_wa_purchase_return_pdf_1366x768_dark: dialog 421x708 on screen height 768
+CLIPPED dlg_whatsapp_card_customer_folded_1366x768_dark: window [600, 708]: button 'إظهار بيانات التقسيط والآجل' at (46,697) 516x21 - inside a scroll area (reachable by scrolling)
+TALL dlg_whatsapp_card_customer_folded_1366x768_dark: dialog 600x708 on screen height 768
+CLIPPED dlg_whatsapp_card_customer_expanded_1366x768_dark: window [900, 708]: button 'إظهار بيانات التقسيط والآجل' at (475,697) 387x21 - inside a scroll area (reachable by scrolling)
+TALL dlg_whatsapp_card_customer_expanded_1366x768_dark: dialog 900x708 on screen height 768
+TALL dlg_whatsapp_card_supplier_expanded_1366x768_dark: dialog 900x708 on screen height 768
+TALL dlg_email_manual_1366x768_dark: dialog 600x708 on screen height 768
+TALL dlg_email_saved_1366x768_dark: dialog 600x708 on screen height 768
+TALL dlg_email_sent_1366x768_dark: dialog 600x708 on screen height 768
+CLIPPED dlg_customer_1366x768_dark: window [600, 708]: button 'إظهار بيانات التقسيط والآجل' at (46,697) 516x21 - inside a scroll area (reachable by scrolling)
+TALL dlg_customer_1366x768_dark: dialog 600x708 on screen height 768
+CLIPPED dlg_customer_expanded_1366x768_dark: window [900, 708]: button 'إظهار بيانات التقسيط والآجل' at (475,697) 387x21 - inside a scroll area (reachable by scrolling)
+TALL dlg_customer_expanded_1366x768_dark: dialog 900x708 on screen height 768
+TALL dlg_item_vat_tire_standard_1920x1080_light: dialog 600x1020 on screen height 1080
+TALL dlg_item_vat_tire_exempt_1920x1080_light: dialog 600x1020 on screen height 1080
+TALL dlg_item_vat_battery_standard_1920x1080_light: dialog 600x1020 on screen height 1080
+TALL dlg_item_vat_battery_exempt_1920x1080_light: dialog 600x1020 on screen height 1080
+TALL dlg_item_vat_tire_standard_1920x1080_dark: dialog 600x1020 on screen height 1080
+TALL dlg_item_vat_tire_exempt_1920x1080_dark: dialog 600x1020 on screen height 1080
+TALL dlg_item_vat_battery_standard_1920x1080_dark: dialog 600x1020 on screen height 1080
+TALL dlg_item_vat_battery_exempt_1920x1080_dark: dialog 600x1020 on screen height 1080
+CLIPPED dlg_supplier_expanded_1093x614_light: window [900, 554]: button 'إظهار البيانات الإضافية' at (475,559) 387x21 - inside a scroll area (reachable by scrolling)
+TALL dlg_supplier_expanded_1093x614_light: dialog 900x554 on screen height 614
+TALL dlg_supplier_vat_1093x614_light: dialog 900x554 on screen height 614
+TALL dlg_installment_contract_print_1093x614_light: dialog 430x554 on screen height 614
+TALL dlg_installment_schedule_print_1093x614_light: dialog 504x554 on screen height 614
+TALL dlg_installment_bundle_print_1093x614_light: dialog 471x554 on screen height 614
+TALL dlg_installment_payment_history_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_installment_statement_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_installment_payment_receipt_1093x614_light: dialog 447x554 on screen height 614
+TALL dlg_damaged_restore_list_1093x614_light: dialog 600x554 on screen height 614
+TALL dlg_damaged_restore_error_1093x614_light: dialog 600x554 on screen height 614
+TALL dlg_damaged_restore_identity_1093x614_light: dialog 600x554 on screen height 614
+TALL dlg_damaged_restore_empty_1093x614_light: dialog 600x554 on screen height 614
+TALL dlg_global_search_empty_1093x614_light: dialog 600x554 on screen height 614
+TALL dlg_global_search_results_1093x614_light: dialog 600x554 on screen height 614
+TALL dlg_global_search_no_match_1093x614_light: dialog 600x554 on screen height 614
+CLIPPED dlg_item_vat_tire_standard_1093x614_light: window [600, 554]: button 'إطار' at (460,-164) 47x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_tire_standard_1093x614_light: window [600, 554]: button 'بطارية' at (388,-164) 60x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_tire_standard_1093x614_light: window [600, 554]: button 'إكسسوار' at (304,-164) 72x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_tire_standard_1093x614_light: window [600, 554]: button 'خدمة' at (236,-164) 56x36 - inside a scroll area (reachable by scrolling)
+TALL dlg_item_vat_tire_standard_1093x614_light: dialog 600x554 on screen height 614
+CLIPPED dlg_item_vat_tire_exempt_1093x614_light: window [600, 554]: button 'إطار' at (460,-164) 47x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_tire_exempt_1093x614_light: window [600, 554]: button 'بطارية' at (388,-164) 60x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_tire_exempt_1093x614_light: window [600, 554]: button 'إكسسوار' at (304,-164) 72x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_tire_exempt_1093x614_light: window [600, 554]: button 'خدمة' at (236,-164) 56x36 - inside a scroll area (reachable by scrolling)
+TALL dlg_item_vat_tire_exempt_1093x614_light: dialog 600x554 on screen height 614
+CLIPPED dlg_item_vat_battery_standard_1093x614_light: window [600, 554]: button 'إطار' at (460,-164) 47x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_battery_standard_1093x614_light: window [600, 554]: button 'بطارية' at (388,-164) 60x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_battery_standard_1093x614_light: window [600, 554]: button 'إكسسوار' at (304,-164) 72x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_battery_standard_1093x614_light: window [600, 554]: button 'خدمة' at (236,-164) 56x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_battery_standard_1093x614_light: window [600, 554]: button 'مناسبة لسيارات Start-Stop' at (217,567) 174x38 - inside a scroll area (reachable by scrolling)
+TALL dlg_item_vat_battery_standard_1093x614_light: dialog 600x554 on screen height 614
+CLIPPED dlg_item_vat_battery_exempt_1093x614_light: window [600, 554]: button 'إطار' at (460,-164) 47x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_battery_exempt_1093x614_light: window [600, 554]: button 'بطارية' at (388,-164) 60x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_battery_exempt_1093x614_light: window [600, 554]: button 'إكسسوار' at (304,-164) 72x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_battery_exempt_1093x614_light: window [600, 554]: button 'خدمة' at (236,-164) 56x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_battery_exempt_1093x614_light: window [600, 554]: button 'مناسبة لسيارات Start-Stop' at (217,567) 174x38 - inside a scroll area (reachable by scrolling)
+TALL dlg_item_vat_battery_exempt_1093x614_light: dialog 600x554 on screen height 614
+TALL dlg_item_vat_service_standard_1093x614_light: dialog 600x554 on screen height 614
+TALL dlg_item_vat_service_exempt_1093x614_light: dialog 600x554 on screen height 614
+CLIPPED dlg_item_card_tire_1093x614_light: window [600, 554]: button 'تحمّل إضافي (XL)' at (120,534) 115x38 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_card_tire_1093x614_light: window [600, 554]: button 'Run-Flat' at (31,534) 79x38 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_card_tire_1093x614_light: window [600, 554]: button 'إظهار البيانات الإضافية' at (31,582) 546x21 - inside a scroll area (reachable by scrolling)
+TALL dlg_item_card_tire_1093x614_light: dialog 600x554 on screen height 614
+CLIPPED dlg_item_card_tire_extras_1093x614_light: window [600, 554]: button 'تحمّل إضافي (XL)' at (120,534) 115x38 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_card_tire_extras_1093x614_light: window [600, 554]: button 'Run-Flat' at (31,534) 79x38 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_card_tire_extras_1093x614_light: window [600, 554]: button 'إظهار البيانات الإضافية' at (31,582) 546x21 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_card_tire_extras_1093x614_light: window [600, 554]: button 'بدون أنبوبة (Tubeless)' at (426,644) 151x38 - inside a scroll area (reachable by scrolling)
+TALL dlg_item_card_tire_extras_1093x614_light: dialog 600x554 on screen height 614
+CLIPPED dlg_item_card_battery_1093x614_light: window [600, 554]: button 'إظهار البيانات الإضافية' at (31,582) 546x21 - inside a scroll area (reachable by scrolling)
+TALL dlg_item_card_battery_1093x614_light: dialog 600x554 on screen height 614
+TALL dlg_item_card_accessory_1093x614_light: dialog 600x554 on screen height 614
+TALL dlg_item_card_service_1093x614_light: dialog 600x554 on screen height 614
+TALL dlg_vat_print_preview_1093x614_light: dialog 331x554 on screen height 614
+TALL dlg_sale_quote_empty_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_sale_quote_one_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_sale_quote_many_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_sale_quote_end_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_sale_return_legacy_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_sale_return_vat_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_sale_print_with_old_goods_1093x614_light: dialog 331x554 on screen height 614
+TALL dlg_sale_print_without_old_goods_1093x614_light: dialog 331x554 on screen height 614
+TALL dlg_sale_return_old_goods_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_reversal_history_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_purchase_return_legacy_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_purchase_return_vat_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_purchase_request_new_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_purchase_request_selected_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_purchase_request_notes_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_purchase_request_print_1093x614_light: dialog 398x554 on screen height 614
+TALL dlg_drafts_list_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_warranty_search_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_reorder_list_1093x614_light: dialog 1053x554 on screen height 614
+TABLE-SCROLL dlg_offer_item_compare_1093x614_light: QTableView needs 774px in 693px
+TABLE-SCROLL dlg_offer_item_compare_1093x614_light: QTableView needs 774px in 693px
+TALL dlg_offer_text_paste_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_offer_text_review_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_w66_customer_account_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_w66_customer_account_1310_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_w66_customer_account_1320_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_w66_customer_account_2340_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_w66_customer_account_oldest_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_w66_customer_account_selected_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_w66_supplier_account_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_w66_supplier_account_all_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_w66_supplier_account_oldest_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_history_stock_populated_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_history_stock_disabled_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_history_supplier_populated_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_history_supplier_disabled_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_history_customer_populated_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_history_customer_disabled_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_defective_classify_1093x614_light: dialog 460x554 on screen height 614
+TALL dlg_defective_impair_1093x614_light: dialog 600x554 on screen height 614
+TALL dlg_defective_recover_1093x614_light: dialog 600x554 on screen height 614
+TALL dlg_defective_repair_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_defective_supplier_return_1093x614_light: dialog 600x554 on screen height 614
+TALL dlg_defective_history_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_draft_stock_loss_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_draft_stock_gain_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_draft_stock_review_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_draft_opening_entry_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_draft_opening_inventory_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_draft_opening_review_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_draft_opening_many_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_history_interest_populated_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_whatsapp_quick_supplier_unchecked_1093x614_light: dialog 600x554 on screen height 614
+TALL dlg_whatsapp_quick_supplier_checked_1093x614_light: dialog 600x554 on screen height 614
+TALL dlg_whatsapp_sale_choose_1093x614_light: dialog 600x554 on screen height 614
+TALL dlg_whatsapp_sale_message_1093x614_light: dialog 600x554 on screen height 614
+TALL dlg_sale_quote_document_1093x614_light: dialog 864x554 on screen height 614
+TALL dlg_sale_quote_historical_1093x614_light: dialog 871x554 on screen height 614
+TALL dlg_sale_quote_document_long_1093x614_light: dialog 512x554 on screen height 614
+TALL dlg_sale_quote_history_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_sale_quote_wa_choose_1093x614_light: dialog 600x554 on screen height 614
+TALL dlg_sale_quote_wa_message_1093x614_light: dialog 600x554 on screen height 614
+TALL dlg_sale_quote_wa_long_1093x614_light: dialog 600x554 on screen height 614
+TALL dlg_sale_quote_storage_hidden_1093x614_light: dialog 750x554 on screen height 614
+TALL dlg_wa_party_account_customer_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_wa_party_statement_customer_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_whatsapp_statement_customer_1093x614_light: dialog 600x554 on screen height 614
+TALL dlg_whatsapp_statement_pdf_customer_1093x614_light: dialog 626x554 on screen height 614
+TALL dlg_wa_party_account_supplier_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_wa_party_statement_supplier_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_whatsapp_statement_supplier_1093x614_light: dialog 600x554 on screen height 614
+TALL dlg_whatsapp_statement_pdf_supplier_1093x614_light: dialog 626x554 on screen height 614
+TALL dlg_whatsapp_reminder_alert_1093x614_light: dialog 460x562 on screen height 614
+TALL dlg_whatsapp_history_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_email_history_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_whatsapp_reminder_choose_1093x614_light: dialog 600x554 on screen height 614
+TALL dlg_whatsapp_reminder_message_1093x614_light: dialog 600x554 on screen height 614
+TALL dlg_wa_customer_receipt_history_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_wa_customer_receipt_message_1093x614_light: dialog 600x554 on screen height 614
+TALL dlg_wa_customer_receipt_pdf_1093x614_light: dialog 384x554 on screen height 614
+TALL dlg_wa_installment_receipt_history_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_wa_installment_receipt_message_1093x614_light: dialog 600x554 on screen height 614
+TALL dlg_wa_installment_receipt_pdf_1093x614_light: dialog 447x554 on screen height 614
+TALL dlg_wa_sale_return_history_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_wa_sale_return_message_1093x614_light: dialog 600x554 on screen height 614
+TALL dlg_wa_sale_return_pdf_1093x614_light: dialog 316x554 on screen height 614
+TALL dlg_wa_purchase_return_history_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_wa_purchase_return_message_1093x614_light: dialog 600x554 on screen height 614
+TALL dlg_wa_purchase_return_pdf_1093x614_light: dialog 341x554 on screen height 614
+CLIPPED dlg_whatsapp_card_customer_folded_1093x614_light: window [600, 554]: button 'إضافة مركبة' at (155,565) 92x40 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_whatsapp_card_customer_folded_1093x614_light: window [600, 554]: button 'حذف المختارة' at (46,565) 103x40 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_whatsapp_card_customer_folded_1093x614_light: window [600, 554]: button 'إظهار بيانات التقسيط والآجل' at (46,697) 516x21 - inside a scroll area (reachable by scrolling)
+TALL dlg_whatsapp_card_customer_folded_1093x614_light: dialog 600x554 on screen height 614
+CLIPPED dlg_whatsapp_card_customer_expanded_1093x614_light: window [900, 554]: button 'إضافة مركبة' at (584,565) 92x40 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_whatsapp_card_customer_expanded_1093x614_light: window [900, 554]: button 'حذف المختارة' at (475,565) 103x40 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_whatsapp_card_customer_expanded_1093x614_light: window [900, 554]: button 'إظهار بيانات التقسيط والآجل' at (475,697) 387x21 - inside a scroll area (reachable by scrolling)
+TALL dlg_whatsapp_card_customer_expanded_1093x614_light: dialog 900x554 on screen height 614
+CLIPPED dlg_whatsapp_card_supplier_folded_1093x614_light: window [600, 554]: button 'إظهار البيانات الإضافية' at (46,559) 516x21 - inside a scroll area (reachable by scrolling)
+TALL dlg_whatsapp_card_supplier_folded_1093x614_light: dialog 600x554 on screen height 614
+CLIPPED dlg_whatsapp_card_supplier_expanded_1093x614_light: window [900, 554]: button 'إظهار البيانات الإضافية' at (475,559) 387x21 - inside a scroll area (reachable by scrolling)
+TALL dlg_whatsapp_card_supplier_expanded_1093x614_light: dialog 900x554 on screen height 614
+CLIPPED dlg_email_manual_1093x614_light: window [600, 554]: button 'معاينة مرفق PDF' at (31,524) 546x40 - inside a scroll area (reachable by scrolling)
+TALL dlg_email_manual_1093x614_light: dialog 600x554 on screen height 614
+CLIPPED dlg_email_saved_1093x614_light: window [600, 554]: button 'معاينة مرفق PDF' at (31,524) 546x40 - inside a scroll area (reachable by scrolling)
+TALL dlg_email_saved_1093x614_light: dialog 600x554 on screen height 614
+TALL dlg_email_sent_1093x614_light: dialog 600x554 on screen height 614
+TALL dlg_alert_center_1093x614_light: dialog 460x556 on screen height 614
+TALL dlg_opening_balances_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_stock_adjustment_1093x614_light: dialog 1053x554 on screen height 614
+TALL dlg_stock_history_1093x614_light: dialog 1053x554 on screen height 614
+CLIPPED dlg_item_1093x614_light: window [600, 554]: button 'تحمّل إضافي (XL)' at (120,534) 115x38 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_1093x614_light: window [600, 554]: button 'Run-Flat' at (31,534) 79x38 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_1093x614_light: window [600, 554]: button 'إظهار البيانات الإضافية' at (31,582) 546x21 - inside a scroll area (reachable by scrolling)
+TALL dlg_item_1093x614_light: dialog 600x554 on screen height 614
+CLIPPED dlg_customer_1093x614_light: window [600, 554]: button 'إضافة مركبة' at (155,565) 92x40 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_customer_1093x614_light: window [600, 554]: button 'حذف المختارة' at (46,565) 103x40 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_customer_1093x614_light: window [600, 554]: button 'إظهار بيانات التقسيط والآجل' at (46,697) 516x21 - inside a scroll area (reachable by scrolling)
+TALL dlg_customer_1093x614_light: dialog 600x554 on screen height 614
+CLIPPED dlg_customer_expanded_1093x614_light: window [900, 554]: button 'إضافة مركبة' at (584,565) 92x40 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_customer_expanded_1093x614_light: window [900, 554]: button 'حذف المختارة' at (475,565) 103x40 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_customer_expanded_1093x614_light: window [900, 554]: button 'إظهار بيانات التقسيط والآجل' at (475,697) 387x21 - inside a scroll area (reachable by scrolling)
+TALL dlg_customer_expanded_1093x614_light: dialog 900x554 on screen height 614
+CLIPPED dlg_supplier_1093x614_light: window [600, 554]: button 'إظهار البيانات الإضافية' at (46,559) 516x21 - inside a scroll area (reachable by scrolling)
+TALL dlg_supplier_1093x614_light: dialog 600x554 on screen height 614
+TALL dlg_vat_settlement_1093x614_light: dialog 600x554 on screen height 614
+TALL dlg_vat_payment_1093x614_light: dialog 600x554 on screen height 614
+TALL dlg_reconciliation_1093x614_light: dialog 600x554 on screen height 614
+TALL dlg_quick_party_1093x614_light: dialog 600x554 on screen height 614
+CLIPPED dlg_supplier_expanded_1093x614_dark: window [900, 554]: button 'إظهار البيانات الإضافية' at (475,559) 387x21 - inside a scroll area (reachable by scrolling)
+TALL dlg_supplier_expanded_1093x614_dark: dialog 900x554 on screen height 614
+TALL dlg_supplier_vat_1093x614_dark: dialog 900x554 on screen height 614
+TALL dlg_installment_contract_print_1093x614_dark: dialog 430x554 on screen height 614
+TALL dlg_installment_schedule_print_1093x614_dark: dialog 504x554 on screen height 614
+TALL dlg_installment_bundle_print_1093x614_dark: dialog 471x554 on screen height 614
+TALL dlg_installment_payment_history_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_installment_statement_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_installment_payment_receipt_1093x614_dark: dialog 447x554 on screen height 614
+TALL dlg_damaged_restore_list_1093x614_dark: dialog 600x554 on screen height 614
+TALL dlg_damaged_restore_error_1093x614_dark: dialog 600x554 on screen height 614
+TALL dlg_damaged_restore_identity_1093x614_dark: dialog 600x554 on screen height 614
+TALL dlg_damaged_restore_empty_1093x614_dark: dialog 600x554 on screen height 614
+TALL dlg_global_search_empty_1093x614_dark: dialog 600x554 on screen height 614
+TALL dlg_global_search_results_1093x614_dark: dialog 600x554 on screen height 614
+TALL dlg_global_search_no_match_1093x614_dark: dialog 600x554 on screen height 614
+CLIPPED dlg_item_vat_tire_standard_1093x614_dark: window [600, 554]: button 'إطار' at (460,-164) 47x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_tire_standard_1093x614_dark: window [600, 554]: button 'بطارية' at (388,-164) 60x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_tire_standard_1093x614_dark: window [600, 554]: button 'إكسسوار' at (304,-164) 72x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_tire_standard_1093x614_dark: window [600, 554]: button 'خدمة' at (236,-164) 56x36 - inside a scroll area (reachable by scrolling)
+TALL dlg_item_vat_tire_standard_1093x614_dark: dialog 600x554 on screen height 614
+CLIPPED dlg_item_vat_tire_exempt_1093x614_dark: window [600, 554]: button 'إطار' at (460,-164) 47x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_tire_exempt_1093x614_dark: window [600, 554]: button 'بطارية' at (388,-164) 60x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_tire_exempt_1093x614_dark: window [600, 554]: button 'إكسسوار' at (304,-164) 72x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_tire_exempt_1093x614_dark: window [600, 554]: button 'خدمة' at (236,-164) 56x36 - inside a scroll area (reachable by scrolling)
+TALL dlg_item_vat_tire_exempt_1093x614_dark: dialog 600x554 on screen height 614
+CLIPPED dlg_item_vat_battery_standard_1093x614_dark: window [600, 554]: button 'إطار' at (460,-164) 47x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_battery_standard_1093x614_dark: window [600, 554]: button 'بطارية' at (388,-164) 60x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_battery_standard_1093x614_dark: window [600, 554]: button 'إكسسوار' at (304,-164) 72x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_battery_standard_1093x614_dark: window [600, 554]: button 'خدمة' at (236,-164) 56x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_battery_standard_1093x614_dark: window [600, 554]: button 'مناسبة لسيارات Start-Stop' at (217,567) 174x38 - inside a scroll area (reachable by scrolling)
+TALL dlg_item_vat_battery_standard_1093x614_dark: dialog 600x554 on screen height 614
+CLIPPED dlg_item_vat_battery_exempt_1093x614_dark: window [600, 554]: button 'إطار' at (460,-164) 47x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_battery_exempt_1093x614_dark: window [600, 554]: button 'بطارية' at (388,-164) 60x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_battery_exempt_1093x614_dark: window [600, 554]: button 'إكسسوار' at (304,-164) 72x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_battery_exempt_1093x614_dark: window [600, 554]: button 'خدمة' at (236,-164) 56x36 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_vat_battery_exempt_1093x614_dark: window [600, 554]: button 'مناسبة لسيارات Start-Stop' at (217,567) 174x38 - inside a scroll area (reachable by scrolling)
+TALL dlg_item_vat_battery_exempt_1093x614_dark: dialog 600x554 on screen height 614
+TALL dlg_item_vat_service_standard_1093x614_dark: dialog 600x554 on screen height 614
+TALL dlg_item_vat_service_exempt_1093x614_dark: dialog 600x554 on screen height 614
+CLIPPED dlg_item_card_tire_1093x614_dark: window [600, 554]: button 'تحمّل إضافي (XL)' at (120,534) 115x38 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_card_tire_1093x614_dark: window [600, 554]: button 'Run-Flat' at (31,534) 79x38 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_card_tire_1093x614_dark: window [600, 554]: button 'إظهار البيانات الإضافية' at (31,582) 546x21 - inside a scroll area (reachable by scrolling)
+TALL dlg_item_card_tire_1093x614_dark: dialog 600x554 on screen height 614
+CLIPPED dlg_item_card_tire_extras_1093x614_dark: window [600, 554]: button 'تحمّل إضافي (XL)' at (120,534) 115x38 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_card_tire_extras_1093x614_dark: window [600, 554]: button 'Run-Flat' at (31,534) 79x38 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_card_tire_extras_1093x614_dark: window [600, 554]: button 'إظهار البيانات الإضافية' at (31,582) 546x21 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_card_tire_extras_1093x614_dark: window [600, 554]: button 'بدون أنبوبة (Tubeless)' at (426,644) 151x38 - inside a scroll area (reachable by scrolling)
+TALL dlg_item_card_tire_extras_1093x614_dark: dialog 600x554 on screen height 614
+CLIPPED dlg_item_card_battery_1093x614_dark: window [600, 554]: button 'إظهار البيانات الإضافية' at (31,582) 546x21 - inside a scroll area (reachable by scrolling)
+TALL dlg_item_card_battery_1093x614_dark: dialog 600x554 on screen height 614
+TALL dlg_item_card_accessory_1093x614_dark: dialog 600x554 on screen height 614
+TALL dlg_item_card_service_1093x614_dark: dialog 600x554 on screen height 614
+TALL dlg_vat_print_preview_1093x614_dark: dialog 331x554 on screen height 614
+TALL dlg_sale_quote_empty_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_sale_quote_one_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_sale_quote_many_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_sale_quote_end_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_sale_return_legacy_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_sale_return_vat_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_sale_print_with_old_goods_1093x614_dark: dialog 331x554 on screen height 614
+TALL dlg_sale_print_without_old_goods_1093x614_dark: dialog 331x554 on screen height 614
+TALL dlg_sale_return_old_goods_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_reversal_history_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_purchase_return_legacy_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_purchase_return_vat_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_purchase_request_new_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_purchase_request_selected_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_purchase_request_notes_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_purchase_request_print_1093x614_dark: dialog 398x554 on screen height 614
+TALL dlg_drafts_list_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_warranty_search_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_reorder_list_1093x614_dark: dialog 1053x554 on screen height 614
+TABLE-SCROLL dlg_offer_item_compare_1093x614_dark: QTableView needs 778px in 693px
+TABLE-SCROLL dlg_offer_item_compare_1093x614_dark: QTableView needs 778px in 693px
+TALL dlg_offer_text_paste_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_offer_text_review_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_w66_customer_account_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_w66_customer_account_1310_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_w66_customer_account_1320_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_w66_customer_account_2340_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_w66_customer_account_oldest_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_w66_customer_account_selected_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_w66_supplier_account_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_w66_supplier_account_all_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_w66_supplier_account_oldest_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_history_stock_populated_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_history_stock_disabled_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_history_supplier_populated_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_history_supplier_disabled_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_history_customer_populated_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_history_customer_disabled_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_defective_classify_1093x614_dark: dialog 460x554 on screen height 614
+TALL dlg_defective_impair_1093x614_dark: dialog 600x554 on screen height 614
+TALL dlg_defective_recover_1093x614_dark: dialog 600x554 on screen height 614
+TALL dlg_defective_repair_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_defective_supplier_return_1093x614_dark: dialog 600x554 on screen height 614
+TALL dlg_defective_history_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_draft_stock_loss_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_draft_stock_gain_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_draft_stock_review_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_draft_opening_entry_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_draft_opening_inventory_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_draft_opening_review_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_draft_opening_many_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_history_interest_populated_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_whatsapp_quick_supplier_unchecked_1093x614_dark: dialog 600x554 on screen height 614
+TALL dlg_whatsapp_quick_supplier_checked_1093x614_dark: dialog 600x554 on screen height 614
+TALL dlg_whatsapp_sale_choose_1093x614_dark: dialog 600x554 on screen height 614
+TALL dlg_whatsapp_sale_message_1093x614_dark: dialog 600x554 on screen height 614
+TALL dlg_sale_quote_document_1093x614_dark: dialog 864x554 on screen height 614
+TALL dlg_sale_quote_historical_1093x614_dark: dialog 871x554 on screen height 614
+TALL dlg_sale_quote_document_long_1093x614_dark: dialog 512x554 on screen height 614
+TALL dlg_sale_quote_history_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_sale_quote_wa_choose_1093x614_dark: dialog 600x554 on screen height 614
+TALL dlg_sale_quote_wa_message_1093x614_dark: dialog 600x554 on screen height 614
+TALL dlg_sale_quote_wa_long_1093x614_dark: dialog 600x554 on screen height 614
+TALL dlg_sale_quote_storage_hidden_1093x614_dark: dialog 750x554 on screen height 614
+TALL dlg_wa_party_account_customer_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_wa_party_statement_customer_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_whatsapp_statement_customer_1093x614_dark: dialog 600x554 on screen height 614
+TALL dlg_whatsapp_statement_pdf_customer_1093x614_dark: dialog 626x554 on screen height 614
+TALL dlg_wa_party_account_supplier_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_wa_party_statement_supplier_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_whatsapp_statement_supplier_1093x614_dark: dialog 600x554 on screen height 614
+TALL dlg_whatsapp_statement_pdf_supplier_1093x614_dark: dialog 626x554 on screen height 614
+TALL dlg_whatsapp_reminder_alert_1093x614_dark: dialog 460x562 on screen height 614
+TALL dlg_whatsapp_history_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_email_history_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_whatsapp_reminder_choose_1093x614_dark: dialog 600x554 on screen height 614
+TALL dlg_whatsapp_reminder_message_1093x614_dark: dialog 600x554 on screen height 614
+TALL dlg_wa_customer_receipt_history_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_wa_customer_receipt_message_1093x614_dark: dialog 600x554 on screen height 614
+TALL dlg_wa_customer_receipt_pdf_1093x614_dark: dialog 384x554 on screen height 614
+TALL dlg_wa_installment_receipt_history_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_wa_installment_receipt_message_1093x614_dark: dialog 600x554 on screen height 614
+TALL dlg_wa_installment_receipt_pdf_1093x614_dark: dialog 447x554 on screen height 614
+TALL dlg_wa_sale_return_history_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_wa_sale_return_message_1093x614_dark: dialog 600x554 on screen height 614
+TALL dlg_wa_sale_return_pdf_1093x614_dark: dialog 316x554 on screen height 614
+TALL dlg_wa_purchase_return_history_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_wa_purchase_return_message_1093x614_dark: dialog 600x554 on screen height 614
+TALL dlg_wa_purchase_return_pdf_1093x614_dark: dialog 341x554 on screen height 614
+CLIPPED dlg_whatsapp_card_customer_folded_1093x614_dark: window [600, 554]: button 'إضافة مركبة' at (155,565) 92x40 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_whatsapp_card_customer_folded_1093x614_dark: window [600, 554]: button 'حذف المختارة' at (46,565) 103x40 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_whatsapp_card_customer_folded_1093x614_dark: window [600, 554]: button 'إظهار بيانات التقسيط والآجل' at (46,697) 516x21 - inside a scroll area (reachable by scrolling)
+TALL dlg_whatsapp_card_customer_folded_1093x614_dark: dialog 600x554 on screen height 614
+CLIPPED dlg_whatsapp_card_customer_expanded_1093x614_dark: window [900, 554]: button 'إضافة مركبة' at (584,565) 92x40 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_whatsapp_card_customer_expanded_1093x614_dark: window [900, 554]: button 'حذف المختارة' at (475,565) 103x40 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_whatsapp_card_customer_expanded_1093x614_dark: window [900, 554]: button 'إظهار بيانات التقسيط والآجل' at (475,697) 387x21 - inside a scroll area (reachable by scrolling)
+TALL dlg_whatsapp_card_customer_expanded_1093x614_dark: dialog 900x554 on screen height 614
+CLIPPED dlg_whatsapp_card_supplier_folded_1093x614_dark: window [600, 554]: button 'إظهار البيانات الإضافية' at (46,559) 516x21 - inside a scroll area (reachable by scrolling)
+TALL dlg_whatsapp_card_supplier_folded_1093x614_dark: dialog 600x554 on screen height 614
+CLIPPED dlg_whatsapp_card_supplier_expanded_1093x614_dark: window [900, 554]: button 'إظهار البيانات الإضافية' at (475,559) 387x21 - inside a scroll area (reachable by scrolling)
+TALL dlg_whatsapp_card_supplier_expanded_1093x614_dark: dialog 900x554 on screen height 614
+CLIPPED dlg_email_manual_1093x614_dark: window [600, 554]: button 'معاينة مرفق PDF' at (31,524) 546x40 - inside a scroll area (reachable by scrolling)
+TALL dlg_email_manual_1093x614_dark: dialog 600x554 on screen height 614
+CLIPPED dlg_email_saved_1093x614_dark: window [600, 554]: button 'معاينة مرفق PDF' at (31,524) 546x40 - inside a scroll area (reachable by scrolling)
+TALL dlg_email_saved_1093x614_dark: dialog 600x554 on screen height 614
+TALL dlg_email_sent_1093x614_dark: dialog 600x554 on screen height 614
+TALL dlg_alert_center_1093x614_dark: dialog 460x556 on screen height 614
+TALL dlg_opening_balances_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_stock_adjustment_1093x614_dark: dialog 1053x554 on screen height 614
+TALL dlg_stock_history_1093x614_dark: dialog 1053x554 on screen height 614
+CLIPPED dlg_item_1093x614_dark: window [600, 554]: button 'تحمّل إضافي (XL)' at (120,534) 115x38 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_1093x614_dark: window [600, 554]: button 'Run-Flat' at (31,534) 79x38 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_item_1093x614_dark: window [600, 554]: button 'إظهار البيانات الإضافية' at (31,582) 546x21 - inside a scroll area (reachable by scrolling)
+TALL dlg_item_1093x614_dark: dialog 600x554 on screen height 614
+CLIPPED dlg_customer_1093x614_dark: window [600, 554]: button 'إضافة مركبة' at (155,565) 92x40 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_customer_1093x614_dark: window [600, 554]: button 'حذف المختارة' at (46,565) 103x40 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_customer_1093x614_dark: window [600, 554]: button 'إظهار بيانات التقسيط والآجل' at (46,697) 516x21 - inside a scroll area (reachable by scrolling)
+TALL dlg_customer_1093x614_dark: dialog 600x554 on screen height 614
+CLIPPED dlg_customer_expanded_1093x614_dark: window [900, 554]: button 'إضافة مركبة' at (584,565) 92x40 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_customer_expanded_1093x614_dark: window [900, 554]: button 'حذف المختارة' at (475,565) 103x40 - inside a scroll area (reachable by scrolling)
+CLIPPED dlg_customer_expanded_1093x614_dark: window [900, 554]: button 'إظهار بيانات التقسيط والآجل' at (475,697) 387x21 - inside a scroll area (reachable by scrolling)
+TALL dlg_customer_expanded_1093x614_dark: dialog 900x554 on screen height 614
+CLIPPED dlg_supplier_1093x614_dark: window [600, 554]: button 'إظهار البيانات الإضافية' at (46,559) 516x21 - inside a scroll area (reachable by scrolling)
+TALL dlg_supplier_1093x614_dark: dialog 600x554 on screen height 614
+TALL dlg_vat_settlement_1093x614_dark: dialog 600x554 on screen height 614
+TALL dlg_vat_payment_1093x614_dark: dialog 600x554 on screen height 614
+TALL dlg_reconciliation_1093x614_dark: dialog 600x554 on screen height 614
+TALL dlg_quick_party_1093x614_dark: dialog 600x554 on screen height 614
