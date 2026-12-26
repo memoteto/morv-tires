@@ -1641,7 +1641,8 @@ def restrict(table: Table, can_cost: bool) -> Table:
         return table
     keep = [i for i, h in enumerate(table.headers) if h not in hidden]
     stretch = sum(1 for i in keep if i < table.stretch)
-    return replace(table, subtitle=report_access.clean_subtitle(table.subtitle),
+    centered = tuple(keep.index(i) for i in table.centered if i in keep)      # indexes shift when columns hide
+    return replace(table, subtitle=report_access.clean_subtitle(table.subtitle), centered=centered,
                    headers=tuple(table.headers[i] for i in keep), kinds=tuple(table.kinds[i] for i in keep),
                    rows=tuple((kind, tuple(cells[i] for i in keep)) for kind, cells in table.rows), stretch=stretch)
 

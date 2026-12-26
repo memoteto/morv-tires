@@ -160,6 +160,39 @@ class SheetAndRollLayoutTest(unittest.TestCase):
         self.assertGreater(ink_rows(second, int(head.size().height())), 50)
         self.assertGreater(ink_rows(first, 40), 50)
 
+    def test_the_totals_block_never_splits_across_pages_on_a4_or_a5(self):
+        from PySide6.QtGui import QTextDocument
+        from morv.infra.sale_view import SaleLineView
+        from morv.ui import print_doc, printing
+
+        def line(n, taxed):
+            return (SaleLineView(n, f"صنف رقم {n}", 1, 100, 0, 0, 100, "standard", 1400, 12, True) if taxed
+                    else SaleLineView(n, f"صنف رقم {n}", 1, 100, 0, 0, 100))
+
+        def pages_of_totals(doc, shape):
+            width, height = print_doc.content_px(shape)
+            body, _foot, body_h = print_doc._page_documents(_shop(), doc, shape, width, height)
+            layout, pages = body.documentLayout(), set()
+            labels = [label for label, _ in doc.totals] + [label for label, _ in doc.payment_details]
+            for label in labels:
+                cursor = body.find(label, body.characterCount() - 1, QTextDocument.FindFlag.FindBackward)
+                rect = layout.blockBoundingRect(cursor.block())
+                pages.update((int(rect.top() // body_h), int((rect.bottom() - 0.5) // body_h)))
+            return pages, body.pageCount()
+
+        checked = 0
+        for key in ("a4", "a5"):
+            shape = print_doc.SHAPES[key]
+            for taxed in (True, False):
+                for count in range(1, 66):
+                    base = _taxed if taxed else _sale
+                    sale = base(lines=tuple(line(n, taxed) for n in range(1, count + 1)), subtotal=100 * count,
+                                total=100 * count, payments=(("cash", 100 * count, 100 * count, None),))
+                    pages, total = pages_of_totals(printing.sale_document(sale, _shop()), shape)
+                    self.assertEqual(len(pages), 1, (key, taxed, count, sorted(pages), total))
+                    checked += total > 1
+        self.assertGreater(checked, 20)                  # many multi-page cases were really exercised
+
 
 @require_qt()
 class ReportPageFooterTest(unittest.TestCase):

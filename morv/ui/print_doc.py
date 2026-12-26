@@ -140,10 +140,11 @@ def _shell(inner: str) -> str:
     return f"<html><body dir='rtl' bgcolor='#FFFFFF' style='color:{INK}'>{inner}</body></html>"
 
 
-def _gap(height_pt: float) -> str:
+def _gap(height_pt: float, anchor: str = "") -> str:
     """Vertical space as an empty row: Qt's print engine ignores a margin on a block."""
+    mark = f"<a name='{anchor}'>&nbsp;</a>" if anchor else "&nbsp;"
     return (f"<table width='100%' cellspacing='0' cellpadding='0'>"
-            f"<tr><td style='font-size:{height_pt}pt'>&nbsp;</td></tr></table>")
+            f"<tr><td style='font-size:{height_pt}pt'>{mark}</td></tr></table>")
 
 
 def _band(color: str, height_pt: float = 0.8) -> str:
@@ -334,7 +335,10 @@ def _lines_table(doc: Document, shape: Shape) -> str:
     return _sheet_table(head, body, shape)
 
 
-def _totals_block(doc: Document, shape: Shape, *, compact_widths=None) -> str:
+_TOTALS_START, _TOTALS_END = "morv_totals_start", "morv_totals_end"
+
+
+def _totals_block(doc: Document, shape: Shape, *, compact_widths=None, break_before=False) -> str:
     if compact_widths is not None:
         return _compact_field_table(doc.totals, shape, compact_widths, emphasize_last=True)
     if not doc.totals and not doc.payment_details:
@@ -350,23 +354,27 @@ def _totals_block(doc: Document, shape: Shape, *, compact_widths=None) -> str:
                  else f"color:{INK};font-size:{_pt(shape, 9.5)}")
         if last:
             rows += f"<tr><td colspan='2' style='padding:0'>{_band(LINE)}</td></tr>"
-        rows += _total_row(label, value, widths, style)
+        rows += _total_row(label, value, widths, style, anchor=_TOTALS_END if last and not doc.payment_details else "")
     if doc.payment_details:
         rows += f"<tr><td colspan='2' style='padding:0'>{_band(LINE)}</td></tr>"
-        for label, value in doc.payment_details:
-            rows += _total_row(label, value, widths, f"color:{MUTED};font-size:{_pt(shape, 9)}")
+        for i, (label, value) in enumerate(doc.payment_details):
+            rows += _total_row(label, value, widths, f"color:{MUTED};font-size:{_pt(shape, 9)}",
+                               anchor=_TOTALS_END if i == len(doc.payment_details) - 1 else "")
     inner = f"<table width='100%' cellspacing='0' cellpadding='0' dir='ltr'>{rows}</table>"
-    return _gap(5) + (f"<table width='100%' cellspacing='0' cellpadding='0' dir='ltr'><tr>"
-                      f"<td width='{box}'>{inner}</td><td></td></tr></table>")
+    # Named anchors on the first gap and the last row let pagination measure the block.
+    push = "<p style='page-break-before:always;margin:0'>&nbsp;</p>" if break_before else ""
+    return push + _gap(5, _TOTALS_START) + (f"<table width='100%' cellspacing='0' cellpadding='0' dir='ltr'><tr>"
+                                            f"<td width='{box}'>{inner}</td><td></td></tr></table>")
 
 
-def _total_row(label, value, widths, style) -> str:
+def _total_row(label, value, widths, style, anchor="") -> str:
     """Label and value sit in adjacent columns measured to their content, with no wide gap."""
     label_width, value_width = widths
+    name = f"<a name='{anchor}'>{escape(label)}</a>" if anchor else escape(label)
     return (f"<tr><td width='{value_width}' align='right' dir='rtl' style='padding:2px 4px;{style};"
             f"white-space:nowrap'>{escape(value)}</td>"
             f"<td width='{label_width}' align='right' dir='rtl' style='padding:2px 4px;{style}'>"
-            f"{escape(label)}</td></tr>")
+            f"{name}</td></tr>")
 
 
 def _sheet_tail(shop, doc: Document, shape: Shape) -> str:
@@ -582,22 +590,22 @@ def _agreement_identity(shop, doc):
     return shop
 
 
-def _sheet_body(shop, doc, shape, *, clause_size=10.5):
+def _sheet_body(shop, doc, shape, *, clause_size=10.5, totals_break=False):
     shop = _agreement_identity(shop, doc)
     body = (_agreement_body(shop, doc, shape, clause_size) if doc.agreement else
             _sheet_head(shop, doc, shape) + _info_box(doc, shape) + _lines_table(doc, shape)
-            + _totals_block(doc, shape) + _sheet_tail(shop, doc, shape))
+            + _totals_block(doc, shape, break_before=totals_break) + _sheet_tail(shop, doc, shape))
     if doc.appendix is not None:
         body += "<p style='page-break-before:always;margin:0'>&nbsp;</p>"
         body += _sheet_body(shop, doc.appendix, shape)
     return body
 
 
-def body_html(shop, doc: Document, shape: Shape, *, clause_size=10.5) -> str:
+def body_html(shop, doc: Document, shape: Shape, *, clause_size=10.5, totals_break=False) -> str:
     if shape.roll:
         return _shell(_roll(shop, doc, shape)
                       + _contact_bar(shop, shape, contact_in_header=doc.contact_in_header))
-    return _shell(_sheet_body(shop, doc, shape, clause_size=clause_size))
+    return _shell(_sheet_body(shop, doc, shape, clause_size=clause_size, totals_break=totals_break))
 
 
 def footer_html(shop, shape: Shape, *, contact_in_header=False) -> str:
@@ -705,6 +713,26 @@ def _fit_clause_size(shop, doc, shape, width_px, body_h):
     return CLAUSE_FONT_SIZES[-1]
 
 
+def _anchor_block(text: QTextDocument, name: str):
+    block = text.begin()
+    while block.isValid():
+        fragments = block.begin()
+        while not fragments.atEnd():
+            if name in fragments.fragment().charFormat().anchorNames():
+                return text.documentLayout().blockBoundingRect(block)
+            fragments += 1
+        block = block.next()
+    return None
+
+
+def _totals_split(text: QTextDocument, page_h: float) -> bool:
+    """True when the totals block crosses a page edge although it would fit on one page."""
+    top, bottom = _anchor_block(text, _TOTALS_START), _anchor_block(text, _TOTALS_END)
+    if top is None or bottom is None or bottom.bottom() - top.top() > page_h:
+        return False
+    return int(top.top() // page_h) != int((bottom.bottom() - 0.5) // page_h)
+
+
 def _page_documents(shop, doc, shape, width_px, height_px):
     """One pagination path for printer and preview."""
     shop = _agreement_identity(shop, doc)
@@ -717,6 +745,9 @@ def _page_documents(shop, doc, shape, width_px, height_px):
         size = _fit_clause_size(shop, doc, shape, width_px, height)
         result = _layout(body_html(shop, doc, shape, clause_size=size), shop, shape, width_px)
         result.setPageSize(QSizeF(width_px, height))
+        if not shape.roll and _totals_split(result, height):
+            result = _layout(body_html(shop, doc, shape, clause_size=size, totals_break=True), shop, shape, width_px)
+            result.setPageSize(QSizeF(width_px, height))
         return result
 
     body = page_body(body_h)
