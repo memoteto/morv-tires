@@ -21,7 +21,7 @@ from morv.infra import (customer_receipts, customers, inventory, items, lot_pric
 from morv.infra.sales import SaleError, SaleLineIn
 from morv.ui import icons, tokens
 from morv.ui.adaptive_layout import HeaderPlacement, InvoiceWorkspace
-from morv.ui import dot_pick_dialog
+from morv.ui import dot_pick_dialog, warranty_dialogs
 from morv.ui.invoice_lines import InvoiceLineTable, wrapping_line_label
 from morv.ui.guidance_dialog import refuse, show_guidance
 from morv.ui import item_quick_card
@@ -843,7 +843,9 @@ class PosPage(QWidget):
               "num_lbl": num_lbl, "qty_spin": qty_spin, "price_edit": price_edit,
               "disc_edit": disc_edit, "total_lbl": total_lbl, "tax_lbl": tax_lbl,
               "dot_btn": dot_btn, "lot": None, "lot_id": None, "reason": None,
-              "auto_price": price_edit.text()}
+              "auto_price": price_edit.text(), "warranty": []}
+        if kind == "battery":
+            warranty_dialogs.attach_row_button(self, row, iw)
         dot_btn.clicked.connect(lambda _=False, rw=row: self._pick_lot(rw))
         # Settling on every keystroke would rewrite a number while it is still being typed.
         qty_spin.editingFinished.connect(lambda: self._settle(item_id))
@@ -867,6 +869,9 @@ class PosPage(QWidget):
         if settle:
             self._settle(item_id)
         return row
+
+    def set_row_warranty(self, row: dict, entries) -> None:
+        warranty_dialogs.set_row_entries(row, entries)
 
     def _lots_for(self, item_id: int) -> list:
         try:
@@ -1290,6 +1295,10 @@ class PosPage(QWidget):
         if err:
             self._fail(err)
             return
+        warranty_plan, err = warranty_dialogs.plan_for_post(self.session.con, self._rows, date.today().isoformat())
+        if err:
+            self._fail(err)
+            return
         # Asked before any payment or tax check so a refusal there can never hide the question.
         try:
             row_items = [item for row in self._old_rows() if (item := row.read())]
@@ -1345,7 +1354,10 @@ class PosPage(QWidget):
             on_instalments = self.pay1_method.currentData() == "installment"
             sale_id = self.posted.id
             received = self.trade_in.value()
+            warranty_failure = warranty_dialogs.record_posted(self.session, sale_id, warranty_plan)
             self._reset_after_post()
+            if warranty_failure:
+                self.notice.show_message(warranty_failure, "warn")
             if and_print:
                 self._print_posted(sale_id)
             else:

@@ -69,6 +69,8 @@ FEATURE_SLOT = {
     "purchase.preview": "record_actions",
     "purchase.return.create": "record_actions",
     "sale.return.create": "record_actions",
+    "sale.warranty.search": "page_actions",
+    "sale.warranty.record": "record_actions",
     "sale.quote.edit": "record_actions",
     **{f"sale.quote.storage.{name}": "record_actions" for name in ("trash", "archive", "active")},
     **{f"sale.quote.{name}": "record_actions" for name in ("document", "history", "sent", "accepted", "rejected", "cancelled")},
@@ -140,6 +142,8 @@ LIST_HOSTS = {
 
 FEATURE_HOST = {
     "sale.preview": ("sales_page", "SalesPage"),
+    "sale.warranty.search": ("sales_page", "SalesPage"),
+    "sale.warranty.record": ("sales_page", "SalesPage"),
     "customer.edit": ("customers_page", "CustomersPage"),
     "customer.toggle": ("customers_page", "CustomersPage"),
     "customer.receipt.create": ("customers_page", "CustomersPage"),

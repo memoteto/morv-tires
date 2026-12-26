@@ -15,6 +15,7 @@ from morv.infra.logs import log
 from morv.infra.sale_returns import (ReturnError, ReturnLineIn, post_return, preview_installment_refund,
                                      settles_on_account)
 from morv.ui.document_table import DocumentEditor, DocumentTableDialog
+from morv.ui.warranty_dialogs import ReturnWarranties
 from morv.ui.widgets import DateEdit, ltr_edit, muted
 
 CONDITIONS = (("sound", "سليم"), ("defective", "معيب"))
@@ -184,6 +185,9 @@ class SaleReturnDialog(DocumentTableDialog):
         self.view = self.add_document_table(self.model, ReturnEditor, stretch_column=self.model.NAME)
         self.view.setColumnHidden(self.model.TAX, not sale.tax_enabled)
 
+        self.warranties = ReturnWarranties(session.con, returnable)
+        self.body.addWidget(self.warranties)
+
         bottom = QHBoxLayout()
         settlement, info = self.document_card()
         title = QLabel("تسوية المرتجع")
@@ -219,6 +223,7 @@ class SaleReturnDialog(DocumentTableDialog):
 
     def _refresh_total(self, *_args):
         self.refresh_quantity_actions()
+        self.warranties.refresh({r.sale_line_id: q for r, q in zip(self.model.rows, self.model.quantities, strict=True)})
         amounts = self.model.expected_amounts()
         total = sum(a[1] for a in amounts.values())
         tax = sum(a[2] for a in amounts.values())
@@ -289,6 +294,9 @@ class SaleReturnDialog(DocumentTableDialog):
             return
         if not self.post_btn.isEnabled():
             return
+        if (problem := self.warranties.problem()) is not None:
+            self.notice.show_message(problem)
+            return
         self._busy = True
         self.post_btn.setEnabled(False)
         try:
@@ -297,7 +305,8 @@ class SaleReturnDialog(DocumentTableDialog):
                 lines=self.lines, reason=self.reason.currentText(), refund_method=self.refund.currentData(),
                 return_date=self.return_date.text().strip(), notes=self.note.text().strip() or None,
                 expected_amounts=self.model.expected_amounts(),
-                old_goods_handling=self.old_goods.currentData() if self.old_goods is not None else None)
+                old_goods_handling=self.old_goods.currentData() if self.old_goods is not None else None,
+                close_warranties=self.warranties.selected())
         except ReturnError as exc:
             refuse(self, f"لم يُرحَّل المرتجع: {exc}", "تعذّر اعتماد المرتجع")
         except Exception:

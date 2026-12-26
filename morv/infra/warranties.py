@@ -104,35 +104,56 @@ def add_months(day: str, months: int) -> str:
     return date(year, month, min(start.day, last)).isoformat()
 
 
-def record(con: sqlite3.Connection, by, *, sale_line_id: int, entries) -> list[int]:
-    """Attach serial warranties to a posted battery sale line; fewer entries than units is fine."""
+def _allow(con: sqlite3.Connection, by) -> None:
     if by is None or not has_permission(con, by, "sales.post"):
         raise WarrantyError("لا تملك صلاحية تسجيل الضمان")
+
+
+def record(con: sqlite3.Connection, by, *, sale_line_id: int, entries) -> list[int]:
+    """Attach serial warranties to a posted battery sale line; fewer entries than units is fine."""
+    _allow(con, by)
     with transaction(con):
-        line = con.execute("SELECT l.qty, s.sale_date, i.kind FROM sale_lines l JOIN sales s ON s.id=l.sale_id "
-                           "JOIN items i ON i.id=l.item_id WHERE l.id=?", (sale_line_id,)).fetchone()
-        if not line:
-            raise WarrantyError("سطر الفاتورة غير موجود")
-        if line[2] != "battery":
-            raise WarrantyError("الضمان بالرقم التسلسلي للبطاريات فقط")
-        shaped = check(con, entries)
-        held = con.execute("SELECT count(*) FROM battery_warranties WHERE sale_line_id=?", (sale_line_id,)).fetchone()[0]
-        if held + len(shaped) > line[0]:
-            raise WarrantyError("عدد الأرقام التسلسلية أكبر من كمية السطر")
+        return _insert(con, by, sale_line_id, entries)
+
+
+def record_sale(con: sqlite3.Connection, by, *, sale_id: int, per_line: dict[int, list]) -> list[int]:
+    """Attach warranties to several lines (by line_no) of one posted sale; all of them or none."""
+    _allow(con, by)
+    with transaction(con):
+        line_ids = dict(con.execute("SELECT line_no, id FROM sale_lines WHERE sale_id=?", (sale_id,)).fetchall())
         ids = []
-        for e in shaped:
-            if e.start_date < line[1]:
-                raise WarrantyError("بداية الضمان قبل تاريخ الفاتورة")
-            if e.replaces_id is not None and not con.execute(
-                    "SELECT 1 FROM battery_warranties WHERE id=?", (e.replaces_id,)).fetchone():
-                raise WarrantyError("الضمان المستبدَل غير موجود")
-            new = con.execute(
-                "INSERT INTO battery_warranties (sale_line_id, serial, start_date, end_date, terms, source, "
-                "replaces_id, user_id) VALUES (?,?,?,?,?,?,?,?)",
-                (sale_line_id, e.serial, e.start_date, e.end_date, e.terms, e.source, e.replaces_id, by.id)).lastrowid
-            audit(con, by, "warranty.record", "battery_warranties", new, e.serial)
-            ids.append(new)
+        for line_no, entries in per_line.items():
+            if line_no not in line_ids:
+                raise WarrantyError("سطر الفاتورة غير موجود")
+            ids += _insert(con, by, line_ids[line_no], entries)
         return ids
+
+
+def _insert(con: sqlite3.Connection, by, sale_line_id: int, entries) -> list[int]:
+    line = con.execute("SELECT l.qty, s.sale_date, i.kind FROM sale_lines l JOIN sales s ON s.id=l.sale_id "
+                       "JOIN items i ON i.id=l.item_id WHERE l.id=?", (sale_line_id,)).fetchone()
+    if not line:
+        raise WarrantyError("سطر الفاتورة غير موجود")
+    if line[2] != "battery":
+        raise WarrantyError("الضمان بالرقم التسلسلي للبطاريات فقط")
+    shaped = check(con, entries)
+    held = con.execute("SELECT count(*) FROM battery_warranties WHERE sale_line_id=?", (sale_line_id,)).fetchone()[0]
+    if held + len(shaped) > line[0]:
+        raise WarrantyError("عدد الأرقام التسلسلية أكبر من كمية السطر")
+    ids = []
+    for e in shaped:
+        if e.start_date < line[1]:
+            raise WarrantyError("بداية الضمان قبل تاريخ الفاتورة")
+        if e.replaces_id is not None and not con.execute(
+                "SELECT 1 FROM battery_warranties WHERE id=?", (e.replaces_id,)).fetchone():
+            raise WarrantyError("الضمان المستبدَل غير موجود")
+        new = con.execute(
+            "INSERT INTO battery_warranties (sale_line_id, serial, start_date, end_date, terms, source, "
+            "replaces_id, user_id) VALUES (?,?,?,?,?,?,?,?)",
+            (sale_line_id, e.serial, e.start_date, e.end_date, e.terms, e.source, e.replaces_id, by.id)).lastrowid
+        audit(con, by, "warranty.record", "battery_warranties", new, e.serial)
+        ids.append(new)
+    return ids
 
 
 def close_in_return(con: sqlite3.Connection, by, *, return_id: int, warranty_ids) -> None:
@@ -170,6 +191,12 @@ def status(end_date: str, closed, today: str) -> str:
     return "closed" if closed else ("active" if end_date >= today else "expired")
 
 
+_FOUND = ("SELECT w.id, w.serial, s.number, s.sale_date, coalesce(c.name, ''), coalesce(c.mobile, ''), i.name, "
+          "w.start_date, w.end_date, w.terms, w.source, r.number FROM battery_warranties w "
+          "JOIN sale_lines l ON l.id=w.sale_line_id JOIN sales s ON s.id=l.sale_id JOIN items i ON i.id=l.item_id "
+          "LEFT JOIN customers c ON c.id=s.customer_id LEFT JOIN sale_returns r ON r.id=w.closed_return_id ")
+
+
 def search(con: sqlite3.Connection, query: str, *, today: str | None = None, limit: int = 100) -> list[Found]:
     """Find by invoice number, serial, or customer mobile/name; newest first."""
     today = today or date.today().isoformat()
@@ -178,11 +205,7 @@ def search(con: sqlite3.Connection, query: str, *, today: str | None = None, lim
         return []
     like = f"%{norm_ar(q)}%"
     rows = con.execute(
-        "SELECT w.id, w.serial, s.number, s.sale_date, coalesce(c.name, ''), coalesce(c.mobile, ''), i.name, "
-        "w.start_date, w.end_date, w.terms, w.source, r.number FROM battery_warranties w "
-        "JOIN sale_lines l ON l.id=w.sale_line_id JOIN sales s ON s.id=l.sale_id JOIN items i ON i.id=l.item_id "
-        "LEFT JOIN customers c ON c.id=s.customer_id LEFT JOIN sale_returns r ON r.id=w.closed_return_id "
-        "WHERE w.serial LIKE ? ESCAPE '\\' OR upper(s.number) LIKE ? ESCAPE '\\' OR c.mobile LIKE ? ESCAPE '\\' "
+        _FOUND + "WHERE w.serial LIKE ? ESCAPE '\\' OR upper(s.number) LIKE ? ESCAPE '\\' OR c.mobile LIKE ? ESCAPE '\\' "
         "OR c.name_norm LIKE ? ORDER BY w.id DESC LIMIT ?",
         (_pat(q.upper()), _pat(q.upper()), _pat(q), like, limit)).fetchall()
     return [Found(*r, status(r[8], r[11], today)) for r in rows]
@@ -192,12 +215,39 @@ def for_sale(con: sqlite3.Connection, sale_id: int, *, today: str | None = None)
     """Every warranty on one invoice, in line order."""
     today = today or date.today().isoformat()
     rows = con.execute(
-        "SELECT w.id, w.serial, s.number, s.sale_date, coalesce(c.name, ''), coalesce(c.mobile, ''), i.name, "
-        "w.start_date, w.end_date, w.terms, w.source, r.number FROM battery_warranties w "
-        "JOIN sale_lines l ON l.id=w.sale_line_id JOIN sales s ON s.id=l.sale_id JOIN items i ON i.id=l.item_id "
-        "LEFT JOIN customers c ON c.id=s.customer_id LEFT JOIN sale_returns r ON r.id=w.closed_return_id "
-        "WHERE s.id=? ORDER BY l.line_no, w.id", (sale_id,)).fetchall()
+        _FOUND + "WHERE s.id=? ORDER BY l.line_no, w.id", (sale_id,)).fetchall()
     return [Found(*r, status(r[8], r[11], today)) for r in rows]
+
+
+def closed_for_customer(con: sqlite3.Connection, customer_id: int, *, today: str | None = None) -> list[Found]:
+    """A customer's warranties closed by a return and not yet replaced, for linking a replacement."""
+    today = today or date.today().isoformat()
+    rows = con.execute(
+        _FOUND + "WHERE s.customer_id=? AND w.closed_return_id IS NOT NULL AND NOT EXISTS "
+        "(SELECT 1 FROM battery_warranties x WHERE x.replaces_id=w.id) ORDER BY w.id DESC", (customer_id,)).fetchall()
+    return [Found(*r, status(r[8], r[11], today)) for r in rows]
+
+
+@dataclass(frozen=True)
+class BatteryLine:
+    line_no: int
+    item_id: int
+    item: str
+    qty: int
+    held: int
+    number: str
+    sale_date: str
+    customer_id: int | None
+
+
+def battery_lines(con: sqlite3.Connection, sale_id: int) -> list[BatteryLine]:
+    """Battery lines of one invoice with how many serial warranties each already holds."""
+    rows = con.execute(
+        "SELECT l.line_no, l.item_id, i.name, l.qty, (SELECT count(*) FROM battery_warranties w "
+        "WHERE w.sale_line_id=l.id), s.number, s.sale_date, s.customer_id FROM sale_lines l "
+        "JOIN sales s ON s.id=l.sale_id JOIN items i ON i.id=l.item_id "
+        "WHERE l.sale_id=? AND i.kind='battery' ORDER BY l.line_no", (sale_id,)).fetchall()
+    return [BatteryLine(*r) for r in rows]
 
 
 def _pat(text: str) -> str:
