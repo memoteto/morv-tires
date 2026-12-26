@@ -321,6 +321,25 @@ class OfferTextTest(unittest.TestCase):
                 if expected is None:
                     self.assertTrue(row.issues)
 
+    def test_english_price_headers_do_not_consume_product_rows(self):
+        product = '205/55R16 Atlas 3500'
+        foreign = ('Prices including VAT 14% USD', 'Price incl. VAT 14% USD',
+                   'Quotation including tax 14 percent in USD', 'Offer excl. VAT EUR',
+                   'Prices are in USD', 'Offer USD', 'Quotation currency USD')
+        local = ('Price EGP including tax 14% USD', 'Prices including freight 200 USD',
+                 'Offer EGP, shipping USD 200')
+        for heading, expected in (*((h, None) for h in foreign), *((h, 350000) for h in local)):
+            with self.subTest(heading=heading):
+                header, row = parse_offer_text(heading + '\n' + product)
+                self.assertEqual((header.status, header.conditions), ('condition', (heading,)))
+                self.assertEqual(row.price, expected)
+        for source in ('Price 205/55R16 Atlas 3500 EGP', 'Offer Atlas 205/55R16 3500 USD',
+                       'Price 70Ah Varta 2000 EGP', 'Quotation 70Ah Varta 2000 USD',
+                       '205/55R16\nPrice Atlas 3500 EGP', '205/55R16\nOffer Atlas USD',
+                       '70Ah\nOffer Varta 2000 EGP', '205/55R16\nPrices Atlas 3500 incl. VAT USD'):
+            with self.subTest(source=source):
+                self.assertIn(parse_offer_text(source)[-1].status, ('item', 'unparsed'))
+
     def test_additional_commercial_terms_and_plain_price_label(self):
         product = '205/55R16 Atlas qty: 4 7200.20'
         for term in ('السعر شامل المصاريف', 'الأسعار شاملة كامل المصروفات', 'التأمين على حساب المورد',

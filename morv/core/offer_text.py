@@ -70,11 +70,11 @@ _COMMERCIAL = re.compile(
     r"التامين|تامين|مده السداد|صلاحيه الاسعار)(?!\w)", re.I)
 _GLOBAL_LABEL = re.compile(
     r"^(?:عرض(?: الاسعار)?|العرض|عروض|اسعار|الاسعار|شروط|شروط العرض|الفاتوره|التعامل|هذا السعر|"
-    r"كل الاسعار|جميع الاسعار|الاسعار جميعها|السعر|سعر|العمله|عمله|currency|all prices)(?:\s|:|$)", re.I)
+    r"كل الاسعار|جميع الاسعار|الاسعار جميعها|السعر|سعر|العمله|عمله|currency|all prices|(?P<english>prices?|quotations?|offers?))(?:\s|:|$)", re.I)
 _ALL_PRICE_LABEL = re.compile(r"^(?:كل الاسعار|جميع الاسعار|الاسعار جميعها|all prices)(?:\s|:|$)", re.I)
 _CURRENCY_HEADING = re.compile(r"(?<!\w)(?:(?:بال|ال|ب)?عمله|currency)(?!\w)", re.I)
 _INCLUSION = re.compile(
-    r"(?<!\w)(?:شامل[ةه]?|غير شامل[ةه]?|including|excluding|inclusive|exclusive|included|excluded)(?!\w)")
+    r"(?<!\w)(?:شامل[ةه]?|غير شامل[ةه]?|including|excluding|inclusive|exclusive|included|excluded|incl\.?|excl\.?)(?!\w)")
 _PERCENT = re.compile(
     r"(?<![\w.,])(?:\d[\d.,]*\s*(?:[%٪]|(?:percent|per\s+cent|بالميه|بالمايه|في\s+الميه|في\s+المايه)(?!\w))|"
     r"[%٪]\s*\d[\d.,]*(?![\w.,]))")
@@ -198,8 +198,26 @@ def _currency_flags(text):
                 any(unicodedata.category(ch) == "Sc" for ch in text)), bool(_CURRENCY.search(text))
 
 
-def _price_currency(line, normalized, foreign, local):
+def _global_label(line, normalized):
     label = _GLOBAL_LABEL.match(normalized)
+    if not label or not label.group("english"):
+        return label, True
+    if _SIZE.search(line) or _BATTERY.search(line):
+        return None, False
+    # A new English pricing prefix is a heading only with clear commercial wording.
+    body = normalized[label.end():].lstrip(" :")
+    body = re.sub(r"^(?:(?:are|is|in|quoted)\s+)+", "", body)
+    if (any(pattern.match(body) for pattern in (_INCLUSION, _COMMERCIAL, _CONDITIONAL,
+                                                _CURRENCY_HEADING, _FOREIGN_CURRENCY, _CURRENCY))
+            or (body and unicodedata.category(body[0]) == "Sc")):
+        return label, True
+    return None, False
+
+
+def _price_currency(line, normalized, foreign, local):
+    label, heading = _global_label(line, normalized)
+    if not heading:
+        return None
     unknown = bool(label and _CURRENCY_HEADING.search(normalized))
     if not (foreign or local or unknown) or _SIZE.search(line) or _BATTERY.search(line):
         return None
@@ -237,12 +255,13 @@ def _parse_line(line_no, source, context, foreign_context=False):
     commercial = _commercial(line)
     normalized = norm_ar(line)
     # A global term is not a product and must not be discarded as a size heading.
-    if ((_GLOBAL_LABEL.match(normalized) and (foreign or local or commercial))
-            or _COMMERCIAL.match(normalized) or _CONDITIONAL.match(normalized)
-            or (_GLOBAL_TERM.match(normalized) and (commercial or foreign or local))
-            or ((foreign or local) and not _NUMBER.search(line)
-                and not (_SIZE.search(line) or _BATTERY.search(line)))
-            or _price_currency(line, normalized, foreign, local) is not None):
+    label, heading = _global_label(line, normalized)
+    if heading and ((label and (foreign or local or commercial))
+                    or _COMMERCIAL.match(normalized) or _CONDITIONAL.match(normalized)
+                    or (_GLOBAL_TERM.match(normalized) and (commercial or foreign or local))
+                    or ((foreign or local) and not _NUMBER.search(line)
+                        and not (_SIZE.search(line) or _BATTERY.search(line)))
+                    or _price_currency(line, normalized, foreign, local) is not None):
         return ParsedLine(line_no, source, "condition", issues=("راجع شرط العرض",),
                           conditions=(source,)), None
     issues = []
