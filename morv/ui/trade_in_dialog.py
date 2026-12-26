@@ -221,7 +221,7 @@ class TradeInControl(QFrame):
 
 
 class _DescriptionSlot(QWidget):
-    """The Discount column cell of an old-goods row; it measures like an editor and may host the description."""
+    """Discount-column cell of an old-goods row: measures like an editor, may hold the description."""
 
     def __init__(self):
         super().__init__()
