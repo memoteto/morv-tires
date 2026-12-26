@@ -132,7 +132,7 @@ class WorkflowHardeningTest(unittest.TestCase):
                 if re.search(r"(?m)^    permissions:\n      contents: write", text):
                     writers.setdefault(name, []).append(job)
         self.assertEqual({"ci.yml": ["publish-windows-samples", "ui-audit"],
-                          "graphify.yml": ["publish"], "w1-qt-diagnostic.yml": ["visual"]}, writers)
+                          "graphify.yml": ["publish"]}, writers)
 
     def test_windows_samples_are_published_by_their_own_job_after_the_test_gate(self):
         jobs = _jobs("ci.yml")
