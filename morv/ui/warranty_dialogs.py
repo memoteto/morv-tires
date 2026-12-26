@@ -146,13 +146,15 @@ class WarrantyEntryDialog(Modal):
 
 # ---------- POS rows ----------
 def attach_row_button(page, row: dict, layout) -> None:
-    """Optional per-row warranty button of a battery line; entries live in row['warranty']."""
+    """Optional per-row warranty button of a battery line, under its name; entries live in row['warranty']."""
     button = QPushButton("ضمان")
     button.setObjectName("link")
     button.setToolTip("ضمان وأرقام تسلسلية للبطارية (اختياري)")
     button.clicked.connect(lambda _=False: edit_row(page, row))
     row["warranty_btn"] = button
-    layout.addWidget(button)
+    if layout.count():          # keep the name cell as tall as the field beside it; the button sits below
+        layout.itemAt(0).widget().setMinimumHeight(row["price_edit"].sizeHint().height())
+    layout.addWidget(button, 0, Qt.AlignmentFlag.AlignLeading)
 
 
 def set_row_entries(row: dict, entries) -> None:

@@ -846,7 +846,7 @@ class PosPage(QWidget):
               "dot_btn": dot_btn, "lot": None, "lot_id": None, "reason": None, "name_lbl": name_lbl,
               "auto_price": price_edit.text(), "warranty": []}
         if kind == "battery":
-            warranty_dialogs.attach_row_button(self, row, iw)
+            warranty_dialogs.attach_row_button(self, row, iv)
         dot_btn.clicked.connect(lambda _=False, rw=row: self._pick_lot(rw))
         # Settling on every keystroke would rewrite a number while it is still being typed.
         qty_spin.editingFinished.connect(lambda: self._settle(item_id))
