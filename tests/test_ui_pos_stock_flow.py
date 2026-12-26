@@ -1,4 +1,5 @@
 """POS integration tests from item selection to posted stock, FIFO and ledger entries."""
+from morv.ui.notifications import Toast
 from morv.core.text import norm_ar
 from morv.infra import customer_receipts, inventory, ledger, lot_prices, purchasing, suppliers
 
@@ -634,7 +635,12 @@ class PosStockFlowTest(PosFixture):
         self.assertEqual([(r["qty_spin"].value(), r["lot"]) for r in rows],
                          [(3, self.lot_of("2324")), (1, self.lot_of("2424"))])
         self.assertIn("2424", rows[1]["dot_btn"].text())
-        self.assertIn("قُسّمت", form.notice.text(), "the split must be announced, never hidden")
+        toast = form.window().findChild(Toast, "centralToast")
+        self.assertIsNotNone(toast, "the split must be announced, never hidden")
+        self.assertIn("قُسّمت", toast.title.text())
+        self.assertIn("إطار", toast.details.text())                        # tied to the item it concerns
+        self.assertEqual(form.notice.text(), "")                           # information, not a standing banner
+        self.assertTrue(all("دفعات" in r["widget"].toolTip() for r in rows))
         lines, error = form._validate_lines()
         self.assertIsNone(error)
         self.assertEqual([(ln.qty, ln.picks) for ln in lines],

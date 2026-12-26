@@ -180,7 +180,7 @@ def _sale_line(con, sale_id: int, line_id: int) -> tuple:
         "SELECT l.id, l.line_no, l.item_id, l.qty, l.net_total, i.kind FROM sale_lines l "
         "JOIN items i ON i.id = l.item_id WHERE l.id=? AND l.sale_id=?", (line_id, sale_id)).fetchone()
     if not row:
-        raise ReturnError("سطر غير موجود في هذه الفاتورة")
+        raise ReturnError("صنف غير موجود في هذه الفاتورة")
     already = con.execute("SELECT coalesce(sum(qty), 0) FROM sale_return_lines WHERE sale_line_id=?",
                           (line_id,)).fetchone()[0]
     return (*row, already)
@@ -222,7 +222,7 @@ def _issue_parts(con, sale_id: int, line_id: int) -> tuple:
     issue = con.execute("SELECT id FROM stock_issues WHERE source_type='sale' AND source_id=? AND source_line_id=?",
                         (sale_id, line_id)).fetchone()
     if not issue:
-        raise ReturnError("لا يوجد صرف مخزون لهذا السطر")
+        raise ReturnError("لا يوجد صرف مخزون لهذا الصنف")
     released = "writedown_released" if inventory.has_release(con) else "0"
     layers = [(r[0], r[1], r[2], r[3]) for r in con.execute(
         f"SELECT layer_id, qty, cost, {released} FROM cost_allocations WHERE issue_id=? ORDER BY id", (issue[0],))]
@@ -242,7 +242,7 @@ def _defective_sale_parts(con, line_id: int):
         return None
     lots = [r[1] for r in rows]
     if any(x is None for x in lots) and any(x is not None for x in lots):
-        raise ReturnError("سطر بيع معيب يخلط دفعات بتاريخ إنتاج وأخرى بلا؛ غير مدعوم في المرتجع")
+        raise ReturnError("صنف بيع معيب يخلط دفعات بتاريخ إنتاج وأخرى بلا؛ غير مدعوم في المرتجع")
     return ([(r[0], r[2], r[3], r[3] - r[4]) for r in rows],
             [(r[1], r[2], 0) for r in rows] if lots[0] is not None else [])
 
@@ -275,7 +275,7 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, 
     if len(key) < 8:
         raise ReturnError("مفتاح الطلب مطلوب (8 أحرف على الأقل)")
     if not lines:
-        raise ReturnError("المرتجع بلا أسطر")
+        raise ReturnError("المرتجع بلا أصناف")
     try:
         why = rules.check_reason(reason)
         for ln in lines:
@@ -320,11 +320,11 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, 
             line_tax = con.execute("SELECT coalesce(sum(tax_amount),0) FROM sale_lines WHERE sale_id=?",
                                    (sale_id,)).fetchone()[0]
             if original_tax != posted_tax or original_tax != line_tax:
-                raise ReturnError("ضريبة الفاتورة الأصلية لا تطابق قيدها وسطورها")
+                raise ReturnError("ضريبة الفاتورة الأصلية لا تطابق قيدها وأصنافها")
         elif posted_tax:
             raise ReturnError("مرتجع الفاتورة الضريبية غير متاح حتى اكتمال معالجة الضريبة")
         if len({ln.sale_line_id for ln in lines}) != len(lines):
-            raise ReturnError("سطر الفاتورة مكرر في المرتجع؛ اجمعه في سطر واحد")
+            raise ReturnError("صنف الفاتورة مكرر في المرتجع؛ اجمعه في صنف واحد")
 
         shaped = []
         for i, ln in enumerate(lines, start=1):
@@ -332,7 +332,7 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, 
             try:
                 qty = rules.returnable(sold, already, ln.qty)
             except rules.ReturnRuleError as e:
-                raise ReturnError(f"السطر {i}: {e}") from e
+                raise ReturnError(f"الصنف {i}: {e}") from e
             value = rules.portion(net_total, already, qty, sold)
             tax = 0
             if vat_schema and tax_enabled:
@@ -343,7 +343,7 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, 
                     "FROM sale_return_lines WHERE sale_line_id=?", (ln.sale_line_id,)).fetchone()
                 if previous != (rules.portion(net_total, 0, already, sold),
                                 rules.tax_portion(net_total, original, 0, already, sold)):
-                    raise ReturnError(f"السطر {i}: مبالغ المرتجعات السابقة لا تطابق الفاتورة الأصلية")
+                    raise ReturnError(f"الصنف {i}: مبالغ المرتجعات السابقة لا تطابق الفاتورة الأصلية")
                 tax = rules.tax_portion(net_total, original, already, qty, sold)
             if expected_amounts is not None and expected_amounts.get(ln.sale_line_id) != (already, value, tax):
                 raise ReturnError("تغيّرت معاينة المرتجع؛ أعد فتح النافذة وراجع الكميات والضريبة")
@@ -351,13 +351,13 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, 
             if kind in COGS_ACCOUNTS:
                 sold_defective = _defective_sale_parts(con, ln.sale_line_id)
                 if sold_defective and ln.condition == "sound":
-                    raise ReturnError(f"السطر {i}: بيع هذا السطر من المعيب؛ لا يعود إلى المخزون السليم")
+                    raise ReturnError(f"الصنف {i}: بيع هذا الصنف من المعيب؛ لا يعود إلى المخزون السليم")
                 layers, lots = sold_defective or _issue_parts(con, sale_id, ln.sale_line_id)
                 try:
                     layer_take = inventory_nrv.return_parts(layers, already, qty)
                     lot_take = costing.take_units(lots, already, qty) if lots else []
                 except costing.InsufficientStock as e:
-                    raise ReturnError(f"السطر {i}: {e}") from e
+                    raise ReturnError(f"الصنف {i}: {e}") from e
             cost = sum(c for _, _, c, _ in layer_take)
             shaped.append((ln, item_id, kind, qty, value, cost, layer_take, lot_take, tax))
         restores = {id(x[0]): _restores(con, x, day) for x in shaped}

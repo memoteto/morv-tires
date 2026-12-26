@@ -77,22 +77,22 @@ class SaleTotals:
 
 def _shape(lines) -> list:
     if not lines:
-        raise SaleError("الفاتورة بلا أسطر")
+        raise SaleError("الفاتورة بلا أصناف")
     for i, ln in enumerate(lines, start=1):
         if type(ln.qty) is not int or ln.qty <= 0:
-            raise SaleError(f"السطر {i}: الكمية عدد صحيح موجب")
+            raise SaleError(f"الصنف {i}: الكمية عدد صحيح موجب")
         if type(ln.unit_price) is not int or ln.unit_price <= 0:
-            raise SaleError(f"السطر {i}: السعر بالقرش عدد صحيح موجب")
+            raise SaleError(f"الصنف {i}: السعر بالقرش عدد صحيح موجب")
         if type(ln.line_discount) is not int or not 0 <= ln.line_discount <= ln.qty * ln.unit_price:
-            raise SaleError(f"السطر {i}: الخصم أكبر من قيمة السطر أو غير صحيح")
+            raise SaleError(f"الصنف {i}: الخصم أكبر من قيمة الصنف أو غير صحيح")
         if ln.defective:
             segments = [x[0] for x in ln.defective]
             if ln.picks or len(set(segments)) != len(segments) or any(type(q) is not int or q <= 0 for _, q in ln.defective):
-                raise SaleError(f"السطر {i}: قطع المعيب غير صحيحة أو مكررة أو مختلطة باختيار دفعات")
+                raise SaleError(f"الصنف {i}: قطع المعيب غير صحيحة أو مكررة أو مختلطة باختيار دفعات")
             if sum(q for _, q in ln.defective) != ln.qty:
-                raise SaleError(f"السطر {i}: مجموع كميات قطع المعيب لا يساوي كمية السطر")
+                raise SaleError(f"الصنف {i}: مجموع كميات قطع المعيب لا يساوي كمية الصنف")
     if len({x[0] for ln in lines if ln.defective for x in ln.defective}) != sum(len(ln.defective) for ln in lines if ln.defective):
-        raise SaleError("القطعة المعيبة مكررة بين أسطر الفاتورة")
+        raise SaleError("القطعة المعيبة مكررة بين أصناف الفاتورة")
     return list(lines)
 
 
@@ -101,9 +101,9 @@ def _check_items(con, lines: list) -> dict:
     for i, ln in enumerate(lines, start=1):
         row = con.execute("SELECT kind, active FROM items WHERE id=?", (ln.item_id,)).fetchone()
         if not row:
-            raise SaleError(f"السطر {i}: الصنف غير موجود")
+            raise SaleError(f"الصنف {i}: الصنف غير موجود")
         if not row[1]:
-            raise SaleError(f"السطر {i}: الصنف موقوف")
+            raise SaleError(f"الصنف {i}: الصنف موقوف")
         kinds[ln.item_id] = row[0]
     return kinds
 
@@ -198,7 +198,7 @@ def _check_pricing(con, by, lines: list, invoice_discount: int) -> list:
         if allowed is None or ln.unit_price in allowed:
             continue
         if not override:
-            raise SaleError(f"السطر {i}: السعر ليس من أسعار الصنف ولا تملك صلاحية تعديل السعر")
+            raise SaleError(f"الصنف {i}: السعر ليس من أسعار الصنف ولا تملك صلاحية تعديل السعر")
         notes.append(f"سعر معدّل للصنف {ln.item_id}: {ln.unit_price}")
     discount = invoice_discount + sum(ln.line_discount for ln in lines)
     if discount:
@@ -378,7 +378,7 @@ def post_sale(con: sqlite3.Connection, by, *, request_key: str, customer_id: int
             cur = con.execute(f"INSERT INTO sale_lines ({columns}) VALUES ({','.join('?' for _ in values)})", values)
             if ln.defective:
                 if kinds[ln.item_id] not in STOCK_KINDS:
-                    raise SaleError(f"السطر {no}: المعيب لأصناف المخزون فقط")
+                    raise SaleError(f"الصنف {no}: المعيب لأصناف المخزون فقط")
                 carried_total = 0
                 try:
                     for segment_id, q in ln.defective:
@@ -387,24 +387,24 @@ def post_sale(con: sqlite3.Connection, by, *, request_key: str, customer_id: int
                         defect_rows.append((segment_id, first, q, carried, hist, cur.lastrowid))
                         carried_total += carried
                 except defective_disposals.DefectiveError as e:
-                    raise SaleError(f"السطر {no}: {e}") from e
+                    raise SaleError(f"الصنف {no}: {e}") from e
                 cogs_acc = inventory.COGS_ACCOUNTS[kinds[ln.item_id]]
                 defect_cogs[cogs_acc] = defect_cogs.get(cogs_acc, 0) + carried_total
                 if is_below_cost(amounts.revenue, carried_total) and not has_permission(con, by, "sales.below_cost"):
-                    raise SaleError(f"السطر {no}: السعر أقل من التكلفة ولا تملك صلاحية ذلك")
+                    raise SaleError(f"الصنف {no}: السعر أقل من التكلفة ولا تملك صلاحية ذلك")
                 if is_below_cost(amounts.revenue, carried_total):
-                    notes_audit.append(f"بأقل من التكلفة: السطر {no}")
+                    notes_audit.append(f"بأقل من التكلفة: الصنف {no}")
             elif kinds[ln.item_id] in STOCK_KINDS:
                 try:
                     issued = inventory.issue_in_tx(con, by, ln.item_id, ln.qty, source_type="sale", source_id=sale_id,
                                           source_line_id=cur.lastrowid, picks=ln.picks,
                                           reason=ln.pick_reason, issue_date=day)
                 except inventory.StockError as e:
-                    raise SaleError(f"السطر {no}: {e}", _for_sale_line(e.guidance, no)) from e
+                    raise SaleError(f"الصنف {no}: {e}", _for_sale_line(e.guidance, no)) from e
                 if is_below_cost(amounts.revenue, issued.cost_total, issued.released):
                     if not has_permission(con, by, "sales.below_cost"):
-                        raise SaleError(f"السطر {no}: السعر أقل من التكلفة ولا تملك صلاحية ذلك")
-                    notes_audit.append(f"بأقل من التكلفة: السطر {no}")
+                        raise SaleError(f"الصنف {no}: السعر أقل من التكلفة ولا تملك صلاحية ذلك")
+                    notes_audit.append(f"بأقل من التكلفة: الصنف {no}")
         if defect_rows:
             try:
                 defective_disposals.sell_in_tx(con, by, key=f"{key}:defective", h=h, day=day, sale_id=sale_id,

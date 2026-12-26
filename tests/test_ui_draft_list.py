@@ -47,7 +47,7 @@ class DraftListTest(PurchaseFixture):
         self.assertEqual([r.key for r in rows], sorted((r.key for r in rows), reverse=True))
         self.assertEqual(len(rows), 3)
         self.assertIn("عميل نقدي", rows[0].cells[0])
-        self.assertIn("سطر", rows[0].cells[0])
+        self.assertIn("صنف", rows[0].cells[0])
         self.assertRegex(rows[0].cells[1], r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}")
         self.assertEqual(page.drafts.count, 3)
         self.assertIn("3", page.drafts.list_button.text())

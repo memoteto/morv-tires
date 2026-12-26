@@ -69,7 +69,7 @@ class ItemQuickCard(QFrame):
             shortcut = QShortcut(QKeySequence(key), page, activated=self.toggle)
             shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
             shortcut.setAutoRepeat(False)
-        search.setToolTip("F1: بطاقة الصنف السريعة للنتيجة المحددة أو السطر الحالي")
+        search.setToolTip("F1: بطاقة الصنف السريعة للنتيجة المحددة أو الصنف الحالي")
         self.hide()
 
     # ---------- Opening ----------

@@ -26,11 +26,12 @@ from morv.ui.invoice_lines import InvoiceLineTable, wrapping_line_label
 from morv.ui.guidance_dialog import refuse, show_guidance
 from morv.ui import item_quick_card
 from morv.ui.item_search import ItemSearch, KIND_ICON
-from morv.ui.party_search import (FoldableDetails, PartyInfoStrip, PartySearch,
+from morv.ui.party_search import (FoldableDetails, InvoiceCounters, PartyInfoStrip, PartySearch, PartyTabs,
                                   create_party_from_search, party_field)
 from morv.ui.notifications import notify
+from morv.ui.qty_stepper import QtyStepper
 from morv.ui.trade_in_dialog import OldGoodsRow, TradeInControl, ask_forgotten_old_battery
-from morv.ui.sales_presentation import POS_PAYMENT_LABELS, TIER_LABELS, TIER_SHORT, tier_price
+from morv.ui.sales_presentation import POS_PAYMENT_LABELS, TIER_LABELS, tier_price
 from morv.ui.widgets import (InvoiceFooter, InvoiceTotal, ask, confirm_discard_invoice, chip, deferred_button, field, field_label, ICON_MUTED, ICON_PRIMARY, kbd, kv_row, ltr_edit, muted, Notice, section_card, trail_icon)
 
 PAYMENT_HINTS = {"cash": "استلام نقدية وحساب الباقي", "card": "يلزم رقم الإيصال", "transfer": "يلزم رقم المرجع",
@@ -129,26 +130,23 @@ class PosPage(QWidget):
 
     def _build_right_column(self) -> QVBoxLayout:
         col = QVBoxLayout()
-        col.setSpacing(16)
+        col.setSpacing(tokens.LAYOUT["compact_card_gap"])
         col.addWidget(self._invoice_card())
         col.addWidget(self._items_card(), 1)
         return col
 
     def _invoice_card(self) -> QFrame:
-        box, body, head = section_card("بيانات الفاتورة والعميل", "sales")
+        box, body, head = section_card(None, "sales", compact=True)
         grid = QGridLayout()
         grid.setHorizontalSpacing(12)
         grid.setVerticalSpacing(12)
         for c, stretch in enumerate((3, 2, 2)):
             grid.setColumnStretch(c, stretch)
 
-        # Read-only facts sit in the card header, so they cost no field row
         self.number_edit = chip(sales.next_number_preview(self.session.con))
         self.number_edit.setToolTip("رقم الفاتورة")
         self.sale_date = chip("")
         self.sale_date.setToolTip("التاريخ والوقت")
-        head.addWidget(self.number_edit)
-        head.addWidget(self.sale_date)
         self.tier_combo = QComboBox()
         for key in self._sales_options.price_tiers:
             self.tier_combo.addItem(TIER_LABELS[key], key)
@@ -174,9 +172,10 @@ class PosPage(QWidget):
         self.tier_field = field("فئة السعر", self.tier_combo, locked=True)
         grid.addWidget(self.tier_field, 0, 2)
         self._place_tier_field()
-        body.addLayout(grid)
+        primary = QWidget()
+        primary.setLayout(grid)
 
-        # Vehicle and note are occasional, so they stay folded and leave the room to the item rows
+        # Vehicle and note are occasional: a second tab beside the invoice data, so they cost no row
         self.note = QLineEdit()
         self.note.setPlaceholderText("تظهر في الطباعة")
         self.extra_box = FoldableDetails(
@@ -185,23 +184,21 @@ class PosPage(QWidget):
             "تفاصيل المركبة والملاحظة", self._extra_summary_text)
         self.extra_summary = self.extra_box.summary
         self.extra_toggle = self.extra_box.toggle
-        self.party_info = PartyInfoStrip(self.extra_box)
+        self.party_tabs = PartyTabs(head, "بيانات الفاتورة والعميل", primary, self.extra_box)
+        head.addWidget(self.number_edit)
+        head.addWidget(self.sale_date)
+        self.counters = InvoiceCounters()
+        self.party_info = PartyInfoStrip(self.counters)
         self.cust_kind = self.party_info.kind
         self.cust_stats = self.party_info.stats
-        body.addWidget(self.extra_box)
+        body.addWidget(self.party_tabs)
         body.addWidget(self.party_info)
         return box
 
     def _items_card(self) -> QFrame:
-        box, body, head = section_card("الأصناف والخدمات", "purchases")
-        self.tier_chip = chip("")
-        self.count_chip = chip("")
-        head.addWidget(self.tier_chip)
-        self.tier_chip.setVisible(len(self._sales_options.price_tiers) > 1)
-        head.addWidget(self.count_chip)
-
-        top = QHBoxLayout()
-        top.setSpacing(10)
+        # The search takes the place of a title: search, shortcut, kind filters and quick action share the header
+        box, body, head = section_card(None, None, compact=True)
+        head.setSpacing(10)
         self.item_search = ItemSearch(
             self, lambda: (self._kind,) if self._kind else
             item_kinds.KEYS, icon_size=18, sale_price=self._tier_price,
@@ -209,12 +206,12 @@ class PosPage(QWidget):
         self._item_popup = self.item_search.popup
         self._do_item_search = self.item_search.search
         self.quick_card = item_quick_card.install(self, self.item_search, lambda: self._rows)
-        top.addWidget(self.item_search, 1)
-        top.addWidget(kbd("F2"))
+        head.addWidget(self.item_search, 1)
+        head.addWidget(kbd("F2"))
         seg = QFrame()
         seg.setObjectName("segBar")
         sl = QHBoxLayout(seg)
-        sl.setContentsMargins(4, 4, 4, 4)
+        sl.setContentsMargins(4, 2, 4, 2)
         sl.setSpacing(2)
         self.kind_tabs = {}
         for label, kind in KIND_TABS:
@@ -225,19 +222,10 @@ class PosPage(QWidget):
             b.clicked.connect(lambda _c=False, k=kind: self._set_kind(k))
             self.kind_tabs[kind] = b
             sl.addWidget(b)
-        top.addWidget(seg)
-        body.addLayout(top)
-
-        quick = QHBoxLayout()
-        quick.setSpacing(8)
-        quick_lbl = muted("إضافة سريعة:")
-        quick.addWidget(quick_lbl)
+        head.addWidget(seg)
         quick_btn = deferred_button("الأصناف الأكثر بيعًا", "plus")
         quick_btn.setObjectName("quickChip")
-        quick.addWidget(quick_btn)
-        quick_lbl.setVisible(not quick_btn.isHidden())
-        quick.addStretch(1)
-        body.addLayout(quick)
+        head.addWidget(quick_btn)
 
         self._rows: list[dict] = []
         self._line_table = InvoiceLineTable(
@@ -284,7 +272,9 @@ class PosPage(QWidget):
         self.invoice_disc = ltr_edit("0.00")
         self.invoice_disc.setFixedWidth(150)
         self.invoice_disc.textChanged.connect(self._refresh_total)
-        body.addWidget(kv_row("الإجمالي قبل الخصم", self.subtotal_label))
+        self.subtotal_row = kv_row("الإجمالي قبل الخصم", self.subtotal_label)
+        body.addWidget(self.subtotal_row)
+        self.subtotal_row.setVisible(False)
         discount_box = QWidget()
         discount_layout = QVBoxLayout(discount_box)
         discount_layout.setContentsMargins(0, 0, 0, 0)
@@ -444,7 +434,6 @@ class PosPage(QWidget):
             self.tier_combo.addItem(TIER_LABELS[key], key)
         self.tier_combo.blockSignals(False)
         self._place_tier_field()
-        self.tier_chip.setVisible(len(self._sales_options.price_tiers) > 1)
         self._set_tier(self._sales_options.price_tiers[0])
         for combo, blank in ((self.pay1_method, False), (self.pay2_method, True)):
             combo.blockSignals(True)
@@ -459,7 +448,6 @@ class PosPage(QWidget):
         self.tier_combo.blockSignals(True)
         self.tier_combo.setCurrentIndex(max(self.tier_combo.findData(self.tier), 0))
         self.tier_combo.blockSignals(False)
-        self.tier_chip.setText(f"فئة السعر: {TIER_SHORT[self.tier]}")
         for row in getattr(self, "_rows", ()):      # Untouched prices follow the new tier; typed ones stay
             self._apply_auto_price(row)
         if hasattr(self, "item_search") and self.item_search.popup.isVisible():
@@ -558,10 +546,10 @@ class PosPage(QWidget):
         # Committing the focused editor may merge DOT rows. Never delete a changed or replaced row.
         row["qty_spin"].interpretText()
         before = self._row_snapshot(row)
-        if not ask(self, "حذف سطر الفاتورة", f"هل تريد حذف سطر «{row['name']}» من المسودة؟", danger=True):
+        if not ask(self, "حذف صنف الفاتورة", f"هل تريد حذف صنف «{row['name']}» من المسودة؟", danger=True):
             return
         if self._busy or not self._row_is_live(row) or self._row_snapshot(row) != before:
-            self.notice.show_message("تغيّر السطر؛ راجع الأصناف قبل الحذف.", "warn")
+            self.notice.show_message("تغيّر الصنف؛ راجع الأصناف قبل الحذف.", "warn")
             return
         self._remove_row(row)
         if self._rows:
@@ -654,7 +642,7 @@ class PosPage(QWidget):
         self._on_trade_in_changed()
 
     def _place_old_goods_rows(self) -> None:
-        """Keep each old-goods row right under the last line of its kind; shown only where it can be used."""
+        """Keep each old-goods row under the last item of its kind; shown once asked for or holding data."""
         container = self._rows_container
         for row in self._old_rows():
             lines = [r["widget"] for r in self._rows if r["kind"] == row.category]
@@ -662,7 +650,7 @@ class PosPage(QWidget):
             index = container.indexOf(lines[-1]) + 1 if lines else container.count() - 1
             container.insertWidget(index, row)
             # A filled row stays visible after a revoke so the cashier can clear it; the engine refuses the post.
-            row.setVisible((self._can_trade_in and bool(lines)) or not row.is_empty())
+            row.setVisible((self._can_trade_in and bool(lines) and row.requested) or not row.is_empty())
         self._line_table.sync_columns()
 
     def _has_old_goods(self) -> bool:
@@ -799,21 +787,13 @@ class PosPage(QWidget):
         qty_spin.setValue(qty)
         qty_spin.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
         qty_spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        minus_btn = QPushButton("−")
-        minus_btn.setObjectName("stepperBtn")
-        minus_btn.clicked.connect(qty_spin.stepDown)
-        minus_btn.clicked.connect(lambda _=False: self._settle(item_id))
-        plus_btn = QPushButton("+")
-        plus_btn.setObjectName("stepperBtn")
-        plus_btn.clicked.connect(qty_spin.stepUp)
-        plus_btn.clicked.connect(lambda _=False: self._settle(item_id))
-        qty_w = QWidget()
-        qh = QHBoxLayout(qty_w)
-        qh.setContentsMargins(0, 0, 0, 0)
-        qh.setSpacing(2)
-        qh.addWidget(minus_btn)
-        qh.addWidget(qty_spin, 1)
-        qh.addWidget(plus_btn)
+
+        def step(delta: int, spin=qty_spin) -> None:
+            spin.stepBy(delta)
+            self._settle(item_id)
+
+        qty_w = QtyStepper(qty_spin, step)
+        minus_btn, plus_btn = qty_w.minus, qty_w.plus
         h.addWidget(qty_w, 1, Qt.AlignmentFlag.AlignTop)
 
         price_edit = ltr_edit("0.00")
@@ -836,8 +816,8 @@ class PosPage(QWidget):
         del_btn.setFlat(True)
         del_btn.setIcon(icons.icon("trash", ICON_MUTED, 16))
         del_btn.setFixedSize(30, 30)
-        del_btn.setToolTip("حذف السطر · Ctrl+Delete")
-        qty_spin.setToolTip("Ctrl+↑ / Ctrl+↓: التنقل بين السطور · Ctrl+Delete: حذف السطر")
+        del_btn.setToolTip("حذف الصنف · Ctrl+Delete")
+        qty_spin.setToolTip("Ctrl+↑ / Ctrl+↓: التنقل بين الأصناف · Ctrl+Delete: حذف الصنف")
         h.addWidget(del_btn, 0, Qt.AlignmentFlag.AlignTop)
 
         row = {"widget": row_w, "item_id": item_id, "kind": kind, "name": name,
@@ -889,6 +869,7 @@ class PosPage(QWidget):
         # A batch is named on the row when it has a DOT or its own price, so the row sells at that batch's price
         tracked = has_dot or any(any(lot_prices.get(self.session.con, lot_id)) for lot_id in free)
         notes, moved, previous, i = [], False, None, 0
+        split_rows: list = []
         while i < len(self._rows):
             row = self._rows[i]
             i += 1
@@ -902,7 +883,7 @@ class PosPage(QWidget):
                 continue
             if row["lot_id"] is not None and free.get(row["lot_id"], 0) <= 0:
                 row["lot_id"], row["reason"] = None, None
-                notes.append(f"نفد رصيد الدفعة المختارة لـ«{row['name']}» فعاد السطر إلى الأقدم تصنيعًا.")
+                notes.append(f"نفد رصيد الدفعة المختارة لـ«{row['name']}» فعاد الصنف إلى الأقدم تصنيعًا.")
             lot = row["lot_id"] if row["lot_id"] is not None else next((k for k in free if free[k] > 0), None)
             if lot is None or qty > sum(free.values()):   # Short of stock: the engine refuses it at posting
                 row["lot"] = None
@@ -914,8 +895,8 @@ class PosPage(QWidget):
             take = min(qty, free[lot])
             if take < qty:
                 self._set_qty(row, take)
-                self._add_row(item_id, row["kind"], row["name"], qty=qty - take, index=i, settle=False)
-                notes.append(f"قُسّمت كمية «{row['name']}» على دفعات حسب الرصيد المتاح.")
+                extra = self._add_row(item_id, row["kind"], row["name"], qty=qty - take, index=i, settle=False)
+                split_rows += [row, extra]
                 moved = True
             free[lot] -= take
             row["lot"] = lot
@@ -934,9 +915,18 @@ class PosPage(QWidget):
         if refresh:
             self._renumber()
             self._on_row_changed()
+        if split_rows:
+            self._announce_split(split_rows)
         if notes:
             self.notice.show_message(" ".join(dict.fromkeys(notes)), "warn")
-        return moved or bool(notes)
+        return moved or bool(notes) or bool(split_rows)
+
+    def _announce_split(self, rows: list) -> None:
+        """A split is information, not a fault: a brief toast and a hint on the rows it concerns."""
+        for row in rows:
+            row["widget"].setToolTip("قُسّمت كمية هذا الصنف على دفعات حسب الرصيد المتاح")
+        name = rows[0]["name"]
+        notify(self, "قُسّمت الكمية على دفعات", f"«{name}» · حسب الرصيد المتاح", level="info")
 
     @staticmethod
     def _set_qty(row: dict, qty: int) -> None:
@@ -1027,28 +1017,28 @@ class PosPage(QWidget):
 
     def _on_row_changed(self) -> None:
         pieces = sum(row["qty_spin"].value() for row in self._rows)
-        self.count_chip.setText(f"{ltr(str(len(self._rows)))} سطر · {ltr(str(pieces))} قطعة")
+        self.counters.set_counts(len(self._rows), pieces)
         self._refresh_total()
 
     def _validate_lines(self) -> tuple[list[SaleLineIn] | None, str | None]:
         """Parse and validate every row. Returns (lines, None) or (None, error)."""
         if not self._rows:
-            return None, "أضف سطرًا واحدًا على الأقل قبل الترحيل."
+            return None, "أضف صنفًا واحدًا على الأقل قبل الترحيل."
         lines = []
         for i, row in enumerate(self._rows, start=1):
             try:
                 unit = parse_money(row["price_edit"].text())
             except MoneyError as e:
-                return None, f"السطر {i} ({row['name']}): السعر: {e}"
+                return None, f"الصنف {i} ({row['name']}): السعر: {e}"
             if unit <= 0:
-                return None, f"السطر {i} ({row['name']}): سعر الوحدة يجب أن يكون أكبر من صفر."
+                return None, f"الصنف {i} ({row['name']}): سعر الوحدة يجب أن يكون أكبر من صفر."
             try:
                 disc = parse_money(row["disc_edit"].text() or "0")
             except MoneyError as e:
-                return None, f"السطر {i} ({row['name']}): الخصم: {e}"
+                return None, f"الصنف {i} ({row['name']}): الخصم: {e}"
             qty = row["qty_spin"].value()
             if disc < 0 or disc > qty * unit:
-                return None, f"السطر {i} ({row['name']}): خصم السطر أكبر من قيمة السطر."
+                return None, f"الصنف {i} ({row['name']}): خصم الصنف أكبر من قيمة الصنف."
             lines.append(SaleLineIn(item_id=row["item_id"], qty=qty, unit_price=unit, line_discount=disc,
                                     picks={row["lot"]: qty} if row["lot"] is not None else None,
                                     pick_reason=row["reason"] if row["lot_id"] is not None else None))
@@ -1100,6 +1090,13 @@ class PosPage(QWidget):
         self._refresh_total()
         self.drafts.refresh_badge()
 
+    def _has_discount(self) -> bool:
+        """True once a line or the invoice carries a discount; only then is the pre-discount total shown."""
+        try:
+            return self._line_discount_minor() > 0 or parse_money(self.invoice_disc.text() or "0") > 0
+        except MoneyError:
+            return bool(self.invoice_disc.text().strip())
+
     def _refresh_total(self, *_args) -> None:
         enabled = settings.get(self.session.con, "tax.enabled", "0") == "1"
         if enabled != self._tax_enabled:
@@ -1120,6 +1117,7 @@ class PosPage(QWidget):
         self._tax_quote = None
         self._tax_error = None
         self.subtotal_label.setText(ltr(fmt(self.subtotal_minor())))
+        self.subtotal_row.setVisible(self._has_discount())
         if enabled:
             self.tax_caption.setText("منها ضريبة القيمة المضافة" if self.tax_inclusive.isChecked()
                                      else "ضريبة القيمة المضافة")
@@ -1133,7 +1131,7 @@ class PosPage(QWidget):
                         self.session.con, lines, discount,
                         prices_tax_inclusive=self.tax_inclusive.isChecked())
                 elif discount != 0:
-                    raise SaleError("الخصم أكبر من قيمة السطور")
+                    raise SaleError("الخصم أكبر من قيمة الأصناف")
             except (MoneyError, SaleError) as e:
                 self._tax_error = str(e)
             self.tax_value.setText("—" if self._tax_error else ltr(fmt(
@@ -1276,7 +1274,7 @@ class PosPage(QWidget):
         for i, row in enumerate(self._rows, start=1):
             spin = row["qty_spin"]
             if not spin.hasAcceptableInput():
-                self._fail(f"السطر {i} ({row['name']}): تحقق من الكمية قبل الاعتماد.")
+                self._fail(f"الصنف {i} ({row['name']}): تحقق من الكمية قبل الاعتماد.")
                 spin.setFocus()
                 return
         quantity_changed = False
@@ -1291,7 +1289,7 @@ class PosPage(QWidget):
         if moved or quantity_changed:
             self._renumber()
             self._on_row_changed()
-            self._fail("تغيّر سعر أو كمية أو توزيع الدفعات على بعض السطور؛ راجع السطور ثم اعتمد مرة أخرى.")
+            self._fail("تغيّر سعر أو كمية أو توزيع الدفعات على بعض الأصناف؛ راجع الأصناف ثم اعتمد مرة أخرى.")
             return
         lines, err = self._validate_lines()
         if err:
@@ -1383,6 +1381,7 @@ class PosPage(QWidget):
             return True
         answer = ask_forgotten_old_battery(self)
         if answer == "register" and self._can_trade_in:
+            self.old_battery.request()
             self._place_old_goods_rows()
             self.old_battery.unit_value.setFocus()
         elif answer == "register":
@@ -1427,7 +1426,7 @@ class PosPage(QWidget):
         self.odometer.clear()
         self.plate.clear()
         self.note.clear()
-        self.extra_toggle.setChecked(False)
+        self.party_tabs.show_details(False)
         self.invoice_disc.clear()
         self.pay1_amount.clear()
         self.pay1_received.clear()

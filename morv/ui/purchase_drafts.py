@@ -10,6 +10,7 @@ from morv.infra import items, settings, suppliers
 from morv.infra.purchasing import FREIGHT_BASES
 from morv.ui.draft_ui import (DraftHooks, SCHEMA, as_flag, as_list, as_map, as_text, as_whole, checked_payload,
                               flag_row, need, optional)
+from morv.ui.notifications import route_message
 from morv.ui.purchase_vat import VAT_MODES
 
 MAX_ROWS = 300
@@ -91,7 +92,7 @@ def has_content(form) -> bool:
 
 
 def title(form) -> str:
-    parts = [form._supplier_name or "بلا مورد", f"{ltr(str(len(form._rows)))} سطر"]
+    parts = [form._supplier_name or "بلا مورد", f"{ltr(str(len(form._rows)))} {'صنف' if len(form._rows) == 1 else 'أصناف'}"]
     if form._preview_payable:
         parts.append(f"{ltr(fmt(form._preview_payable))} ج.م")
     return " · ".join(parts)
@@ -132,9 +133,9 @@ def _restore_rows(form, state: dict, notes: list) -> None:
         try:
             item = items.get(con, saved["item_id"])
         except items.ItemError:
-            text = f"الصنف «{saved['name']}» لم يعد موجودًا؛ سيرفض الاعتماد حتى تحذف السطر."
+            text = f"الصنف «{saved['name']}» لم يعد موجودًا؛ سيرفض الاعتماد حتى تحذف الصنف."
         else:
-            text = "" if item.active else f"الصنف «{saved['name']}» موقوف الآن؛ سيرفض الاعتماد حتى تحذف السطر."
+            text = "" if item.active else f"الصنف «{saved['name']}» موقوف الآن؛ سيرفض الاعتماد حتى تحذف الصنف."
         if text:
             notes.append(text)
             flag_row(row, text)
@@ -189,7 +190,7 @@ def restore(form, payload: dict) -> list:
     form.disc_unit_btn.setChecked(state["invoice_discount_percent"])
     form.disc_edit.setText(state["invoice_discount"])
     _restore_payment(form, state, notes)
-    form.extra_toggle.setChecked(state["details_open"])
+    form.party_tabs.show_details(state["details_open"])
     if state["received_date"] != form._received_date:
         notes.append(f"تاريخ الاستلام صار اليوم ({ltr(form._received_date)}) بدل {ltr(state['received_date'])}.")
         form.recv_date.setToolTip(f"تاريخ الاستلام اليوم؛ كان {ltr(state['received_date'])} عند تعليق المسودة")
@@ -203,5 +204,5 @@ def hooks(form) -> DraftHooks:
 
     return DraftHooks(capture=lambda: capture(form), validate=parse, restore=lambda payload: restore(form, payload),
                       has_content=lambda: has_content(form), clear=clear, title=lambda: title(form),
-                      busy=lambda: form._busy, say=lambda text, level: form.notice.show_message(text, level))
+                      busy=lambda: form._busy, say=lambda text, level: route_message(form.notice, text, level))
 

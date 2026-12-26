@@ -292,7 +292,7 @@ class PurchaseReturnDialog(DocumentTableDialog):
             qty and row.original_tax and raw is None
             for row, qty, raw in zip(self.model.rows, self.model.quantities, self.model.tax_inputs, strict=True)))
         if needs_tax:
-            hint = "أكّد ضريبة كل سطر خاضع في الجدول وفق مستند المورد."
+            hint = "أكّد ضريبة كل صنف خاضع في الجدول وفق مستند المورد."
         elif manual:
             hint = "* مبلغ ضريبة محدد يدويًا."
         else:

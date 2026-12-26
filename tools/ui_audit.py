@@ -534,6 +534,11 @@ def _capture_pos_old_battery(win, page, session, app, out, tag, report, screen_h
     try:
         page._add_row(item_id, kind, name)
         _settle(app)
+        if page.old_battery.isVisible():
+            raise RuntimeError("audit: the old-battery row must stay hidden until it is asked for")
+        page.old_battery.request()
+        page._place_old_goods_rows()
+        _settle(app)
         if page.old_battery.isHidden() or not page.old_battery.isVisible():
             raise RuntimeError("audit: old-battery row is not shown under the battery line")
         _capture_checked(win, app, out, f"page_pos_old_battery_empty_{tag}", report)
@@ -1611,7 +1616,7 @@ def _capture_purchase_vat(win, page, session, supplier_records, app, out, tag, r
         panel.scroll.ensureWidgetVisible(panel.editors[-1][2])
         _capture_checked(win, app, out, f"form_purchase_vat_detail_lines_{tag}", report)
         form._close_vat_details()
-        form.extra_toggle.setChecked(False)
+        form.party_tabs.show_details(False)
         # The registered supplier opens expanded; scroll to the real VAT controls.
         dlg = SupplierDialog(session, supplier_records[0], win)
         try:

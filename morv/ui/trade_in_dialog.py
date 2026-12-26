@@ -2,9 +2,9 @@
 import uuid
 from datetime import date
 
-from PySide6.QtCore import QSignalBlocker, Qt, Signal
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton,
-                               QVBoxLayout, QWidget)
+from PySide6.QtCore import QEvent, QSignalBlocker, QSize, Qt, Signal
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+                               QPushButton, QVBoxLayout, QWidget)
 
 from morv.core import old_goods as rules
 from morv.core.money import MoneyError, fmt, parse_money
@@ -13,6 +13,7 @@ from morv.core.text import ltr
 from morv.infra import ledger, old_goods, settings
 from morv.ui import icons
 from morv.ui.modal import Modal
+from morv.ui.qty_stepper import QtyStepper
 from morv.ui.document_table import HistoryDialog, HistoryRecord
 from morv.ui.widgets import DateEdit, ICON_MUTED, ask, field, int_edit, ltr_edit, muted, whole_number
 
@@ -43,7 +44,7 @@ class TradeInDialog(Modal):
                                   "ولا تُخصم من الإجمالي"))
         self.rows_box = QVBoxLayout()
         self.body.addLayout(self.rows_box)
-        self.add_btn = QPushButton("إضافة سطر")
+        self.add_btn = QPushButton("إضافة صنف")
         self.add_btn.setObjectName("link")
         self.add_btn.clicked.connect(lambda: self._add_row())
         self.body.addWidget(self.add_btn)
@@ -219,12 +220,78 @@ class TradeInControl(QFrame):
         self.value_label.setText(f"قيمة القديم {ltr(fmt(self.value()))} · المطلوب سداده {ltr(fmt(due))} ج.م")
 
 
-class _EmptyCell(QLabel):
-    """Blank cell that keeps a column of the shared invoice table aligned; it measures like an editor."""
+class _DescriptionSlot(QWidget):
+    """Discount-column cell of an old-goods row: measures like an editor, may hold the description."""
+
+    def __init__(self):
+        super().__init__()
+        self.setLayout(QHBoxLayout())
+        self.layout().setContentsMargins(0, 0, 0, 0)
 
     @staticmethod
     def placeholderText() -> str:
         return ""
+
+    @staticmethod
+    def text() -> str:
+        return ""
+
+
+class _TitleAndDescription(QWidget):
+    """Title and description share the row's line: beside the title when the name cell allows it,
+    else in the row's own Discount cell; only a row with neither room stacks them."""
+
+    MIN_DESCRIPTION = 150
+
+    def __init__(self, title: QLabel, description: QWidget, slot: _DescriptionSlot):
+        super().__init__()
+        self._title, self._description, self._slot = title, description, slot
+        self._grid = QGridLayout(self)
+        self._grid.setContentsMargins(0, 0, 0, 0)
+        self._grid.setHorizontalSpacing(8)
+        self._grid.setVerticalSpacing(2)
+        self._grid.setColumnStretch(1, 1)
+        self._mode = None
+        slot.installEventFilter(self)
+        self._arrange("inline")
+
+    def minimumSizeHint(self):
+        hint = super().minimumSizeHint()
+        return QSize(self._title.minimumSizeHint().width(), hint.height())
+
+    def _arrange(self, mode: str) -> None:
+        if mode == self._mode:
+            return
+        self._mode = mode
+        self._slot.layout().removeWidget(self._description)
+        self._grid.removeWidget(self._title)
+        self._grid.removeWidget(self._description)
+        self._grid.addWidget(self._title, 0, 0)
+        if mode == "slot":
+            self._slot.layout().addWidget(self._description)
+        elif mode == "stacked":
+            self._grid.addWidget(self._description, 1, 0, 1, 2)
+        else:
+            self._grid.addWidget(self._description, 0, 1)
+        self._description.show()               # a re-parented widget starts hidden; it is never meant to stay so
+
+    def _fit(self) -> None:
+        room = self._title.sizeHint().width() + self._grid.horizontalSpacing() + self.MIN_DESCRIPTION
+        if self.width() >= room:
+            self._arrange("inline")
+        elif not self._slot.isHidden():
+            self._arrange("slot")
+        else:
+            self._arrange("stacked")
+
+    def eventFilter(self, watched, event):
+        if watched is self._slot and event.type() in (QEvent.Type.Show, QEvent.Type.Hide):
+            self._fit()
+        return super().eventFilter(watched, event)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit()
 
 
 class OldGoodsRow(QFrame):
@@ -241,35 +308,31 @@ class OldGoodsRow(QFrame):
     def __init__(self, line_table, category="battery", parent=None):
         super().__init__(parent)
         self.category = category
+        self.requested = False          # shown empty only after the cashier asked to record old goods
         self.TITLE, self.DEFAULT_DESCRIPTION, count_tip, clear_tip = self.TEXTS[category]
         self.setObjectName("oldBatteryRow")
         h = line_table.sale_row_layout(self)
         top = Qt.AlignmentFlag.AlignTop
         self.number = muted("")
         h.addWidget(self.number, 0, top)
-        name = QWidget()
-        column = QVBoxLayout(name)
-        column.setContentsMargins(0, 0, 0, 0)
-        column.setSpacing(2)
         self.title = QLabel(self.TITLE)
         self.title.setObjectName("cardTitle")
         self.description = QLineEdit()
-        self.description.setPlaceholderText("وصف إضافي (اختياري)")
+        self.description.setPlaceholderText("وصف (اختياري)")
         self.description.setMaxLength(120)
-        column.addWidget(self.title)
-        column.addWidget(self.description)
-        h.addWidget(name, 1, top)
+        discount_cell = _DescriptionSlot()               # Discount column: a valuation is not a discount
+        h.addWidget(_TitleAndDescription(self.title, self.description, discount_cell), 1, top)
         dot_cell = QLabel("")                            # DOT column: old goods carry no DOT
         h.addWidget(dot_cell, 0, top)
         self.qty = int_edit("1")
         self.qty.setText("1")
         self.qty.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.qty.setToolTip(count_tip)
-        h.addWidget(self.qty, 1, top)
+        self.stepper = QtyStepper(self.qty, self._step)
+        h.addWidget(self.stepper, 1, top)
         self.unit_value = ltr_edit("0.00")
         self.unit_value.setToolTip("قيمة القطعة الواحدة")
         h.addWidget(self.unit_value, 1, top)
-        discount_cell = _EmptyCell()                     # Discount column: a valuation is not a discount
         h.addWidget(discount_cell, 1, top)
         self.tax_label = QLabel("—", self)
         self.tax_label.hide()
@@ -289,7 +352,19 @@ class OldGoodsRow(QFrame):
         self.qty.textChanged.connect(self._edited)
         self.unit_value.textChanged.connect(self._edited)
         self.description.textChanged.connect(self._edited)
+        self.description.textChanged.connect(lambda text: self.description.setToolTip(text))
         self.setVisible(False)
+
+    def _step(self, delta: int) -> None:
+        """Minus and plus move a valid count within its limits; text that is not a count is left as typed."""
+        try:
+            count = whole_number(self.qty.text())
+        except ValueError:
+            return
+        self.qty.setText(str(min(max(count + delta, 1), MAX_PIECES)))
+
+    def request(self) -> None:
+        self.requested = True
 
     def is_empty(self) -> bool:
         return not (self.unit_value.text().strip() or self.description.text().strip()) and self.qty.text().strip() == "1"
@@ -324,6 +399,7 @@ class OldGoodsRow(QFrame):
         self.changed.emit()
 
     def clear(self) -> None:
+        self.requested = False
         with QSignalBlocker(self.description), QSignalBlocker(self.unit_value), QSignalBlocker(self.qty):
             self.description.clear()
             self.unit_value.clear()

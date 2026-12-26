@@ -54,6 +54,11 @@ class OldBatteryRowTest(unittest.TestCase):
             page._add_row(self.battery, "battery", "بطارية وهمية")
         return page
 
+    def open_row(self, page, row=None):
+        """What the cashier's explicit request does: the row of that kind is shown and placed."""
+        (row or page.old_battery).request()
+        page._place_old_goods_rows()
+
     def counts(self):
         return tuple(self.con.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
                      for t in ("sales", "sale_trade_ins", "journal_entries"))
@@ -87,6 +92,8 @@ class OldBatteryRowTest(unittest.TestCase):
         page = self.page()
         container = page._rows_container
         row = page.old_battery
+        self.assertTrue(row.isHidden())                                    # a new battery never shows an empty row
+        self.open_row(page)
         self.assertFalse(row.isHidden())
         self.assertEqual(container.indexOf(row), container.indexOf(page._rows[0]["widget"]) + 1)
         self.assertIs(row.parentWidget(), page._line_table)
@@ -113,6 +120,8 @@ class OldBatteryRowTest(unittest.TestCase):
         page._add_row(self.acc, "accessory", "دعاسة أرضية")
         self.assertTrue(row.isHidden())
         page._add_row(self.battery, "battery", "بطارية وهمية", index=0)       # a battery inserted above the accessory
+        self.assertTrue(row.isHidden())
+        self.open_row(page)
         self.assertFalse(row.isHidden())
         self.assertEqual(container.indexOf(row), container.indexOf(page._rows[0]["widget"]) + 1)
         page._add_row(self.battery, "battery", "بطارية وهمية")
@@ -157,7 +166,8 @@ class OldBatteryRowTest(unittest.TestCase):
         self.assertEqual(page._line_discount_minor(), 0)
         self.assertEqual(page.old_battery.total_label.text(), ltr("600.00"))
         self.assertEqual(page.trade_in.value(), 60000)
-        self.assertEqual(page.count_chip.text(), f"{ltr('1')} سطر · {ltr('1')} قطعة")
+        self.assertEqual((page.counters.items.text(), page.counters.pieces.text()),
+                         (f"{ltr('1')} صنف", f"{ltr('1')} قطعة"))
         self.assertEqual(page._cash_due(), 240000)
 
     def test_count_is_independent_of_batteries_sold_and_counted_once(self):
@@ -256,7 +266,7 @@ class OldBatteryRowTest(unittest.TestCase):
         from morv.ui.session import Session
         users.set_permission(self.con, self.admin, self.cashier.id, old_goods.PERMISSION, True, 50000)
         page = self.page(Session(self.con, self.cashier))
-        self.assertFalse(page.old_battery.isHidden())
+        self.assertTrue(page.old_battery.isHidden())
         page._rows[0]["price_edit"].setText("3000.00")
         self.fill(page, "600")
         page.pay1_received.setText("2400.00")
@@ -278,7 +288,7 @@ class OldBatteryRowTest(unittest.TestCase):
         self.assertIsNone(page.item_search.extra)
         users.set_permission(self.con, self.admin, self.cashier.id, old_goods.PERMISSION, True, 50000)
         page.refresh()                                                     # what re-opening the sale screen calls
-        self.assertFalse(page.old_battery.isHidden())
+        self.assertTrue(page.old_battery.isHidden())                       # granted, yet still shown only when asked for
         self.assertIsNotNone(page.item_search.extra)
         users.set_permission(self.con, self.admin, self.cashier.id, old_goods.PERMISSION, False, 0)
         page.refresh()
@@ -314,6 +324,36 @@ class OldBatteryRowTest(unittest.TestCase):
         page.post()
         self.assertIsNotNone(page.posted, self.refused)
 
+    def test_old_entry_action_still_offers_any_kind_whatever_is_on_the_invoice(self):
+        page = self.page()                                                 # a battery only: a tire can still be received
+        self.assertEqual(page.item_search.extra[0], "قديم")
+        with mock.patch.object(page.trade_in, "open_dialog") as dialog:
+            page.item_search.extra[2]()
+        dialog.assert_called_once()
+
+    def line_up(self, page, *widgets):
+        """True when every widget's vertical centre lies within the first one's span (one visual line)."""
+        from PySide6.QtCore import QPoint
+        def span(w):
+            top = w.mapTo(page, QPoint(0, 0)).y()
+            return top, top + w.height()
+        first = span(widgets[0])
+        return all(first[0] <= (span(w)[0] + span(w)[1]) // 2 <= first[1] for w in widgets[1:])
+
+    def test_old_goods_row_keeps_title_description_count_and_value_on_one_line_when_narrow(self):
+        for width in (1040, 900):
+            with self.subTest(width=width):
+                page = self.page()
+                page.resize(width, 760)
+                page.show()
+                self.open_row(page)
+                page.old_battery.description.setText("بطارية قديمة 65 أمبير")
+                self.app.processEvents()
+                row = page.old_battery
+                self.assertTrue(row.isVisible(), (row.isHidden(), page.isVisible()))
+                self.assertTrue(row.description.isVisible(), (row.description.parentWidget(), row.description.isHidden()))
+                self.assertTrue(self.line_up(page, row.qty, row.title, row.description, row.unit_value, row.total_label))
+
     def test_old_tire_row_sits_under_the_last_tire_line_and_is_the_same_component(self):
         from morv.ui.trade_in_dialog import OldGoodsRow
         page = self.page(battery=False)
@@ -324,6 +364,8 @@ class OldBatteryRowTest(unittest.TestCase):
         self.assertTrue(row.isHidden())
         page._add_row(self.tire, "tire", "إطار وهمي")
         page._add_row(self.acc, "accessory", "دعاسة أرضية")
+        self.assertTrue(row.isHidden())
+        self.open_row(page, row)
         self.assertFalse(row.isHidden())
         self.assertEqual(container.indexOf(row), container.indexOf(page._rows[0]["widget"]) + 1)
         self.assertTrue(page.old_battery.isHidden())

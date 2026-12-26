@@ -124,7 +124,7 @@ def record_sale(con: sqlite3.Connection, by, *, sale_id: int, per_line: dict[int
         ids = []
         for line_no, entries in per_line.items():
             if line_no not in line_ids:
-                raise WarrantyError("سطر الفاتورة غير موجود")
+                raise WarrantyError("صنف الفاتورة غير موجود")
             ids += _insert(con, by, line_ids[line_no], entries)
         return ids
 
@@ -157,14 +157,14 @@ def _insert(con: sqlite3.Connection, by, sale_line_id: int, entries) -> list[int
     line = con.execute("SELECT l.qty, s.sale_date, i.kind FROM sale_lines l JOIN sales s ON s.id=l.sale_id "
                        "JOIN items i ON i.id=l.item_id WHERE l.id=?", (sale_line_id,)).fetchone()
     if not line:
-        raise WarrantyError("سطر الفاتورة غير موجود")
+        raise WarrantyError("صنف الفاتورة غير موجود")
     if line[2] != "battery":
         raise WarrantyError("الضمان بالرقم التسلسلي للبطاريات فقط")
     shaped = check(con, entries)
     for e in shaped:
         if con.execute("SELECT 1 FROM battery_warranties WHERE sale_line_id=? AND serial=? "
                        "AND closed_return_id IS NOT NULL", (sale_line_id, e.serial)).fetchone():
-            raise WarrantyError(f"الرقم التسلسلي {e.serial} سبق إرجاعه من هذا السطر")
+            raise WarrantyError(f"الرقم التسلسلي {e.serial} سبق إرجاعه من هذا الصنف")
     open_now = con.execute("SELECT count(*) FROM battery_warranties WHERE sale_line_id=? AND closed_return_id IS NULL",
                            (sale_line_id,)).fetchone()[0]
     if open_now + len(shaped) > net_qty(con, sale_line_id):
@@ -208,7 +208,7 @@ def settle_return(con: sqlite3.Connection, by, *, return_id: int, chosen, unnumb
         if not row:
             raise WarrantyError("الضمان غير موجود")
         if row[0] not in lines:
-            raise WarrantyError("الضمان لا يخص سطرًا في هذا المرتجع")
+            raise WarrantyError("الضمان لا يخص صنفًا في هذا المرتجع")
         if row[1] is not None:
             raise WarrantyError("الضمان مغلق بمرتجع")
         per_line[row[0]] = per_line.get(row[0], 0) + 1
@@ -230,7 +230,7 @@ def settle_return(con: sqlite3.Connection, by, *, return_id: int, chosen, unnumb
                 raise WarrantyError("عدد الوحدات بلا رقم أكبر من الوحدات التي بلا ضمان مسجّل")
         elif per_line.get(line_id) or unnumbered.get(line_id):
             if not open_before:
-                raise WarrantyError("لا ضمان مفتوح على هذا السطر")
+                raise WarrantyError("لا ضمان مفتوح على هذا الصنف")
     for wid in ids:
         close(wid)
     for line_id in lines:

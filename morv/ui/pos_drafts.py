@@ -10,6 +10,7 @@ from morv.infra import customer_receipts, customers, items, lot_prices, sales, s
 from morv.ui import warranty_dialogs
 from morv.ui.draft_ui import (DraftHooks, SCHEMA, as_flag, as_list, as_map, as_text, as_whole, checked_payload,
                               flag_row, need, optional)
+from morv.ui.notifications import route_message
 from morv.ui.sales_presentation import TIER_LABELS
 
 MAX_ROWS = 300
@@ -117,7 +118,7 @@ def has_content(page) -> bool:
 
 def title(page) -> str:
     name = page._customer[1] if page._customer[0] is not None else "عميل نقدي"
-    parts = [name, f"{ltr(str(len(page._rows)))} سطر"]
+    parts = [name, f"{ltr(str(len(page._rows)))} {'صنف' if len(page._rows) == 1 else 'أصناف'}"]
     total = page._total_or_zero()
     if total > 0:
         parts.append(f"{ltr(fmt(total))} ج.م")
@@ -211,9 +212,9 @@ def _review_item(page, item_id: int, group: list, free: dict, notes: list) -> No
     try:
         item = items.get(page.session.con, item_id)
     except items.ItemError:
-        text = f"الصنف «{name}» لم يعد موجودًا؛ سيرفض الاعتماد حتى تحذف السطر."
+        text = f"الصنف «{name}» لم يعد موجودًا؛ سيرفض الاعتماد حتى تحذف الصنف."
     else:
-        text = "" if item.active else f"الصنف «{name}» موقوف الآن؛ سيرفض الاعتماد حتى تحذف السطر."
+        text = "" if item.active else f"الصنف «{name}» موقوف الآن؛ سيرفض الاعتماد حتى تحذف الصنف."
     if text:
         notes.append(text)
         for row in rows:
@@ -377,7 +378,7 @@ def restore(page, payload: dict) -> list:
         page.tax_inclusive.setChecked(state["tax"]["inclusive"])
     for widget, key in ((page.note, "notes"), (page.odometer, "odometer"), (page.plate, "plate")):
         widget.setText(state[key])
-    page.extra_toggle.setChecked(state["details_open"])
+    page.party_tabs.show_details(state["details_open"])
     page._refresh_total()
     _review_tax(page, state, notes)
     _review_rights(page, notes)
@@ -390,9 +391,9 @@ def restore(page, payload: dict) -> list:
 def hooks(page) -> DraftHooks:
     def clear(message: str):
         page._reset_after_post()
-        page.notice.show_message(message, "success")
+        route_message(page.notice, message, "success")
         return page.drafts
 
     return DraftHooks(capture=lambda: capture(page), validate=parse, restore=lambda payload: restore(page, payload),
                       has_content=lambda: has_content(page), clear=clear, title=lambda: title(page),
-                      busy=lambda: page._busy, say=lambda text, level: page.notice.show_message(text, level))
+                      busy=lambda: page._busy, say=lambda text, level: route_message(page.notice, text, level))

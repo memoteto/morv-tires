@@ -207,8 +207,12 @@ class InvoiceLineTable(QWidget):
             widget._invoice_discount_label.hide()
         if self.lead:
             moves.insert(0, (widget._invoice_cells[2], widget._invoice_dot_label, self.compact_sale_dot))
+        dot_cell = widget._invoice_cells[2] if self.lead else None
+        unused = set(blank)
+        if dot_cell is not None and not dot_cell.isEnabled():
+            unused.add(dot_cell)
         for cell, label, compact in moves:
-            if cell in blank:
+            if cell in unused:           # a DOT button of an item without batches never opens a second line
                 self._place_blank_cell(widget, cell, label, compact)
                 continue
             label.setVisible(compact)
@@ -227,7 +231,7 @@ class InvoiceLineTable(QWidget):
             if restore_focus:
                 cell.setFocus()
         details = widget._invoice_details
-        compact_cells = [(cell, compact) for cell, _label, compact in moves if cell not in blank]
+        compact_cells = [(cell, compact) for cell, _label, compact in moves if cell not in unused]
         secondary.parentWidget().setVisible(any(compact for _cell, compact in compact_cells)
                                             or (details is not None and not details.isHidden()))
 
@@ -235,8 +239,9 @@ class InvoiceLineTable(QWidget):
         """A cell a row leaves empty drops out of a compact row instead of opening a second line."""
         label.hide()
         primary = widget._invoice_primary
-        if compact and primary.indexOf(cell) >= 0:
+        if compact and (primary.indexOf(cell) >= 0 or widget._invoice_secondary.indexOf(cell) >= 0):
             primary.removeWidget(cell)
+            widget._invoice_secondary.removeWidget(cell)
             cell.hide()
         elif not compact and primary.indexOf(cell) < 0:
             primary.insertWidget(self._primary_index(widget, cell), cell, 0, Qt.AlignmentFlag.AlignTop)

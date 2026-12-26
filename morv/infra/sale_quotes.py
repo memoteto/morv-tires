@@ -100,7 +100,7 @@ def _calculation(con, by, lines, discount, basis):
     shaped = []
     for line in lines:
         if not isinstance(line, QuoteLine):
-            raise QuoteError("سطر عرض غير صالح")
+            raise QuoteError("صنف عرض غير صالح")
         _integer(line.item_id, "الصنف", 1)
         _integer(line.qty, "الكمية", 1)
         _integer(line.unit_price, "السعر", 1)
