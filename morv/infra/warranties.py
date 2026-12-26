@@ -129,6 +129,13 @@ def record_sale(con: sqlite3.Connection, by, *, sale_id: int, per_line: dict[int
         return ids
 
 
+def net_qty(con: sqlite3.Connection, sale_line_id: int) -> int:
+    """Units of a sale line still with the customer: sold minus every posted return of that line."""
+    return con.execute(
+        "SELECT l.qty - coalesce((SELECT sum(r.qty) FROM sale_return_lines r WHERE r.sale_line_id = l.id), 0) "
+        "FROM sale_lines l WHERE l.id=?", (sale_line_id,)).fetchone()[0]
+
+
 def _insert(con: sqlite3.Connection, by, sale_line_id: int, entries) -> list[int]:
     line = con.execute("SELECT l.qty, s.sale_date, i.kind FROM sale_lines l JOIN sales s ON s.id=l.sale_id "
                        "JOIN items i ON i.id=l.item_id WHERE l.id=?", (sale_line_id,)).fetchone()
@@ -137,9 +144,14 @@ def _insert(con: sqlite3.Connection, by, sale_line_id: int, entries) -> list[int
     if line[2] != "battery":
         raise WarrantyError("الضمان بالرقم التسلسلي للبطاريات فقط")
     shaped = check(con, entries)
-    held = con.execute("SELECT count(*) FROM battery_warranties WHERE sale_line_id=?", (sale_line_id,)).fetchone()[0]
-    if held + len(shaped) > line[0]:
-        raise WarrantyError("عدد الأرقام التسلسلية أكبر من كمية السطر")
+    for e in shaped:
+        if con.execute("SELECT 1 FROM battery_warranties WHERE sale_line_id=? AND serial=? "
+                       "AND closed_return_id IS NOT NULL", (sale_line_id, e.serial)).fetchone():
+            raise WarrantyError(f"الرقم التسلسلي {e.serial} سبق إرجاعه من هذا السطر")
+    open_now = con.execute("SELECT count(*) FROM battery_warranties WHERE sale_line_id=? AND closed_return_id IS NULL",
+                           (sale_line_id,)).fetchone()[0]
+    if open_now + len(shaped) > net_qty(con, sale_line_id):
+        raise WarrantyError("عدد الأرقام التسلسلية أكبر من الكمية الصافية بعد المرتجعات")
     ids = []
     for e in shaped:
         if e.start_date < line[1]:
@@ -156,26 +168,43 @@ def _insert(con: sqlite3.Connection, by, sale_line_id: int, entries) -> list[int
     return ids
 
 
-def close_in_return(con: sqlite3.Connection, by, *, return_id: int, warranty_ids) -> None:
-    """Close warranties against a return covering their lines; runs inside the return's transaction."""
-    ids = sorted(set(warranty_ids))
+def settle_return(con: sqlite3.Connection, by, *, return_id: int, chosen) -> None:
+    """Close warranties for a return inside its transaction: chosen units, all of a fully returned line.
+
+    A partial return that leaves more open serials than units still held must name the returned serials."""
+    ids = sorted(set(chosen))
+    lines = dict(con.execute("SELECT sale_line_id, sum(qty) FROM sale_return_lines WHERE return_id=? "
+                             "GROUP BY sale_line_id", (return_id,)))
     per_line: dict[int, int] = {}
     for wid in ids:
         row = con.execute("SELECT sale_line_id, closed_return_id FROM battery_warranties WHERE id=?", (wid,)).fetchone()
         if not row:
             raise WarrantyError("الضمان غير موجود")
+        if row[0] not in lines:
+            raise WarrantyError("الضمان لا يخص سطرًا في هذا المرتجع")
         if row[1] is not None and row[1] != return_id:
             raise WarrantyError("الضمان مغلق بمرتجع آخر")
         per_line[row[0]] = per_line.get(row[0], 0) + 1
     for line_id, n in per_line.items():
-        back = con.execute("SELECT coalesce(sum(qty), 0) FROM sale_return_lines WHERE return_id=? AND sale_line_id=?",
-                           (return_id, line_id)).fetchone()[0]
-        if n > back:
+        if n > lines[line_id]:
             raise WarrantyError("عدد الضمانات المغلقة أكبر من كمية المرتجع")
-    for wid in ids:
+
+    def close(wid):
         con.execute("UPDATE battery_warranties SET closed_return_id=? WHERE id=? AND closed_return_id IS NULL",
                     (return_id, wid))
         audit(con, by, "warranty.close", "battery_warranties", wid, str(return_id))
+
+    for wid in ids:
+        close(wid)
+    for line_id in lines:
+        left = [r[0] for r in con.execute("SELECT id FROM battery_warranties WHERE sale_line_id=? "
+                                          "AND closed_return_id IS NULL ORDER BY id", (line_id,))]
+        held = net_qty(con, line_id)
+        if left and held == 0:
+            for wid in left:
+                close(wid)
+        elif len(left) > held:
+            raise WarrantyError("حدّد الأرقام التسلسلية للوحدات المرتجعة؛ لا يمكن تحديدها بيقين")
 
 
 def open_for_lines(con: sqlite3.Connection, line_ids) -> list[tuple]:
@@ -241,10 +270,12 @@ class BatteryLine:
 
 
 def battery_lines(con: sqlite3.Connection, sale_id: int) -> list[BatteryLine]:
-    """Battery lines of one invoice with how many serial warranties each already holds."""
+    """Battery lines of one invoice: units still held after returns and open serial warranties."""
     rows = con.execute(
-        "SELECT l.line_no, l.item_id, i.name, l.qty, (SELECT count(*) FROM battery_warranties w "
-        "WHERE w.sale_line_id=l.id), s.number, s.sale_date, s.customer_id FROM sale_lines l "
+        "SELECT l.line_no, l.item_id, i.name, l.qty - coalesce((SELECT sum(r.qty) FROM sale_return_lines r "
+        "WHERE r.sale_line_id = l.id), 0), (SELECT count(*) FROM battery_warranties w "
+        "WHERE w.sale_line_id=l.id AND w.closed_return_id IS NULL), s.number, s.sale_date, s.customer_id "
+        "FROM sale_lines l "
         "JOIN sales s ON s.id=l.sale_id JOIN items i ON i.id=l.item_id "
         "WHERE l.sale_id=? AND i.kind='battery' ORDER BY l.line_no", (sale_id,)).fetchall()
     return [BatteryLine(*r) for r in rows]

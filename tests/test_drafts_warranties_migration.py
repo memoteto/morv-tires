@@ -59,7 +59,7 @@ class BackupRestoreTest(test_backup_crypto._Device):
         warranties.record(self.con, self.admin, sale_line_id=line, entries=[
             warranties.Entry("RS-1", "2026-11-02", "2027-11-02", "شروط", "manual")])
         source = backup.create_backup(self.con, "manual").path
-        drafts.delete(self.con, self.admin, kept.id, "sale")
+        drafts.delete(self.con, self.admin, kept.id, "sale", kept.version)
         drafts.save(self.con, self.admin, kind="sale", payload={"schema": 1}, title="بعد النسخة")
         warranties.record(self.con, self.admin, sale_line_id=line, entries=[
             warranties.Entry("RS-2", "2026-11-02", "2027-11-02", "", "manual")])

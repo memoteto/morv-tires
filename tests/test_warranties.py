@@ -89,7 +89,7 @@ class WarrantiesTest(unittest.TestCase):
         sale, line = self.sell(qty=3)
         self.assertEqual(self.con.execute("SELECT count(*) FROM battery_warranties").fetchone()[0], 0)
         warranties.record(self.con, self.cashier, sale_line_id=line, entries=[self.entry("ONLY-1")])
-        with self.assertRaisesRegex(WarrantyError, "أكبر من كمية"):
+        with self.assertRaisesRegex(WarrantyError, "أكبر من الكمية الصافية"):
             warranties.record(self.con, self.cashier, sale_line_id=line,
                               entries=[self.entry("X-2"), self.entry("X-3"), self.entry("X-4")])
 
@@ -152,6 +152,97 @@ class WarrantiesTest(unittest.TestCase):
         tire_line = self.con.execute("SELECT id FROM sale_lines WHERE sale_id=?", (tire.id,)).fetchone()[0]
         with self.assertRaisesRegex(WarrantyError, "للبطاريات"):
             warranties.record(self.con, self.cashier, sale_line_id=tire_line, entries=[self.entry("T-1")])
+
+    def post_return(self, sale, line, qty, key, ids=(), **kw):
+        return sale_returns.post_return(
+            self.con, self.admin, request_key=key, sale_id=sale.id, reason="عيب في البطارية",
+            return_date="2026-11-12", lines=[ReturnLineIn(line, qty, "sound")], close_warranties=tuple(ids), **kw)
+
+    def open_serials(self):
+        return {r[0] for r in self.con.execute("SELECT serial FROM battery_warranties WHERE closed_return_id IS NULL")}
+
+    def test_registration_counts_units_still_held_after_returns(self):
+        sale, line = self.sell(qty=3)
+        self.post_return(sale, line, 1, "ret-key-1001")
+        before = self.accounting()
+        with self.assertRaisesRegex(WarrantyError, "الكمية الصافية"):
+            warranties.record(self.con, self.cashier, sale_line_id=line,
+                              entries=[self.entry("N-1"), self.entry("N-2"), self.entry("N-3")])
+        self.assertEqual(self.con.execute("SELECT count(*) FROM battery_warranties").fetchone()[0], 0)
+        warranties.record(self.con, self.cashier, sale_line_id=line, entries=[self.entry("N-1"), self.entry("N-2")])
+        self.assertEqual(warranties.net_qty(self.con, line), 2)
+        self.assertEqual([(b.qty, b.held) for b in warranties.battery_lines(self.con, sale.id)], [(2, 2)])
+        self.assertEqual(self.accounting()["sales"], before["sales"])
+
+    def test_a_returned_unit_cannot_be_registered_again_on_its_own_line_but_may_be_sold_again(self):
+        sale, line = self.sell(qty=2)
+        one, _ = warranties.record(self.con, self.cashier, sale_line_id=line,
+                                   entries=[self.entry("U-1"), self.entry("U-2")])
+        self.post_return(sale, line, 1, "ret-key-1002", ids=(one,))
+        with self.assertRaisesRegex(WarrantyError, "سبق إرجاعه"):
+            warranties.record(self.con, self.cashier, sale_line_id=line, entries=[self.entry("U-1")])
+        _, again = self.sell(qty=1, day="2026-11-20")
+        warranties.record(self.con, self.cashier, sale_line_id=again,
+                          entries=[self.entry("U-1", start="2026-11-20", end="2027-11-20", replaces_id=one)])
+        self.assertEqual(self.open_serials(), {"U-1", "U-2"})
+
+    def test_a_full_return_closes_every_open_warranty_of_the_line_in_the_same_transaction(self):
+        sale, line = self.sell(qty=2)
+        warranties.record(self.con, self.cashier, sale_line_id=line, entries=[self.entry("F-1"), self.entry("F-2")])
+        ret = self.post_return(sale, line, 2, "ret-key-1003")                  # no serial named: all are certainly back
+        self.assertEqual(self.open_serials(), set())
+        self.assertEqual({r[0] for r in self.con.execute("SELECT closed_return_id FROM battery_warranties")}, {ret.id})
+        self.assertEqual(self.con.execute("SELECT count(*) FROM audit_log WHERE action='warranty.close'").fetchone()[0], 2)
+
+    def test_two_partial_returns_that_empty_the_line_close_the_rest(self):
+        sale, line = self.sell(qty=2)
+        one, _ = warranties.record(self.con, self.cashier, sale_line_id=line, entries=[self.entry("P-1"), self.entry("P-2")])
+        self.post_return(sale, line, 1, "ret-key-1004", ids=(one,))
+        self.assertEqual(self.open_serials(), {"P-2"})
+        self.post_return(sale, line, 1, "ret-key-1005")
+        self.assertEqual(self.open_serials(), set())
+
+    def test_a_partial_return_must_name_the_serials_when_they_cannot_be_certain(self):
+        sale, line = self.sell(qty=2)
+        one, two = warranties.record(self.con, self.cashier, sale_line_id=line,
+                                     entries=[self.entry("A-1"), self.entry("A-2")])
+        before = {t: self.con.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
+                  for t in ("sale_returns", "journal_entries", "stock_movements")}
+        with self.assertRaisesRegex(ReturnError, "حدّد الأرقام التسلسلية"):
+            self.post_return(sale, line, 1, "ret-key-1006")
+        self.assertEqual(before, {t: self.con.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
+                                  for t in ("sale_returns", "journal_entries", "stock_movements")})
+        self.assertEqual(self.open_serials(), {"A-1", "A-2"})
+        self.post_return(sale, line, 1, "ret-key-1006", ids=(two,))
+        self.assertEqual(self.open_serials(), {"A-1"})
+
+    def test_a_unit_without_a_recorded_serial_may_come_back_and_nothing_is_assumed(self):
+        sale, line = self.sell(qty=3)
+        warranties.record(self.con, self.cashier, sale_line_id=line, entries=[self.entry("Q-1")])
+        self.post_return(sale, line, 1, "ret-key-1007")
+        self.assertEqual(self.open_serials(), {"Q-1"})
+
+    def test_a_return_never_closes_another_invoices_or_another_lines_warranty(self):
+        sale, line = self.sell(qty=2)
+        other_sale, other = self.sell(qty=1, day="2026-11-11")
+        a, = warranties.record(self.con, self.cashier, sale_line_id=other, entries=[self.entry("O-1", start="2026-11-11")])
+        warranties.record(self.con, self.cashier, sale_line_id=line, entries=[self.entry("M-1"), self.entry("M-2")])
+        with self.assertRaisesRegex(ReturnError, "لا يخص"):
+            self.post_return(sale, line, 1, "ret-key-1008", ids=(a,))
+        self.assertEqual(other_sale.id != sale.id and self.open_serials(), {"O-1", "M-1", "M-2"})
+
+    def test_retrying_a_return_with_the_same_key_replays_and_never_closes_a_different_warranty(self):
+        sale, line = self.sell(qty=2)
+        one, two = warranties.record(self.con, self.cashier, sale_line_id=line,
+                                     entries=[self.entry("K-1"), self.entry("K-2")])
+        first = self.post_return(sale, line, 1, "ret-key-1009", ids=(one,))
+        again = self.post_return(sale, line, 1, "ret-key-1009", ids=(one,))
+        self.assertEqual((again.id, again.replayed), (first.id, True))
+        self.assertEqual(self.post_return(sale, line, 1, "ret-key-1009").replayed, True)
+        with self.assertRaisesRegex(ReturnError, "أرقام تسلسلية مختلفة"):
+            self.post_return(sale, line, 1, "ret-key-1009", ids=(two,))
+        self.assertEqual(self.open_serials(), {"K-2"})
+        self.assertEqual(self.con.execute("SELECT count(*) FROM sale_returns").fetchone()[0], 1)
 
     def test_recording_needs_the_sales_right(self):
         sale, line = self.sell()

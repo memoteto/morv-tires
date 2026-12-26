@@ -304,6 +304,9 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, 
         if old:
             if old[3] != h:
                 raise ReturnError("مفتاح الطلب سبق استخدامه لمرتجع بمحتوى مختلف")
+            if close_warranties and set(close_warranties) != {r[0] for r in con.execute(
+                    "SELECT id FROM battery_warranties WHERE closed_return_id=?", (old[0],))}:
+                raise ReturnError("مفتاح الطلب سبق استخدامه مع أرقام تسلسلية مختلفة")
             return PostedReturn(old[0], old[1], old[2], True)
         # Historical migration fixtures still post on pre-VAT schemas.
         vat_schema = any(row[1] == "tax_total" for row in con.execute("PRAGMA table_info(sale_returns)"))
@@ -506,9 +509,8 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, 
                 _open_request(con, cur.lastrowid, item_id, day, part)
         audit(con, by, "sale.return", "sale_return", return_id, f"{number} · {total} · {why}")
         document_seals.seal(con, "sale_return", return_id)
-        if close_warranties:                              # the same transaction: the return and its closings stand or fall together
-            try:
-                warranties.close_in_return(con, by, return_id=return_id, warranty_ids=close_warranties)
-            except warranties.WarrantyError as e:
-                raise ReturnError(str(e)) from e
+        try:
+            warranties.settle_return(con, by, return_id=return_id, chosen=close_warranties)
+        except warranties.WarrantyError as e:             # the return and its warranty closings stand or fall together
+            raise ReturnError(str(e)) from e
     return PostedReturn(return_id, number, total, False)

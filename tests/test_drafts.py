@@ -41,7 +41,7 @@ class DraftsTest(unittest.TestCase):
         self.assertEqual(again.version, 2)
         self.assertEqual(drafts.load(self.con, self.cash1, saved.id, "sale").payload["note"], "جديد")
         self.assertEqual([d.id for d in drafts.list_mine(self.con, self.cash1, "sale")], [saved.id])
-        drafts.delete(self.con, self.cash1, saved.id, "sale", expected_version=2)
+        drafts.delete(self.con, self.cash1, saved.id, "sale", 2)
         self.assertEqual(drafts.list_mine(self.con, self.cash1, "sale"), [])
         self.assertEqual(self.ledger_rows(), before)
 
@@ -52,7 +52,7 @@ class DraftsTest(unittest.TestCase):
             with self.assertRaises(DraftError):
                 drafts.load(self.con, other, saved.id, "sale")
             with self.assertRaises(DraftError):
-                drafts.delete(self.con, other, saved.id, "sale")
+                drafts.delete(self.con, other, saved.id, "sale", 1)
             with self.assertRaises(DraftError):
                 drafts.save(self.con, other, kind="sale", payload=DOC, draft_id=saved.id, expected_version=1)
         self.assertEqual(len(drafts.list_mine(self.con, self.cash1, "sale")), 1)
@@ -64,8 +64,26 @@ class DraftsTest(unittest.TestCase):
         with self.assertRaises(DraftConflict):
             drafts.save(self.con, self.cash1, kind="sale", payload=DOC, draft_id=saved.id, expected_version=1)
         with self.assertRaises(DraftConflict):
-            drafts.delete(self.con, self.cash1, saved.id, "sale", expected_version=1)
+            drafts.delete(self.con, self.cash1, saved.id, "sale", 1)
         self.assertEqual(drafts.load(self.con, self.cash1, saved.id, "sale").payload["note"], "من نافذة")
+
+    def test_delete_needs_the_current_version_and_never_removes_a_newer_or_foreign_draft(self):
+        saved = drafts.save(self.con, self.cash1, kind="sale", payload=DOC)
+        newer = drafts.save(self.con, self.cash1, kind="sale", payload={**DOC, "note": "أحدث"},
+                            draft_id=saved.id, expected_version=1)
+        rows = lambda: self.con.execute("SELECT id, owner_id, version, payload FROM document_drafts").fetchall()  # noqa: E731
+        before = rows()
+        with self.assertRaises(TypeError):                   # the version is not optional
+            drafts.delete(self.con, self.cash1, saved.id, "sale")
+        for bad in (None, "2", 1, 3):
+            with self.assertRaises(DraftError):
+                drafts.delete(self.con, self.cash1, saved.id, "sale", bad)
+        for other in (self.cash2, self.admin):
+            with self.assertRaises(DraftError):
+                drafts.delete(self.con, other, saved.id, "sale", newer.version)
+        self.assertEqual(rows(), before)
+        drafts.delete(self.con, self.cash1, saved.id, "sale", newer.version)
+        self.assertEqual(rows(), [])
 
     def test_the_kind_needs_its_posting_right_and_the_database_keeps_owner_and_kind(self):
         with self.assertRaises(DraftError):               # a cashier cannot post purchases, so keeps no purchase drafts

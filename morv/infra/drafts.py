@@ -103,11 +103,13 @@ def load(con: sqlite3.Connection, by, draft_id: int, kind: str) -> Draft:
     return Draft(row[0], row[1], row[3], json.loads(row[4]), row[5], row[6])
 
 
-def delete(con: sqlite3.Connection, by, draft_id: int, kind: str, expected_version: int | None = None) -> None:
-    """Remove a draft; a stale copy cannot delete what another window has since changed."""
+def delete(con: sqlite3.Connection, by, draft_id: int, kind: str, expected_version: int) -> None:
+    """Remove a draft only at the version the caller last saw, so a newer save is never deleted."""
+    if type(expected_version) is not int:
+        raise DraftError("رقم إصدار المسودة مطلوب للحذف")
     with transaction(con):
         row = _own(con, by, draft_id, kind)
-        if expected_version is not None and expected_version != row[5]:
+        if expected_version != row[5]:
             raise DraftConflict("تغيّرت المسودة من نافذة أخرى؛ أعد فتحها")
-        con.execute("DELETE FROM document_drafts WHERE id=?", (draft_id,))
+        con.execute("DELETE FROM document_drafts WHERE id=? AND version=?", (draft_id, expected_version))
         audit(con, by, "draft.delete", "document_drafts", draft_id, kind)
