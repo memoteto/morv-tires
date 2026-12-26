@@ -122,6 +122,25 @@ class PartyAccountTest(unittest.TestCase):
             self.assertEqual(party_ledger.page(con, self.admin, "customer", self.customer, mode=mode).diagnostics, ())
         self.assertEqual(tuple(con.iterdump()), snapshot)
 
+    def test_the_unattributed_installment_entry_reaches_only_those_who_may_read_the_1320_statement(self):
+        from morv.infra import ledger
+        from morv.infra.db.connection import transaction
+        con = self.con
+        with transaction(con):
+            ledger.post_entry(con, self.admin, self.day, "manual", 902, "قيد يدوي وهمي",
+                              [("1320", 25000, 0), ("4130", 0, 25000)])
+        cashier = users.create_user(con, self.admin, "diag_cashier", "Cashier", "Cashier12345", "cashier")
+        for mode in ("1320", "all"):
+            with self.subTest(mode=mode):
+                try:
+                    seen = party_ledger.page(con, cashier, "customer", self.customer, mode=mode).diagnostics
+                except ValueError:
+                    seen = ()
+                self.assertEqual(seen, ())
+        users.set_permission(con, self.admin, cashier.id, "installments.manage", True)
+        self.assertEqual(len(party_ledger.page(con, cashier, "customer", self.customer, mode="1320").diagnostics), 1)
+        self.assertEqual(len(party_ledger.page(con, self.admin, "customer", self.customer, mode="1320").diagnostics), 1)
+
     def test_reversal_and_party_identity(self):
         con = self.con
         receipt = con.execute("SELECT id FROM customer_receipts").fetchone()[0]
