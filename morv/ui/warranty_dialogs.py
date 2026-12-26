@@ -148,7 +148,7 @@ class WarrantyEntryDialog(Modal):
 class _ButtonPlacement(QObject):
     """The button sits beside the name while the cell keeps a readable name; a narrower cell puts it below."""
 
-    MIN_NAME = 170
+    MIN_NAME = 120
 
     def __init__(self, cell: QWidget, name_row, column, button: QPushButton):
         super().__init__(cell)

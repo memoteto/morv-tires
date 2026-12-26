@@ -24,11 +24,11 @@ class Payment:
 def allocate(bases: list[int], amount: int) -> list[int]:
     """Thin wrapper over the shared money.allocate: a discount may never exceed the bases' total."""
     if amount > sum(bases):
-        raise SaleRuleError("الخصم أكبر من قيمة السطور")
+        raise SaleRuleError("الخصم أكبر من قيمة الأصناف")
     try:
         return money.allocate(bases, amount)
     except money.MoneyError as e:
-        raise SaleRuleError("الخصم أكبر من قيمة السطور") from e
+        raise SaleRuleError("الخصم أكبر من قيمة الأصناف") from e
 
 
 def check_payments(total: int, payments: list) -> None:

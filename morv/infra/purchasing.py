@@ -83,30 +83,30 @@ def last_cost(con: sqlite3.Connection, item_id: int, *, prices_tax_inclusive: bo
 
 def _shape_lines(lines, freight_basis: str) -> list:
     if not lines:
-        raise PurchaseError("الفاتورة بلا أسطر")
+        raise PurchaseError("الفاتورة بلا أصناف")
     out = []
     for i, ln in enumerate(lines, start=1):
         if type(ln.qty) is not int or ln.qty <= 0:
-            raise PurchaseError(f"السطر {i}: الكمية عدد صحيح موجب")
+            raise PurchaseError(f"الصنف {i}: الكمية عدد صحيح موجب")
         if type(ln.unit_cost) is not int or ln.unit_cost <= 0:
-            raise PurchaseError(f"السطر {i}: التكلفة بالقرش عدد صحيح موجب")
+            raise PurchaseError(f"الصنف {i}: التكلفة بالقرش عدد صحيح موجب")
         if type(ln.line_discount) is not int or not 0 <= ln.line_discount <= ln.qty * ln.unit_cost:
-            raise PurchaseError(f"السطر {i}: خصم السطر أكبر من قيمة السطر أو غير صحيح")
+            raise PurchaseError(f"الصنف {i}: خصم الصنف أكبر من قيمة الصنف أو غير صحيح")
         if freight_basis == "manual":
             if type(ln.freight_share) is not int or ln.freight_share < 0:
-                raise PurchaseError(f"السطر {i}: نصيب الشحن اليدوي عدد صحيح غير سالب")
+                raise PurchaseError(f"الصنف {i}: نصيب الشحن اليدوي عدد صحيح غير سالب")
         elif ln.freight_share is not None:
-            raise PurchaseError(f"السطر {i}: نصيب الشحن اليدوي لا يُستخدم إلا مع التوزيع اليدوي")
+            raise PurchaseError(f"الصنف {i}: نصيب الشحن اليدوي لا يُستخدم إلا مع التوزيع اليدوي")
         if ln.input_tax_rate is not None and (type(ln.input_tax_rate) is not int or ln.input_tax_rate < 0):
-            raise PurchaseError(f"السطر {i}: نسبة ضريبة الشراء عدد صحيح غير سالب")
+            raise PurchaseError(f"الصنف {i}: نسبة ضريبة الشراء عدد صحيح غير سالب")
         if ln.input_tax_deductible is not None and type(ln.input_tax_deductible) is not bool:
-            raise PurchaseError(f"السطر {i}: قابلية خصم ضريبة الشراء قيمة منطقية")
+            raise PurchaseError(f"الصنف {i}: قابلية خصم ضريبة الشراء قيمة منطقية")
         d = None
         if ln.dot:
             try:
                 d = dotmod.parse_dot(ln.dot)
             except dotmod.DotError as e:
-                raise PurchaseError(f"السطر {i}: {e}") from e
+                raise PurchaseError(f"الصنف {i}: {e}") from e
         out.append(PurchaseLine(ln.item_id, ln.qty, ln.unit_cost, d, ln.line_discount, ln.freight_share,
                                 ln.input_tax_rate, ln.input_tax_deductible))
     return out
@@ -116,15 +116,15 @@ def _check_items(con, lines: list) -> None:
     for i, ln in enumerate(lines, start=1):
         row = con.execute("SELECT kind, active FROM items WHERE id=?", (ln.item_id,)).fetchone()
         if not row:
-            raise PurchaseError(f"السطر {i}: الصنف غير موجود")
+            raise PurchaseError(f"الصنف {i}: الصنف غير موجود")
         if not row[1]:
-            raise PurchaseError(f"السطر {i}: الصنف موقوف")
+            raise PurchaseError(f"الصنف {i}: الصنف موقوف")
         if row[0] not in item_kinds.STOCKED:
-            raise PurchaseError(f"السطر {i}: الخدمات لا تُشترى ولا تُخزَّن")
+            raise PurchaseError(f"الصنف {i}: الخدمات لا تُشترى ولا تُخزَّن")
         if ln.dot and not item_kinds.BY_KEY[row[0]].allows_dot:
-            raise PurchaseError(f"السطر {i}: لا يُسجَّل DOT لهذا النوع")
+            raise PurchaseError(f"الصنف {i}: لا يُسجَّل DOT لهذا النوع")
         if item_kinds.BY_KEY[row[0]].needs_dot and not ln.dot:
-            raise PurchaseError(f"السطر {i}: رمز DOT إلزامي للإطارات")
+            raise PurchaseError(f"الصنف {i}: رمز DOT إلزامي للإطارات")
 
 
 def _payload_hash(supplier_id, inv_no, inv_date, recv_date, lines, freight_amount, freight_basis,
@@ -176,20 +176,20 @@ def compute_allocations(clean: list, freight_amount: int, freight_basis: str,
     gross = [ln.qty * ln.unit_cost for ln in clean]
     after_line_discount = [g - ln.line_discount for g, ln in zip(gross, clean, strict=True)]
     if invoice_discount > sum(after_line_discount):     # a discount, unlike freight, may never exceed the value it reduces
-        raise PurchaseError("خصم الفاتورة أكبر من صافي قيمة الأصناف بعد خصم السطور")
+        raise PurchaseError("خصم الفاتورة أكبر من صافي قيمة الأصناف بعد خصم الأصناف")
     try:
         invoice_shares = money.allocate(after_line_discount, invoice_discount)
     except money.MoneyError as e:
-        raise PurchaseError("خصم الفاتورة أكبر من صافي قيمة الأصناف بعد خصم السطور") from e
+        raise PurchaseError("خصم الفاتورة أكبر من صافي قيمة الأصناف بعد خصم الأصناف") from e
     nets_before_freight = [b - s for b, s in zip(after_line_discount, invoice_shares, strict=True)]
     freight_shares = _allocate_freight(clean, freight_amount, freight_basis, nets_before_freight)
     net_totals = [b + f for b, f in zip(nets_before_freight, freight_shares, strict=True)]
     for i, (ln, net) in enumerate(zip(clean, net_totals, strict=True), start=1):
         if net <= 0:
-            raise PurchaseError(f"السطر {i}: التكلفة الصافية بعد الخصم والشحن صفر أو سالبة")
+            raise PurchaseError(f"الصنف {i}: التكلفة الصافية بعد الخصم والشحن صفر أو سالبة")
         # Positive cost per remaining unit is required by the FIFO layer and issue constraints.
         if net < ln.qty:
-            raise PurchaseError(f"السطر {i}: التكلفة الصافية لا تكفي قرشًا واحدًا على الأقل لكل قطعة")
+            raise PurchaseError(f"الصنف {i}: التكلفة الصافية لا تكفي قرشًا واحدًا على الأقل لكل قطعة")
     return [LineAllocation(s, f, n) for s, f, n in zip(invoice_shares, freight_shares, net_totals, strict=True)]
 
 
@@ -201,18 +201,18 @@ def compute_line_taxes(lines: list[PurchaseLine], allocations: list[LineAllocati
     for i, (ln, a) in enumerate(zip(lines, allocations, strict=True), start=1):
         if tax_enabled:
             if ln.input_tax_rate is None or ln.input_tax_deductible is None:
-                raise PurchaseError(f"السطر {i}: حدد نسبة ضريبة فاتورة المورد وقابليتها للخصم")
+                raise PurchaseError(f"الصنف {i}: حدد نسبة ضريبة فاتورة المورد وقابليتها للخصم")
             rate_bp = ln.input_tax_rate
         else:
             if ln.input_tax_rate is not None or ln.input_tax_deductible is not None:
-                raise PurchaseError(f"السطر {i}: الضريبة غير مفعلة")
+                raise PurchaseError(f"الصنف {i}: الضريبة غير مفعلة")
             rate_bp = 0
         tax_base, tax_amount, cost_amount = taxmod.purchase_line_split(
             a.net_total, a.freight_share, freight_taxable, rate_bp, prices_tax_inclusive)
         deductible = tax_amount if ln.input_tax_deductible else 0
         cost_amount += tax_amount - deductible
         if cost_amount < ln.qty:
-            raise PurchaseError(f"السطر {i}: التكلفة بعد استبعاد الضريبة لا تكفي قرشًا واحدًا لكل قطعة")
+            raise PurchaseError(f"الصنف {i}: التكلفة بعد استبعاد الضريبة لا تكفي قرشًا واحدًا لكل قطعة")
         tax_calcs.append(LineTax(tax_base, rate_bp, tax_amount, deductible, cost_amount))
     return tax_calcs
 

@@ -250,7 +250,7 @@ class SaleQuoteDialog(Modal):
         total.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(total)
         remove = icon_button("", "fa6-trash-can")
-        remove.setToolTip("حذف السطر")
+        remove.setToolTip("حذف الصنف")
         layout.addWidget(remove)
         row = dict(widget=widget, number=number, item_id=item_id, kind=kind, stock=stock, spec=spec,
                    details=details, lot=lot, qty=qty, price=price, disc=disc, tax=tax, total=total, auto_price="")

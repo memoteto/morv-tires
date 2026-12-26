@@ -28,7 +28,7 @@ class TradeIn:
 def check_trade_ins(items: list[TradeIn], invoice_total: int) -> int:
     """The agreed value pays part of the invoice, so it must leave some amount due in money."""
     if len(items) > MAX_LINES:
-        raise OldGoodsError(f"الحد الأقصى {MAX_LINES} أسطر للقديم في الفاتورة")
+        raise OldGoodsError(f"الحد الأقصى {MAX_LINES} أصناف للقديم في الفاتورة")
     for no, it in enumerate(items, start=1):
         if it.category not in CATEGORIES:
             raise OldGoodsError(f"القديم {no}: النوع غير معروف")

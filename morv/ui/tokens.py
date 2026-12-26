@@ -47,7 +47,7 @@ LAYOUT = dict(
     modal_small_width=460, modal_medium_width=600, modal_large_width=900,
     alert_popup_gap=6, alert_padding=8, alert_icon_size=20,
     modal_screen_margin_x=40, modal_screen_margin_y=60,
-    toast_width=360, toast_margin=12, toast_top=64, toast_padding=12,
+    toast_width=360, toast_margin=12, toast_padding=12,
     toast_gap=8, toast_icon=20, toast_close_size=24, toast_progress_height=4,
     toast_duration_ms=4000, toast_tick_ms=50,
     document_dialog_width=1120, document_dialog_height=700,

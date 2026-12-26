@@ -487,6 +487,19 @@ class WarrantyLayoutTest(WarrantyUiFixture):
                     self.assertTrue(dlg.post_btn.isVisibleTo(dlg), info)
         theme.apply(self.app, dark=False)
 
+    def test_the_pos_row_button_sits_beside_the_battery_name_at_laptop_width(self):
+        from PySide6.QtCore import QPoint
+        from PySide6.QtWidgets import QLabel
+        form = self.page(1100, 700)
+        battery = self.add(form, "BT-A")
+        form.show()
+        self.app.processEvents()
+        button = battery["warranty_btn"]
+        label = next(w for w in battery["widget"].findChildren(QLabel) if "BT-A" in w.text())
+        top = lambda w: w.mapTo(form, QPoint(0, 0)).y()
+        centre = top(button) + button.height() // 2
+        self.assertTrue(top(label) <= centre <= top(label) + label.height(), "the button shares the name's line")
+
     def test_the_pos_row_button_exists_only_for_batteries_and_fits_the_row(self):
         form = self.page(1024, 640)
         battery, service = self.add(form, "BT-A"), self.add(form, "SV")

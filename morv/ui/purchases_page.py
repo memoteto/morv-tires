@@ -458,7 +458,9 @@ class PurchaseForm(QWidget):
 
         self._sub_lbl = QLabel(ltr(fmt(0)))
         self._sub_lbl.setObjectName("cardTitle")
-        sbody.addWidget(kv_row("إجمالي الأصناف", self._sub_lbl, pad=row_pad))
+        self.sub_row = kv_row("إجمالي الأصناف", self._sub_lbl, pad=row_pad)
+        sbody.addWidget(self.sub_row)
+        self.sub_row.setVisible(False)
 
         # The tax amount remains read-only.
         self.tax = QLabel(ltr(fmt(0)))
@@ -1068,6 +1070,7 @@ class PurchaseForm(QWidget):
         self.tax.setText("—" if allocations is None and self._rows else
                          ltr(fmt(sum(c.tax_amount for c in tax_calcs or []))))
         self._preview_payable = None
+        self.sub_row.setVisible(bool(self._rows))
         if allocations is None and self._rows:
             self._total_lbl.setText("—")
             self._rem_lbl.setText("المعاينة غير مكتملة")
@@ -1076,6 +1079,7 @@ class PurchaseForm(QWidget):
             if allocations is not None:
                 self._preview_payable = net
             self._total_lbl.setText(f"{ltr(fmt(net))} ج.م")
+            self.sub_row.setVisible(allocations is not None and sub != net)   # the same figure twice adds nothing
             paid = self._paid_amount()
             if paid is None:
                 self._rem_lbl.setText("المدفوع الآن غير صحيح")

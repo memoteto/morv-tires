@@ -156,13 +156,13 @@ def returnable_details(con: sqlite3.Connection, supplier_id: int,
 def _defective_value(con, no: int, ln: ReturnLine, row, day: str) -> int:
     seg = con.execute("SELECT layer_id FROM defective_stock WHERE id=?", (ln.segment_id,)).fetchone()
     if not seg or seg[0] != row[6]:
-        raise PurchaseReturnError(f"السطر {no}: قطعة المعيب لا تتبع سطر الشراء")
+        raise PurchaseReturnError(f"الصنف {no}: قطعة المعيب لا تتبع صنف الشراء")
     try:
         value = defective_disposals.take_values(con, ln.segment_id, ln.qty, day)[0]
     except defective_disposals.DefectiveError as e:
-        raise PurchaseReturnError(f"السطر {no}: {e}") from e
+        raise PurchaseReturnError(f"الصنف {no}: {e}") from e
     if value <= 0:
-        raise PurchaseReturnError(f"السطر {no}: قيمة المعيب الدفترية صفر؛ لا يرجع بمستند مورد قبل قرار المحاسب")
+        raise PurchaseReturnError(f"الصنف {no}: قيمة المعيب الدفترية صفر؛ لا يرجع بمستند مورد قبل قرار المحاسب")
     return value
 
 
@@ -179,31 +179,31 @@ def returnable_defective(con: sqlite3.Connection, supplier_id: int) -> list[tupl
 
 def _shape_return_lines(con, supplier_id: int, lines: list[ReturnLine], day: str) -> list:
     if not lines:
-        raise PurchaseReturnError("المرتجع بلا أسطر")
+        raise PurchaseReturnError("المرتجع بلا أصناف")
     if len({ln.purchase_line_id for ln in lines}) != len(lines):
-        raise PurchaseReturnError("سطر الشراء مكرر في المرتجع؛ اجمعه في سطر واحد")
+        raise PurchaseReturnError("صنف الشراء مكرر في المرتجع؛ اجمعه في صنف واحد")
     if not con.execute("SELECT 1 FROM suppliers WHERE id=?", (supplier_id,)).fetchone():
         raise PurchaseReturnError("المورد غير موجود")
     shaped = []
     for no, ln in enumerate(lines, start=1):
         if type(ln.qty) is not int or ln.qty <= 0:
-            raise PurchaseReturnError(f"السطر {no}: الكمية عدد صحيح موجب")
+            raise PurchaseReturnError(f"الصنف {no}: الكمية عدد صحيح موجب")
         row = _stock_row(con, ln.purchase_line_id, supplier_id)
         if row is None or row[1] not in STOCKED:
-            raise PurchaseReturnError(f"السطر {no}: سطر شراء غير موجود لهذا المورد أو صنف غير مخزّن")
+            raise PurchaseReturnError(f"الصنف {no}: صنف شراء غير موجود لهذا المورد أو صنف غير مخزّن")
         if day < row[3]:
-            raise PurchaseReturnError(f"السطر {no}: تاريخ المرتجع قبل تاريخ استلام الدفعة")
+            raise PurchaseReturnError(f"الصنف {no}: تاريخ المرتجع قبل تاريخ استلام الدفعة")
         if ln.segment_id:
             shaped.append((no, ln, row, _defective_value(con, no, ln, row, day)))
             continue
         if ln.qty > min(row[5], row[7]):
-            raise PurchaseReturnError(f"السطر {no}: الكمية أكبر من المتاح في الدفعة {row[9]} ({min(row[5], row[7])})")
+            raise PurchaseReturnError(f"الصنف {no}: الكمية أكبر من المتاح في الدفعة {row[9]} ({min(row[5], row[7])})")
         if row[10] - row[11] != row[8]:
-            raise PurchaseReturnError(f"السطر {no}: تكلفة الطبقة لا تطابق صافي تخصيصاتها المسجلة؛ راجع المخزون")
+            raise PurchaseReturnError(f"الصنف {no}: تكلفة الطبقة لا تطابق صافي تخصيصاتها المسجلة؛ راجع المخزون")
         try:
             inventory.require_layer_free(con, row[0], row[6], row[4], ln.qty, day)
         except inventory.StockError as e:
-            raise PurchaseReturnError(f"السطر {no}: {e}") from e
+            raise PurchaseReturnError(f"الصنف {no}: {e}") from e
         value = costing.slice_cost(row[8], row[7], ln.qty)
         shaped.append((no, ln, row, value))
     return shaped
@@ -233,17 +233,17 @@ def _quote(con, shaped) -> ReturnQuote:
             (ln.purchase_line_id,)).fetchone()
         done, used, legacy = prior
         if original_tax and legacy:
-            raise PurchaseReturnError(f"السطر {no}: مرتجع ضريبي قديم بلا تفاصيل؛ راجع المستند واعكسه قبل إعادة الإرجاع")
+            raise PurchaseReturnError(f"الصنف {no}: مرتجع ضريبي قديم بلا تفاصيل؛ راجع المستند واعكسه قبل إعادة الإرجاع")
         if not (0 <= done < original_qty and 0 <= used <= original_tax
                 and ln.qty <= original_qty - done and deductible in (0, original_tax)):
-            raise PurchaseReturnError(f"السطر {no}: بيانات الضريبة أو الكمية الأصلية غير متطابقة")
+            raise PurchaseReturnError(f"الصنف {no}: بيانات الضريبة أو الكمية الأصلية غير متطابقة")
         allocated = (original_tax - used) * ln.qty // (original_qty - done)
         manual = ln.tax_amount is not None
         amount = allocated if not manual else ln.tax_amount
         if type(amount) is not int or not 0 <= amount <= allocated:
-            raise PurchaseReturnError(f"السطر {no}: ضريبة مستند المورد يجب أن تكون بين صفر و{allocated} قرش")
+            raise PurchaseReturnError(f"الصنف {no}: ضريبة مستند المورد يجب أن تكون بين صفر و{allocated} قرش")
         if manual and not original_tax:
-            raise PurchaseReturnError(f"السطر {no}: لا ضريبة أصلية لتحديدها يدويًا")
+            raise PurchaseReturnError(f"الصنف {no}: لا ضريبة أصلية لتحديدها يدويًا")
         taxes.append(LineVat(ln.purchase_line_id, ln.qty, allocated, amount,
                              amount if deductible else 0, manual, value))
     return ReturnQuote(sum(x[3] for x in shaped), tuple(taxes), sum(x.tax_amount for x in taxes),
@@ -285,9 +285,9 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, supplier_id: i
     if len(reason) < 3:
         raise PurchaseReturnError("سبب المرتجع مطلوب (3 أحرف على الأقل)")
     if not lines:
-        raise PurchaseReturnError("المرتجع بلا أسطر")
+        raise PurchaseReturnError("المرتجع بلا أصناف")
     if len({ln.purchase_line_id for ln in lines}) != len(lines):
-        raise PurchaseReturnError("سطر الشراء مكرر في المرتجع؛ اجمعه في سطر واحد")
+        raise PurchaseReturnError("صنف الشراء مكرر في المرتجع؛ اجمعه في صنف واحد")
     if settlement_amount is not None and (type(settlement_amount) is not int or settlement_amount < 0):
         raise PurchaseReturnError("مبلغ التسوية عدد صحيح غير سالب")
     settlement_reason = (settlement_reason or "").strip()
@@ -334,7 +334,7 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, supplier_id: i
             for x in quote.lines:
                 if not x.manual and con.execute(
                         "SELECT tax_amount FROM purchase_lines WHERE id=?", (x.purchase_line_id,)).fetchone()[0]:
-                    raise PurchaseReturnError("حدد ضريبة كل سطر خاضع صراحةً وفق مستند المورد عند التسوية المختلفة")
+                    raise PurchaseReturnError("حدد ضريبة كل صنف خاضع صراحةً وفق مستند المورد عند التسوية المختلفة")
             if not credit_note_ref or len(settlement_reason) < 3:
                 raise PurchaseReturnError("مرجع مستند المورد وسبب التسوية الضريبية مطلوبان")
         if quote.tax_total > settle:
@@ -402,7 +402,7 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, supplier_id: i
             try:
                 inventory.require_history(con, row[0], day)
             except inventory.StockError as e:
-                raise PurchaseReturnError(f"السطر {no}: {e}") from e
+                raise PurchaseReturnError(f"الصنف {no}: {e}") from e
         if moved:
             defective_disposals.record_move(con, by, kind="supplier_return", key=key, h=digest, day=day, reason=reason,
                                             reference=number, entry_id=entry_id, purchase_return_id=return_id,
@@ -459,7 +459,7 @@ def reverse_return(con: sqlite3.Connection, by, *, request_key: str, return_id: 
             (src[9], INPUT_VAT_ACCOUNT)).fetchone()[0]
         if (sum(x[2] for x in originals), sum(x[4] for x in originals), sum(x[5] for x in originals),
                 posted_tax) != (total, tax_total, deductible_total, deductible_total):
-            raise PurchaseReturnError("ضريبة المرتجع الأصلية لا تطابق السطور والقيد؛ راجع الدفتر")
+            raise PurchaseReturnError("ضريبة المرتجع الأصلية لا تطابق الأصناف والقيد؛ راجع الدفتر")
         diff = settle - total - deductible_total
         defect_total = sum(x[2] for x in originals if x[7])
         je_lines = [(INVENTORY_ACCOUNT, total - defect_total, 0)] if total - defect_total else []

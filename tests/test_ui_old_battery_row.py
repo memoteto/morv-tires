@@ -331,6 +331,29 @@ class OldBatteryRowTest(unittest.TestCase):
             page.item_search.extra[2]()
         dialog.assert_called_once()
 
+    def line_up(self, page, *widgets):
+        """True when every widget's vertical centre lies within the first one's span (one visual line)."""
+        from PySide6.QtCore import QPoint
+        def span(w):
+            top = w.mapTo(page, QPoint(0, 0)).y()
+            return top, top + w.height()
+        first = span(widgets[0])
+        return all(first[0] <= (span(w)[0] + span(w)[1]) // 2 <= first[1] for w in widgets[1:])
+
+    def test_old_goods_row_keeps_title_description_count_and_value_on_one_line_when_narrow(self):
+        for width in (1040, 900):
+            with self.subTest(width=width):
+                page = self.page()
+                page.resize(width, 760)
+                page.show()
+                self.open_row(page)
+                page.old_battery.description.setText("بطارية قديمة 65 أمبير")
+                self.app.processEvents()
+                row = page.old_battery
+                self.assertTrue(row.isVisible(), (row.isHidden(), page.isVisible()))
+                self.assertTrue(row.description.isVisible(), (row.description.parentWidget(), row.description.isHidden()))
+                self.assertTrue(self.line_up(page, row.qty, row.title, row.description, row.unit_value, row.total_label))
+
     def test_old_tire_row_sits_under_the_last_tire_line_and_is_the_same_component(self):
         from morv.ui.trade_in_dialog import OldGoodsRow
         page = self.page(battery=False)

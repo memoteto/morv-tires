@@ -194,3 +194,20 @@ class SharedPartyDetailsTest(PosFixture):
             while card is not None and card.objectName() != "cardHead":
                 card = card.parentWidget()
             self.assertIsNotNone(card, "the search belongs to the card header")
+
+    def test_purchase_items_total_shows_only_when_it_differs_from_the_invoice_total(self):
+        p, _sid = self.purchase()
+        self.assertFalse(p.sub_row.isVisibleTo(p))                          # empty invoice
+        self.add_battery(p)
+        p._refresh_summary()
+        self.assertEqual(p._sub_lbl.text().replace("\u200e", ""), p._total_lbl.text().replace(" ج.م", "").replace("\u200e", ""))
+        self.assertFalse(p.sub_row.isVisibleTo(p))                          # nothing separates the two figures
+        p.ship.setText("5.00")
+        p._refresh_summary()
+        self.assertTrue(p.sub_row.isVisibleTo(p))                           # freight makes them differ
+        p.ship.setText("0.00")
+        p._refresh_summary()
+        self.assertFalse(p.sub_row.isVisibleTo(p))
+        p._rows[0]["disc_edit"].setText("1.00")
+        p._refresh_summary()
+        self.assertTrue(p.sub_row.isVisibleTo(p))                           # a line discount makes them differ

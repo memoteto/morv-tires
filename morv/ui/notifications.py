@@ -1,7 +1,7 @@
 """Short, non-blocking notifications attached to an existing application window."""
 from PySide6.QtCore import QElapsedTimer, QEvent, Qt, QTimer
 from PySide6.QtGui import QColor, QPalette
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QProgressBar, QToolButton, QVBoxLayout
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QProgressBar, QToolButton, QVBoxLayout, QWidget
 
 from morv.ui import icons, tokens
 
@@ -14,6 +14,7 @@ class Toast(QFrame):
         self.setObjectName("centralToast")
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._message = None
+        self._section = None                 # the page section that raised the message; leaving it ends the toast
         self._elapsed = QElapsedTimer()
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
@@ -56,8 +57,18 @@ class Toast(QFrame):
         self.progress.setTextVisible(False)
         self.progress.setFixedHeight(tokens.LAYOUT["toast_progress_height"])
         layout.addWidget(self.progress)
+        for widget in (self, self.icon_label, self.title, self.details, self.progress):
+            widget.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)   # never blocks the fields below
         self.hide()
         host.installEventFilter(self)
+
+    def bind_section(self, section: QWidget | None) -> None:
+        """Tie the message to the page section that raised it, so it never follows the user to another screen."""
+        if self._section is not None:
+            self._section.removeEventFilter(self)
+        self._section = section
+        if section is not None:
+            section.installEventFilter(self)
 
     def present(self, title: str, details: str = "", level: str = "success") -> None:
         """Display a short success/info message; identical visible messages do not restart."""
@@ -102,8 +113,7 @@ class Toast(QFrame):
         self.layout().activate()
         height = max(self.sizeHint().height(), self.layout().totalHeightForWidth(width))
         self.resize(width, height)
-        y = min(tokens.LAYOUT["toast_top"], max(margin, host.height() - height - margin))
-        self.move(margin, y)
+        self.move(margin, max(margin, host.height() - height - margin))      # the low corner: no field or action lives there
 
     def _tick(self) -> None:
         left = max(0, self._duration - self._elapsed.elapsed())
@@ -112,6 +122,7 @@ class Toast(QFrame):
             self.dismiss()
 
     def dismiss(self) -> None:
+        self.bind_section(None)
         self._timer.stop()
         self._message = None
         self.hide()
@@ -122,7 +133,9 @@ class Toast(QFrame):
         super().hideEvent(event)
 
     def eventFilter(self, watched, event) -> bool:
-        if watched is self.parentWidget():
+        if watched is self._section and event.type() in (QEvent.Type.Hide, QEvent.Type.Close):
+            self.dismiss()
+        elif watched is self.parentWidget():
             if event.type() in (QEvent.Type.Hide, QEvent.Type.Close):
                 self.dismiss()
             elif event.type() == QEvent.Type.Resize and self.isVisible():
@@ -139,7 +152,18 @@ def notify(parent, title: str, details: str = "", level: str = "success") -> Toa
     if toast is None:
         toast = Toast(host)
     toast.present(title, details, level)
+    toast.bind_section(_section_of(parent, host))
     return toast
+
+
+def _section_of(widget, host):
+    """The main-window screen (a direct child of its page stack) holding the widget, else None."""
+    stack = getattr(host, "stack", None)
+    while widget is not None and stack is not None:
+        if widget.parentWidget() is stack:
+            return widget
+        widget = widget.parentWidget()
+    return None
 
 
 def route_message(notice, text: str, level: str = "error") -> None:

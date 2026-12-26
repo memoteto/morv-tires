@@ -51,9 +51,14 @@ def run_one(out: Path, size: tuple) -> dict:
     battery = ui_audit._audit_battery(con, admin)
     ids = {k: con.execute("SELECT id, name FROM items WHERE kind=? AND active=1 ORDER BY id LIMIT 3", (k,)).fetchall()
            for k in ("tire", "service")}
+    only = os.environ.get("PROBE_SCENES", "").split(",")
     for dark in (False, True):
         mode = "dark" if dark else "light"
+        if os.environ.get("PROBE_LIGHT_ONLY") and dark:
+            continue
         for scene in ("pos_empty", "pos_mixed", "pos_old", "purchase_empty", "purchase_mixed"):
+            if only != [""] and scene not in only:
+                continue
             win = MainWindow(session, app)
             win.health_timer.stop()
             if win.dark != dark:
@@ -93,6 +98,7 @@ def run_one(out: Path, size: tuple) -> dict:
             ui_audit._settle(app)
             name = f"{scene}_{w}x{h}_{mode}"
             win.grab().save(str(out / f"{name}.png"))
+            page._line_table.grab().save(str(out / f"{name}_table.png"))     # the whole table, scrolled or not
             report[name] = {
                 "line_table": _geometry(page._line_table, win),
                 "search": _geometry(page.item_search, win),

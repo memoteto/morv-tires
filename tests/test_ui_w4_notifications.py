@@ -258,3 +258,30 @@ class CentralNotificationTest(unittest.TestCase):
                 self.assertIn(danger.name(), found, str(found))
                 self.assertNotIn(primary.name(), found, str(found))
                 dlg.close()
+
+    def test_toast_ends_with_its_section_sits_low_and_lets_clicks_through(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QStackedWidget, QWidget
+
+        from morv.ui.notifications import Toast, notify
+        from morv.ui.tokens import LAYOUT
+
+        host = own_widget(self, QWidget())
+        host.resize(900, 600)
+        host.stack = QStackedWidget(host)
+        host.stack.resize(900, 600)
+        sales, purchases = QWidget(), QWidget()
+        host.stack.addWidget(sales)
+        host.stack.addWidget(purchases)
+        host.show()
+        self.app.processEvents()
+        toast = notify(sales, "قُسّمت الكمية على دفعات", "«إطار» · حسب الرصيد المتاح", level="info")
+        self.app.processEvents()
+        self.assertTrue(toast.isVisible())
+        self.assertEqual(toast.geometry().bottom(), host.height() - LAYOUT["toast_margin"] - 1)   # the low corner
+        self.assertTrue(toast.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents))
+        self.assertFalse(toast.close_button.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents))
+        host.stack.setCurrentWidget(purchases)                             # leaving the screen ends its message
+        self.app.processEvents()
+        self.assertTrue(toast.isHidden())
+        self.assertIsInstance(toast, Toast)

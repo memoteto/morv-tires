@@ -80,7 +80,7 @@ class StockShortageMessageTest(_Base):
                             lines=[SaleLineIn(self.tire, 99, 20000)],
                             payments=[Payment("cash", 99 * 20000, received=99 * 20000)], sale_date="2026-11-10")
         text = str(ctx.exception)
-        for part in ("السطر 1", "الكمية المتاحة غير كافية", "إطار اختبار", "المتاح: 4", "المطلوب: 99", "العجز: 95", "الإجراء:"):
+        for part in ("الصنف 1", "الكمية المتاحة غير كافية", "إطار اختبار", "المتاح: 4", "المطلوب: 99", "العجز: 95", "الإجراء:"):
             self.assertIn(part, text)
         self.assertEqual(self.counts(), before, "the refusal must still write nothing")
         detail = ctx.exception.guidance

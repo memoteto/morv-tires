@@ -110,7 +110,7 @@ class ResumeBelowCostTest(ShopFixture):
         lines = [sales.SaleLineIn(self.ids["tire"], 1, 85000) for _ in range(3)]
         found = sales.below_cost_lines(self.con, self.cashier, lines)
         self.assertEqual([hit.line_no for hit in found], [3])
-        with self.assertRaisesRegex(sales.SaleError, "السطر 3: السعر أقل من التكلفة"):
+        with self.assertRaisesRegex(sales.SaleError, "الصنف 3: السعر أقل من التكلفة"):
             sales.post_sale(self.con, self.cashier, request_key="parity-sale-1", customer_id=None, lines=lines,
                             payments=[Payment("cash", 255000, 255000, None)])
         self.assertEqual(sales.below_cost_lines(self.con, self.admin, lines), [])

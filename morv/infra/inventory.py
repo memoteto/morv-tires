@@ -59,7 +59,7 @@ def _shortage(con, item_id: int, e: costing.InsufficientStock, day: str | None =
     name = con.execute("SELECT name FROM items WHERE id=?", (item_id,)).fetchone()[0]
     short = e.requested - e.available
     action = (f"خفّض الكمية إلى {e.available} أو استلم مخزونًا إضافيًا." if e.available > 0
-              else "لا يوجد رصيد من هذا الصنف؛ استلم مخزونًا أو احذف السطر.")
+              else "لا يوجد رصيد من هذا الصنف؛ استلم مخزونًا أو احذف الصنف.")
     cause = "الكمية المتاحة غير كافية"
     if day:
         cause = f"الكمية المتاحة بتاريخ {ltr(day)} غير كافية"
