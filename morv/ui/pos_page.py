@@ -28,7 +28,7 @@ from morv.ui.item_search import ItemSearch, KIND_ICON
 from morv.ui.party_search import (FoldableDetails, PartyInfoStrip, PartySearch,
                                   create_party_from_search, party_field)
 from morv.ui.notifications import notify
-from morv.ui.trade_in_dialog import OldBatteryRow, TradeInControl, ask_forgotten_old_battery
+from morv.ui.trade_in_dialog import OldGoodsRow, TradeInControl, ask_forgotten_old_battery
 from morv.ui.sales_presentation import POS_PAYMENT_LABELS, TIER_LABELS, TIER_SHORT, tier_price
 from morv.ui.widgets import (InvoiceFooter, InvoiceTotal, ask, confirm_discard_invoice, chip, deferred_button, field, field_label, ICON_MUTED, ICON_PRIMARY, kbd, kv_row, ltr_edit, muted, Notice, section_card, trail_icon)
 
@@ -65,9 +65,7 @@ class PosPage(QWidget):
         self._sales_options = sales_options.load(session.con)
         self.tier = self._sales_options.price_tiers[0]
         self._kind = None
-        # A cap of 0 leaves valuing old goods to a manager, so the entry is not offered to that user
-        self._can_trade_in = (session.can(old_goods.PERMISSION)
-                              and users.permission_limit(session.con, session.user, old_goods.PERMISSION) != 0)
+        self._can_trade_in = self._read_trade_in_right()
         self._last_cash_due = 0
         self._tax_enabled = settings.get(session.con, "tax.enabled", "0") == "1"
         self._tax_quote = None
@@ -204,8 +202,7 @@ class PosPage(QWidget):
         self.item_search = ItemSearch(
             self, lambda: (self._kind,) if self._kind else
             item_kinds.KEYS, icon_size=18, sale_price=self._tier_price,
-            extra=(OLD_GOODS_KEYWORD, "استلام قديم (بطارية أو إطار) من العميل", lambda: self.trade_in.open_dialog())
-            if self._can_trade_in else None)
+            extra=self._old_goods_entry() if self._can_trade_in else None)
         self._item_popup = self.item_search.popup
         self._do_item_search = self.item_search.search
         top.addWidget(self.item_search, 1)
@@ -243,10 +240,12 @@ class PosPage(QWidget):
             ("#", "الصنف / الخدمة", "DOT", "الكمية", "السعر", "الخصم", "الإجمالي", ""), dot_column=True)
         self._rows_container = self._line_table.rows
         body.addWidget(self._line_table, 1)
-        self.old_battery = OldBatteryRow(self._line_table)
-        self.trade_in = TradeInControl(self._total_or_zero, self, extra_provider=self.old_battery.items)
+        self.old_battery = OldGoodsRow(self._line_table, "battery")
+        self.old_tire = OldGoodsRow(self._line_table, "tire")
+        self.trade_in = TradeInControl(self._total_or_zero, self, extra_provider=self._old_row_items)
         self.trade_in.changed.connect(self._on_trade_in_changed)
-        self.old_battery.changed.connect(self._on_old_battery_changed)
+        for row in self._old_rows():
+            row.changed.connect(self._on_old_goods_changed)
         body.addWidget(self.trade_in)
 
         self.empty_label = muted("الفاتورة فارغة. ابحث عن صنف أو امسح الباركود.")
@@ -254,7 +253,8 @@ class PosPage(QWidget):
         # Trailing stretch absorbs leftover height so rows stay pinned at the
         # top of the card instead of stretching/centering when there are few.
         self._rows_container.addStretch(1)
-        self._rows_container.insertWidget(self._rows_container.count() - 1, self.old_battery)
+        for row in self._old_rows():
+            self._rows_container.insertWidget(self._rows_container.count() - 1, row)
         return box
 
     def _build_left_column(self) -> QVBoxLayout:
@@ -499,7 +499,24 @@ class PosPage(QWidget):
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
+        self._sync_trade_in_right()
         self.item_search.setFocus()
+
+    def _read_trade_in_right(self) -> bool:
+        """Live from the central permission source; a cap of 0 leaves valuing old goods to a manager."""
+        return (self.session.can(old_goods.PERMISSION)
+                and users.permission_limit(self.session.con, self.session.user, old_goods.PERMISSION) != 0)
+
+    def _old_goods_entry(self) -> tuple:
+        return OLD_GOODS_KEYWORD, "استلام قديم (بطارية أو إطار) من العميل", lambda: self.trade_in.open_dialog()
+
+    def _sync_trade_in_right(self) -> None:
+        """Re-read the valuation right and cap so a manager's grant or revoke applies without a restart."""
+        allowed = self._read_trade_in_right()
+        if allowed != self._can_trade_in:
+            self._can_trade_in = allowed
+            self.item_search.extra = self._old_goods_entry() if allowed else None
+        self._place_old_goods_rows()
 
     def _focus_last_quantity(self) -> None:
         if self._rows:
@@ -623,26 +640,35 @@ class PosPage(QWidget):
         if self.split_btn.isChecked() and (self.pay1_amount.text().strip() or self.pay2_amount.text().strip()):
             self.notice.show_message("تغيّر المستحق بعد القديم؛ راجع مبالغ تقسيم الدفع.", "warn")
 
-    def _on_old_battery_changed(self) -> None:
-        self._place_old_battery()
+    def _old_rows(self) -> tuple:
+        return self.old_battery, self.old_tire
+
+    def _old_row_items(self) -> list:
+        return [item for row in self._old_rows() for item in row.items()]
+
+    def _on_old_goods_changed(self) -> None:
+        self._place_old_goods_rows()
         self._on_trade_in_changed()
 
-    def _place_old_battery(self) -> None:
-        """Keep the old-battery row right under the last battery line; shown only where it can be used."""
-        row, container = self.old_battery, self._rows_container
-        batteries = [r["widget"] for r in self._rows if r["kind"] == "battery"]
-        container.removeWidget(row)
-        index = container.indexOf(batteries[-1]) + 1 if batteries else container.count() - 1
-        container.insertWidget(index, row)
-        row.setVisible(self._can_trade_in and (bool(batteries) or not row.is_empty()))
+    def _place_old_goods_rows(self) -> None:
+        """Keep each old-goods row right under the last line of its kind; shown only where it can be used."""
+        container = self._rows_container
+        for row in self._old_rows():
+            lines = [r["widget"] for r in self._rows if r["kind"] == row.category]
+            container.removeWidget(row)
+            index = container.indexOf(lines[-1]) + 1 if lines else container.count() - 1
+            container.insertWidget(index, row)
+            # A filled row stays visible after a revoke so the cashier can clear it; the engine refuses the post.
+            row.setVisible((self._can_trade_in and bool(lines)) or not row.is_empty())
         self._line_table.sync_columns()
 
     def _has_old_goods(self) -> bool:
-        return bool(self.trade_in.items) or not self.old_battery.is_empty()
+        return bool(self.trade_in.items) or any(not row.is_empty() for row in self._old_rows())
 
     def _clear_old_goods(self) -> None:
         self.trade_in.clear()
-        self.old_battery.clear()
+        for row in self._old_rows():
+            row.clear()
 
     def _on_method_changed(self, *_args) -> None:
         first, second = self._selected_methods()
@@ -835,7 +861,7 @@ class PosPage(QWidget):
         # Before the next line, else before the trailing stretch; index 0 is the empty-invoice hint.
         self._rows_container.insertWidget(self._rows_container.indexOf(later) if later is not None
                                           else self._rows_container.count() - 1, row_w)
-        self._place_old_battery()
+        self._place_old_goods_rows()
         if settle:
             self._settle(item_id)
         return row
@@ -969,7 +995,7 @@ class PosPage(QWidget):
         row["widget"].deleteLater()
         if not self._rows:
             self.empty_label.show()
-        self._place_old_battery()
+        self._place_old_goods_rows()
 
     def _remove_row(self, row: dict) -> None:
         self._drop_row(row)
@@ -1061,6 +1087,7 @@ class PosPage(QWidget):
         """Re-read settings and party facts without repricing or changing draft payments."""
         if not self.has_draft() and self._sales_options != sales_options.load(self.session.con):
             self._apply_sales_options()
+        self._sync_trade_in_right()
         self._refresh_selected_customer()
         self._refresh_total()
 
@@ -1080,7 +1107,7 @@ class PosPage(QWidget):
         self.total_box.caption.setText("الإجمالي شامل\nالقيمة المضافة" if enabled else "الإجمالي النهائي")
         self._line_table.set_sale_tax_visible(enabled, (
             [*((row["widget"], row["tax_lbl"]) for row in self._rows),
-             (self.old_battery, self.old_battery.tax_label)]))
+             *((row, row.tax_label) for row in self._old_rows())]))
         self._tax_quote = None
         self._tax_error = None
         self.subtotal_label.setText(ltr(fmt(self.subtotal_minor())))
@@ -1232,6 +1259,7 @@ class PosPage(QWidget):
         """Posts through the engine; any refusal is shown and nothing is written."""
         if self._busy:
             return
+        self._sync_trade_in_right()
         if self.customer.pending:
             self._fail("اختر العميل من نتائج البحث أو اختر عميل نقدي قبل الاعتماد.")
             return
@@ -1262,11 +1290,11 @@ class PosPage(QWidget):
             return
         # Asked before any payment or tax check so a refusal there can never hide the question.
         try:
-            row_item = self.old_battery.read()
+            row_items = [item for row in self._old_rows() if (item := row.read())]
         except old_rules.OldGoodsError as e:
             self._fail(f"تحقق من المدخلات: {e}")
             return
-        old_items = [*self.trade_in.items, *([row_item] if row_item else [])]
+        old_items = [*self.trade_in.items, *row_items]
         if not self._old_battery_settled(old_items):
             return
         try:
@@ -1339,7 +1367,7 @@ class PosPage(QWidget):
             return True
         answer = ask_forgotten_old_battery(self)
         if answer == "register" and self._can_trade_in:
-            self._place_old_battery()
+            self._place_old_goods_rows()
             self.old_battery.unit_value.setFocus()
         elif answer == "register":
             # Asking never grants valuation: the sale waits until a manager or an authorised user records the old goods.

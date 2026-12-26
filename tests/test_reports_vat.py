@@ -82,6 +82,6 @@ class VatReportTest(_Fixture, unittest.TestCase):
     def test_daily_sales_keeps_gross_to_match_payment_methods(self):
         self.sale_and_return(True)
         table = reports.daily_sales(self.con, self.start, self.end)
-        self.assertEqual(table.rows[-1][1][2:], (228000, 114000, 114000, 0, 0, 228000, 0, 0))
+        self.assertEqual(table.rows[-1][1][2:], (228000, 114000, 114000, 0, 0, 228000, 0, 0, 0))
         self.assertEqual(self.balance("1310"), 114000)
         self.assertEqual(self.balance("2350"), -14000)

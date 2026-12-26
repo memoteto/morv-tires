@@ -777,13 +777,15 @@ def daily_sales(con, start: str, end: str) -> Table:
     rows, totals = [], [0] * 8
     for d in sorted(days):
         invoices, sales, returns, cash, electronic, credit, old, handed_back = days[d]
-        rows.append(("line", (d, str(invoices), sales, returns, sales - returns, cash, electronic, credit, old, handed_back)))
+        rows.append(("line", (d, str(invoices), sales, returns, sales - returns, cash, electronic, credit, old,
+                              handed_back, old - handed_back)))
         totals = [a + b for a, b in zip(totals, days[d], strict=True)]
     rows.append(("grand", ("الإجمالي", str(totals[0]), totals[1], totals[2], totals[1] - totals[2],
-                           totals[3], totals[4], totals[5], totals[6], totals[7])))
-    return Table("daily_sales", TITLES["daily_sales"], f"من {start} إلى {end} · مبالغ الفواتير شاملة الضريبة إن وجدت · الصافي بعد المرتجعات · القديم المستلم يسدّد جزءًا من المستحق فهو غير داخل في طرق الدفع · القديم المردود بعينه حركة مستقلة تخفض صافي القديم، ورد قيمته نقدًا يظهر في تسويات المرتجع لا هنا",
-                 ("التاريخ", "الفواتير", "المبيعات", "المرتجعات", "الصافي", "نقدي", "بطاقة وتحويل ومحفظة", "آجل وتقسيط", "قديم مستلم", "قديم مردود"),
-                 (DATE, CODE, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY), tuple(rows), 0)
+                           totals[3], totals[4], totals[5], totals[6], totals[7], totals[6] - totals[7])))
+    return Table("daily_sales", TITLES["daily_sales"], f"من {start} إلى {end} · مبالغ الفواتير شاملة الضريبة إن وجدت · الصافي بعد المرتجعات · القديم المستلم يسدّد جزءًا من المستحق فهو غير داخل في طرق الدفع · القديم المردود بعينه حركة مستقلة تخفض صافي القديم، ورد قيمته نقدًا يظهر في تسويات المرتجع لا هنا · صافي القديم المستلم = القديم المستلم − القديم المردود ويطابق صافي حساب المخزون القديم 1420 في البيع والمرتجع",
+                 ("التاريخ", "الفواتير", "المبيعات", "المرتجعات", "الصافي", "نقدي", "بطاقة وتحويل ومحفظة", "آجل وتقسيط", "قديم مستلم", "قديم مردود",
+                  "صافي القديم المستلم"),
+                 (DATE, CODE, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY), tuple(rows), 0)
 
 
 def top_items(con, start: str, end: str) -> Table:

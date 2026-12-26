@@ -213,15 +213,21 @@ class _EmptyCell(QLabel):
         return ""
 
 
-class OldBatteryRow(QFrame):
-    """Old-battery receipt as a row of the invoice table; an empty row receives nothing."""
+class OldGoodsRow(QFrame):
+    """Old-goods receipt of one category as a row of the invoice table; an empty row receives nothing."""
 
     changed = Signal()
-    TITLE = "استلام بطارية قديمة"
-    DEFAULT_DESCRIPTION = "بطارية قديمة"
+    # category -> (row title, default description, count tooltip, clear tooltip)
+    TEXTS = {
+        "battery": ("استلام بطارية قديمة", "بطارية قديمة", "عدد البطاريات القديمة المستلمة",
+                    "مسح استلام البطارية القديمة"),
+        "tire": ("استلام إطار قديم", "إطار قديم", "عدد الإطارات القديمة المستلمة", "مسح استلام الإطار القديم"),
+    }
 
-    def __init__(self, line_table, parent=None):
+    def __init__(self, line_table, category="battery", parent=None):
         super().__init__(parent)
+        self.category = category
+        self.TITLE, self.DEFAULT_DESCRIPTION, count_tip, clear_tip = self.TEXTS[category]
         self.setObjectName("oldBatteryRow")
         h = line_table.sale_row_layout(self)
         top = Qt.AlignmentFlag.AlignTop
@@ -245,7 +251,7 @@ class OldBatteryRow(QFrame):
         self.qty.setRange(1, 1000)
         self.qty.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
         self.qty.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.qty.setToolTip("عدد البطاريات القديمة المستلمة")
+        self.qty.setToolTip(count_tip)
         h.addWidget(self.qty, 1, top)
         self.unit_value = ltr_edit("0.00")
         self.unit_value.setToolTip("قيمة القطعة الواحدة")
@@ -262,7 +268,7 @@ class OldBatteryRow(QFrame):
         self.clear_btn.setFlat(True)
         self.clear_btn.setIcon(icons.icon("trash", ICON_MUTED, 16))
         self.clear_btn.setFixedSize(30, 30)
-        self.clear_btn.setToolTip("مسح استلام البطارية القديمة")
+        self.clear_btn.setToolTip(clear_tip)
         h.addWidget(self.clear_btn, 0, top)
         line_table.register_sale_row(self, self.tax_label)
         self._invoice_blank_cells = (dot_cell, discount_cell)
@@ -285,7 +291,7 @@ class OldBatteryRow(QFrame):
             raise OldGoodsError(f"{self.TITLE}: قيمة القطعة: {e}") from e
         if unit <= 0:
             raise OldGoodsError(f"{self.TITLE}: قيمة القطعة يجب أن تكون أكبر من صفر")
-        return TradeIn("battery", self.description.text().strip() or self.DEFAULT_DESCRIPTION,
+        return TradeIn(self.category, self.description.text().strip() or self.DEFAULT_DESCRIPTION,
                        self.qty.value(), unit * self.qty.value())
 
     def item(self) -> TradeIn | None:
