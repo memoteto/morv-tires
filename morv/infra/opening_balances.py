@@ -161,6 +161,20 @@ def _digest(kind, day, note, lines) -> str:
     return hashlib.sha256(json.dumps(body, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
+def _refuse_before_reversal(con, planned, day: str) -> None:
+    """A reversal is dated the day it is made, so re-entering a reversed line earlier would count it twice."""
+    for p in planned:
+        ln = p.line
+        row = con.execute(
+            "SELECT max(r.opening_date) FROM opening_balance_lines l JOIN opening_balances r ON r.reverses_id = l.opening_id "
+            "WHERE l.kind=? AND l.account IS ? AND l.partner_id IS ? AND l.customer_id IS ? AND l.supplier_id IS ? "
+            "AND l.item_id IS ? AND r.opening_date > ?",
+            (ln.kind, ln.account, ln.partner_id, ln.customer_id, ln.supplier_id, ln.item_id, day)).fetchone()[0]
+        if row:
+            raise OpeningError(f"{p.label}: سبق عكس رصيده الافتتاحي بتاريخ {row}؛ لا يُعاد إدخاله بتاريخ {day} "
+                               f"أسبق من العكس لأن الأرصدة التاريخية تتضاعف. أدخله بتاريخ العكس أو بعده")
+
+
 def _clearing_zero(con) -> None:
     if ledger.account_balance(con, CLEARING) != 0:
         raise OpeningError("الحساب الانتقالي 3500 لم يُصفَّر؛ الأرصدة الافتتاحية غير مكتملة")
@@ -256,6 +270,7 @@ def post_opening(con: sqlite3.Connection, by, *, request_key: str, opening_date:
         if first and first < day:
             raise OpeningError(f"يوجد مستند بتاريخ {first} أسبق من تاريخ بدء التشغيل")
         view = plan(con, shaped)
+        _refuse_before_reversal(con, view.planned, day)
         if view.difference:
             raise OpeningError(f"الأرصدة غير متوازنة: الأصول ناقص الالتزامات تزيد عن حقوق الملكية بمقدار {view.difference}")
         op_id, number = _header(con, by, key, digest, "opening", day, note.strip(), None)

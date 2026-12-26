@@ -186,6 +186,34 @@ class OpeningTest(OpeningBase):
         self.assertEqual(ledger.incomplete_entries(self.con), [])
         self.assertEqual(self.con.execute("PRAGMA foreign_key_check").fetchall(), [])
 
+    def test_reentry_before_the_reversal_date_would_double_history_and_is_refused(self):
+        today = date.today().isoformat()
+        first = (date.today() - timedelta(days=30)).isoformat()
+        middle = (date.today() - timedelta(days=10)).isoformat()
+        doc = self.post(date=first)
+        opening_balances.reverse_opening(self.con, self.admin, request_key="rev-redo-0001",
+                                         opening_id=doc.id, reason="تصحيح تجريبي")
+        with self.assertRaisesRegex(OpeningError, "العكس"):
+            self.post(date=first)
+        with self.assertRaisesRegex(OpeningError, "العكس"):
+            self.post(date=middle)
+        self.assertEqual(customer_statement.statement(self.con, self.cust, date_to=middle).closing, 100000)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM opening_balances").fetchone()[0], 2)
+        self.post(date=today)                                      # on the reversal date itself stays allowed
+
+    def test_reentry_before_the_reversal_refuses_only_the_lines_already_reversed(self):
+        first = (date.today() - timedelta(days=30)).isoformat()
+        middle = (date.today() - timedelta(days=10)).isoformat()
+        doc = self.post(date=first)
+        opening_balances.reverse_opening(self.con, self.admin, request_key="rev-redo-0002",
+                                         opening_id=doc.id, reason="تصحيح تجريبي")
+        other = self.con.execute("INSERT INTO customers (name, name_norm, mobile, credit_limit, credit_days) "
+                                 "VALUES ('عميل آخر','عميل آخر','01000000012',0,0) RETURNING id").fetchone()[0]
+        self.post(lines=[OpeningLine("account", 100000, account="1120"),
+                         OpeningLine("customer", 100000, customer_id=other),
+                         OpeningLine("retained", 200000)], date=middle)
+        self.assertEqual(self.bal("1310"), 100000)
+
     def test_credit_limit_counts_the_opening_debt(self):
         self.post()
         with self.assertRaisesRegex(sales.SaleError, "ائتمان"):
@@ -251,7 +279,7 @@ class OpeningTest(OpeningBase):
             opening_balances.reverse_opening(self.con, self.admin, request_key="rev-key-0003", opening_id=r.id,
                                              reason="مرة ثانية")
         self.assertTrue(rev.number.startswith("OB-"))
-        r2 = self.post()                                           # a corrected opening can be entered now
+        r2 = self.post(date=date.today().isoformat())              # a corrected opening, on the reversal date
         sales.post_sale(self.con, self.admin, request_key="sale-key-0002", customer_id=None,
                         lines=[SaleLineIn(self._service(), 1, 450000)], payments=[Payment("cash", 450000, received=450000)],
                         sale_date="2026-11-12")
