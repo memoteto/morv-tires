@@ -325,7 +325,8 @@ class OfferTextTest(unittest.TestCase):
         product = '205/55R16 Atlas 3500'
         foreign = ('Prices including VAT 14% USD', 'Price incl. VAT 14% USD',
                    'Quotation including tax 14 percent in USD', 'Offer excl. VAT EUR',
-                   'Prices are in USD', 'Offer USD', 'Quotation currency USD')
+                   'Prices are in USD', 'Offer USD', 'Quotation currency USD',
+                   'Prices in EGP or USD', 'Prices in EGP and USD', 'Prices in EGP / USD')
         local = ('Price EGP including tax 14% USD', 'Prices including freight 200 USD',
                  'Offer EGP, shipping USD 200')
         for heading, expected in (*((h, None) for h in foreign), *((h, 350000) for h in local)):
@@ -339,6 +340,20 @@ class OfferTextTest(unittest.TestCase):
                        '70Ah\nOffer Varta 2000 EGP', '205/55R16\nPrices Atlas 3500 incl. VAT USD'):
             with self.subTest(source=source):
                 self.assertIn(parse_offer_text(source)[-1].status, ('item', 'unparsed'))
+
+    def test_inherited_product_after_english_currency_prefix_is_not_a_condition(self):
+        for prefix in ('Price EGP', 'Offer USD', 'Quotation EUR'):
+            for brand in ('Atlas', 'UnlistedBrand'):
+                with self.subTest(prefix=prefix, brand=brand):
+                    rows = parse_offer_text(f'205/55R16\n{prefix} {brand} 3500\n225/55R17 Yokohama 4500 EGP')
+                    self.assertIn(rows[1].status, ('item', 'unparsed'))
+                    self.assertTrue(rows[1].issues)
+                    self.assertEqual(rows[2].price, 450000)
+        for term in ('Prices including VAT 14% USD', 'Price EGP including shipping 200 USD',
+                     'Offer USD', 'Quotation currency USD'):
+            with self.subTest(term=term):
+                rows = parse_offer_text('205/55R16\n' + term)
+                self.assertEqual((rows[1].status, rows[1].conditions), ('condition', (term,)))
 
     def test_additional_commercial_terms_and_plain_price_label(self):
         product = '205/55R16 Atlas qty: 4 7200.20'

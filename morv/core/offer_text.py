@@ -207,11 +207,33 @@ def _global_label(line, normalized):
     # A new English pricing prefix is a heading only with clear commercial wording.
     body = normalized[label.end():].lstrip(" :")
     body = re.sub(r"^(?:(?:are|is|in|quoted)\s+)+", "", body)
-    if (any(pattern.match(body) for pattern in (_INCLUSION, _COMMERCIAL, _CONDITIONAL,
-                                                _CURRENCY_HEADING, _FOREIGN_CURRENCY, _CURRENCY))
-            or (body and unicodedata.category(body[0]) == "Sc")):
-        return label, True
-    return None, False
+    seen = False
+    while body:
+        if _COMMERCIAL.match(body) or (seen and body in ("only", "فقط")):
+            return label, True
+        separator = re.match(r"^(?:(?:and|or|و|او)\s+|[/&]\s*)", body) if seen else None
+        if separator:
+            rest = body[separator.end():]
+            if _FOREIGN_CURRENCY.match(rest) or _CURRENCY.match(rest) or (
+                    rest and unicodedata.category(rest[0]) == "Sc"):
+                body = rest
+            else:
+                return None, False
+        currency_heading = _CURRENCY_HEADING.match(body)
+        if currency_heading:
+            body = body[currency_heading.end():].lstrip(" :،,;؛")
+            if body.isalpha():
+                return label, True  # An explicit but unknown currency still needs review.
+        match = next((match for pattern in (_INCLUSION, _CONDITIONAL, _FOREIGN_CURRENCY, _CURRENCY, _PERCENT)
+                      if (match := pattern.match(body))), None)
+        if match:
+            body = body[match.end():].lstrip(" :،,;؛")
+        elif body and unicodedata.category(body[0]) == "Sc":
+            body = body[1:].lstrip()
+        else:
+            return None, False
+        seen = True
+    return (label, True) if seen else (None, False)
 
 
 def _price_currency(line, normalized, foreign, local):

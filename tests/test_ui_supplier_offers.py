@@ -324,6 +324,23 @@ class IncomingUiTest(unittest.TestCase):
         self.assertEqual(dialog.result_conditions, ('السعر شامل المصاريف',))
         self.assertEqual(dialog.result_items[0][3].unit_price, 720020)
 
+    def test_english_currency_prefix_with_inherited_item_cannot_be_silently_excluded(self):
+        from morv.ui.offer_text_dialog import OfferTextDialog
+        for item, brand, size in zip(self.f.f.items[:2], ('Atlas', 'Yokohama'), ('205/55R16', '225/55R17'), strict=True):
+            self.f.con.execute('UPDATE items SET brand=? WHERE id=?', (brand, item))
+            self.f.con.execute("INSERT INTO item_attrs(item_id,field_key,value) VALUES(?, 'size', ?)", (item, size))
+        for prefix in ('Price EGP', 'Offer USD'):
+            with self.subTest(prefix=prefix):
+                dialog = own_widget(self, OfferTextDialog(self.session))
+                dialog.show()
+                dialog.source.setPlainText(f'205/55R16\n{prefix} Atlas 3500\n225/55R17 Yokohama 4500 EGP')
+                dialog.analyze()
+                self.assertFalse(dialog.model.rows[1].excluded)
+                self.assertFalse(dialog.model.rows[1].confirmed)
+                self.assertTrue(dialog.model.rows[2].confirmed)
+                self.assertFalse(dialog.apply_button.isEnabled())
+                dialog.reject()
+
     def test_unknown_quantity_and_identity_revision_must_be_separate(self):
         from morv.core.rfq import QuoteLine
         from morv.infra import rfq, supplier_offers
