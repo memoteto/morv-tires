@@ -73,7 +73,11 @@ _GLOBAL_LABEL = re.compile(
     r"كل الاسعار|جميع الاسعار|الاسعار جميعها|السعر|سعر|العمله|عمله|currency|all prices)(?:\s|:|$)", re.I)
 _ALL_PRICE_LABEL = re.compile(r"^(?:كل الاسعار|جميع الاسعار|الاسعار جميعها|all prices)(?:\s|:|$)", re.I)
 _CURRENCY_HEADING = re.compile(r"(?<!\w)(?:(?:بال|ال|ب)?عمله|currency)(?!\w)", re.I)
-_INCLUSION = re.compile(r"(?<!\w)(?:شامل[ةه]?|غير شامل[ةه]?)(?!\w)")
+_INCLUSION = re.compile(
+    r"(?<!\w)(?:شامل[ةه]?|غير شامل[ةه]?|including|excluding|inclusive|exclusive|included|excluded)(?!\w)")
+_PERCENT = re.compile(
+    r"(?<![\w.,])(?:\d[\d.,]*\s*(?:[%٪]|(?:percent|per\s+cent|بالميه|بالمايه|في\s+الميه|في\s+المايه)(?!\w))|"
+    r"[%٪]\s*\d[\d.,]*(?![\w.,]))")
 _PRICE_LABEL = re.compile(
     r"(?<!\w)(?:(?:سعر الوحد[ةه]|للقطع[ةه]|unit price|per piece)(?!\w)|"
     r"(?:ال)?سعر(?!\w)\s*[:=]?\s*(?=[+−–—-]?\s*\d))", re.I)
@@ -207,7 +211,7 @@ def _price_currency(line, normalized, foreign, local):
         price_foreign, price_local = _currency_flags(scope)
         if price_foreign or price_local or _CURRENCY_HEADING.search(scope):
             return price_foreign or not price_local
-        if foreign and _INCLUSION.search(normalized) and not _NUMBER.search(line):
+        if foreign and _INCLUSION.search(normalized) and not _NUMBER.search(_PERCENT.sub(" ", normalized)):
             return True  # An inclusive price with unspecified currency placement is ambiguous.
     elif (foreign or local) and not _NUMBER.search(line) and not (boundaries or _CONDITIONAL.search(normalized)):
         return foreign
@@ -216,7 +220,7 @@ def _price_currency(line, normalized, foreign, local):
 
 def _commercial(text):
     normalized = norm_ar(text)
-    percent_inclusion = re.search(r"\d[\d.,]*\s*[%٪]", normalized) and _INCLUSION.search(normalized)
+    percent_inclusion = _PERCENT.search(normalized) and _INCLUSION.search(normalized)
     return bool(_COMMERCIAL.search(normalized) or _CONDITIONAL.search(normalized) or percent_inclusion)
 
 

@@ -303,6 +303,24 @@ class OfferTextTest(unittest.TestCase):
             with self.subTest(source=source):
                 self.assertEqual([r.price for r in parse_offer_text(source) if r.status == 'item'], expected)
 
+    def test_inclusive_percentage_is_not_a_separate_foreign_currency_charge(self):
+        product = '205/55R16 Atlas 3500'
+        foreign = ('الأسعار شاملة ضريبة 14% بالدولار', 'جميع الأسعار شاملة الضريبة 14% بالأورو',
+                   'الأسعار شاملة الضريبة ١٤٫٥٪ بالدولار', 'الأسعار شاملة الضريبة 14 بالمئة بالدولار',
+                   'الأسعار شاملة الضريبة 14 في المائة بالدولار', 'الأسعار شاملة الضريبة %14 بالدولار',
+                   'all prices including tax 14 percent in USD', 'all prices inclusive of 14% VAT in EUR')
+        local = ('الأسعار بالجنيه المصري شاملة الضريبة 14% بالدولار',
+                 'الأسعار شاملة الشحن 200 USD', 'الأسعار شاملة الخصم 200 USD',
+                 'الأسعار شاملة ضريبة 14% والشحن 200 USD', 'all prices including tax 14 percent and shipping 200 USD',
+                 'الأسعار شاملة 14 بالمئة', 'all prices including 14 percent')
+        for heading, expected in (*((h, None) for h in foreign), *((h, 350000) for h in local)):
+            with self.subTest(heading=heading):
+                header, row = parse_offer_text(heading + '\n' + product)
+                self.assertEqual((header.status, header.conditions), ('condition', (heading,)))
+                self.assertEqual(row.price, expected)
+                if expected is None:
+                    self.assertTrue(row.issues)
+
     def test_additional_commercial_terms_and_plain_price_label(self):
         product = '205/55R16 Atlas qty: 4 7200.20'
         for term in ('السعر شامل المصاريف', 'الأسعار شاملة كامل المصروفات', 'التأمين على حساب المورد',
