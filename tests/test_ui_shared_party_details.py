@@ -211,3 +211,17 @@ class SharedPartyDetailsTest(PosFixture):
         p._rows[0]["disc_edit"].setText("1.00")
         p._refresh_summary()
         self.assertTrue(p.sub_row.isVisibleTo(p))                           # a line discount makes them differ
+
+    def test_tab_labels_are_never_cut_in_either_weight(self):
+        from PySide6.QtGui import QFont, QFontMetrics
+        sale = self.page()
+        p, _sid = self.purchase()
+        for page in (sale, p):
+            page.resize(1000, 700)
+            page.show()
+            self.app.processEvents()
+            for button in (page.party_tabs.first, page.extra_toggle):
+                font = QFont(button.font())
+                font.setWeight(QFont.Weight.DemiBold)
+                need = QFontMetrics(font).horizontalAdvance(button.text())
+                self.assertGreaterEqual(button.width(), need + 28, button.text())

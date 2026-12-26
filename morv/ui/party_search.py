@@ -1,6 +1,6 @@
 """Shared live name and mobile lookup for invoice parties."""
 from PySide6.QtCore import QPoint, QSize, Qt, QTimer, QSignalBlocker
-from PySide6.QtGui import QPalette
+from PySide6.QtGui import QFont, QFontMetrics, QPalette
 from PySide6.QtWidgets import (QButtonGroup, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
                                QPushButton, QStackedWidget, QStyle, QStylePainter, QVBoxLayout, QWidget)
 
@@ -334,6 +334,14 @@ class FoldableDetails(QWidget):
         if self.marks_content:           # as a tab, filled details show a dot and their summary on hover
             self.toggle.setText(f"{self.title} ●" if text else self.title)
             self.toggle.setToolTip(text)
+            fit_tab(self.toggle)
+
+
+def fit_tab(button: QPushButton) -> None:
+    """A tab is as wide as its text in the checked (bold) weight plus the theme's padding, so no letter is cut."""
+    font = QFont(button.font())
+    font.setWeight(QFont.Weight.DemiBold)
+    button.setMinimumWidth(QFontMetrics(font).horizontalAdvance(button.text()) + 2 * 14 + 4)
 
 
 class PartyTabs(QStackedWidget):
@@ -347,6 +355,7 @@ class PartyTabs(QStackedWidget):
         row.setContentsMargins(4, 2, 4, 2)
         row.setSpacing(2)
         self.first = QPushButton(primary_title)
+        fit_tab(self.first)
         self.first.setChecked(True)
         details.marks_content = True
         details.summary.setParent(details)       # the summary is only a tooltip here; keep it owned and unseen

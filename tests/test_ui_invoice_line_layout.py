@@ -146,7 +146,8 @@ class InvoiceLineLayoutTest(PosFixture):
                         continue
                     if not purchase and i == 2 and page._line_table.compact_sale_dot:
                         self.assertFalse(header.isVisibleTo(page))
-                        self.assertTrue(cell.isVisibleTo(page))
+                        # A DOT button that picks nothing opens no second line; a usable one does
+                        self.assertEqual(cell.isVisibleTo(page), cell.isEnabled())
                         continue
                     if purchase and i == 6 and not freight:
                         self.assertFalse(header.isVisibleTo(page))
