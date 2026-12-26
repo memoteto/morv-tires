@@ -52,7 +52,7 @@ EXTRA_ACTIONS = {
     "internal.recipient.change": "تغيير اعتماد المستلم الداخلي",
     "internal.recipient.restore": "إلغاء اعتماد المستلم الداخلي بعد الاستعادة",
     "purchase.request.save": "حفظ طلب شراء",
-    "journal.post": "ترحيل قيد محاسبي", "stock.issue": "صرف مخزون", "lot.prices": "تعديل أسعار دفعة",
+    "journal.post": "ترحيل قيد محاسبي", "stock.issue": "صرف مخزون", "lot.prices": "تعديل أسعار دفعة", "lot.dot_correct": "تصحيح DOT دفعة",
     "deposit.reversal": "عكس حركة عربون", "tax.settings.change": "تغيير إعدادات الضريبة",
     "sales.settings.change": "تغيير طرق الدفع وفئات الأسعار",
     "installment.clauses.save": "تغيير شروط عقود التقسيط",
