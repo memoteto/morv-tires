@@ -13,7 +13,7 @@ MAX_LINE = 2_000
 
 # Only complete marking tokens are considered; the catalogue validator remains authoritative.
 _SIZE = re.compile(
-    r"(?<![\w/.,+−–—-])(?<!\d[:×·∙⋅*÷])(?:\d{2}X\d{1,2}\.\d{2}R\d{2}(?:\.5)?(?:LT)?|"
+    r"(?<![\w/.,+−–—-])(?<!\d[:×·∙⋅*÷])(?:\d{2}[X×]\d{1,2}\.\d{2}R\d{2}(?:\.5)?(?:LT)?|"
     r"\d{2,3}\s*/\s*\d{2,3}\s*(?:Z?R|B|-|/)\s*\d{2,3}(?:\.5)?(?:C|LT)?|"
     r"\d{1,3}(?:\.\d{2})?\s*[R-]\s*\d{2}(?:\.5)?(?:C|LT)?)(?![\w/])", re.I)
 _NUMBER = re.compile(r"(?<![\w.,+−–—-])(?:[-+−–—]\s*)?\d[\d,.]*(?![\w.,])")
@@ -24,7 +24,6 @@ _QTY_LABEL = r"(?:ال)?كمي[ةه]|عدد|qty"
 _QTY = re.compile(
     rf"(?<![\w.,+−–—/-])(?:(?:{_QTY_LABEL})\s*[:=]?\s*(?P<prefix>{_NUMERIC_SPEC})"
     rf"(?![\w.,])(?:\s*{_QTY_UNIT})?|(?P<suffix>{_NUMERIC_SPEC})\s*{_QTY_UNIT})(?!\w)", re.I)
-_DOT = re.compile(rf"\bDOT\s*[:=]?\s*({_NUMERIC_SPEC})(?![\w.,])", re.I)
 _PR = re.compile(rf"(?<![\w.,+−–—/-])({_NUMERIC_SPEC})\s*PR(?!\w)", re.I)
 _CURRENCY = re.compile(r"(?<!\w)(?:(?:بال|ال)?جنيه(?:ا|ات)?(?:\s+مصر[يى](?:[ةه])?)?|ج\s*\.?\s*م\.?|ج|EGP|LE)(?!\w)", re.I)
 _FOREIGN_CURRENCY = re.compile(
@@ -78,9 +77,21 @@ _INCLUSION = re.compile(
 _PERCENT = re.compile(
     r"(?<![\w.,])(?:\d[\d.,]*\s*(?:[%٪]|(?:percent|per\s+cent|بالميه|بالمايه|في\s+الميه|في\s+المايه)(?!\w))|"
     r"[%٪]\s*\d[\d.,]*(?![\w.,]))")
+_UNIT_PRICE_WORDS = r"(?:سعر الوحد[ةه]|للقطع[ةه]|unit price|per piece)"
+_TOTAL_WORDS = r"(?:(?:ال)?[إا]جمال[يى]|total)"
+_TOTAL_LABEL = re.compile(rf"(?<!\w){_TOTAL_WORDS}(?!\w)", re.I)
 _PRICE_LABEL = re.compile(
-    r"(?<!\w)(?:(?:سعر الوحد[ةه]|للقطع[ةه]|unit price|per piece)(?!\w)|"
+    rf"(?<!\w)(?:{_UNIT_PRICE_WORDS}(?!\w)|"
     r"(?:ال)?سعر(?!\w)\s*[:=]?\s*(?=[+−–—-]?\s*\d))", re.I)
+_DOT_LABEL = r"\bDOT\s*[:=]?\s*"
+_SPACED_DOT = r"\d{2} +\d{2}"
+_RAW_SPACED_DOT = re.compile(rf"{_DOT_LABEL}({_SPACED_DOT})(?![\w.,])", re.I)
+_DOT = re.compile(
+    rf"{_DOT_LABEL}({_SPACED_DOT}(?=\s+(?:{_PRICE_LABEL.pattern}))|{_NUMERIC_SPEC})(?![\w.,])", re.I)
+_UNIT_TOTAL = re.compile(
+    rf"(?<!\w){_UNIT_PRICE_WORDS}(?!\w)\s*[:=]?\s*(?P<unit>[0-9][0-9,.]*)"
+    rf"(?:\s+{_CURRENCY.pattern})?\s+{_TOTAL_WORDS}(?!\w)\s*[:=]?\s*(?P<total>[0-9][0-9,.]*)"
+    rf"(?:\s+{_CURRENCY.pattern})?\s*$", re.I)
 _BRAND_ORIGIN = re.compile(r"(?<!\w)(?:بلد الماركه|ماركه|ماركة|بلد العلامه|brand)(?!\w)", re.I)
 _SECTION_HEADING = re.compile(
     r"^(?:مقاس|مقاسات|نوع جديد|الدفعه التاليه|بطاريات|اطارات|كفرات|غير المقاس)(?:\s|:|$)")
@@ -264,6 +275,33 @@ def _commercial(text):
     return bool(_COMMERCIAL.search(normalized) or _CONDITIONAL.search(normalized) or percent_inclusion)
 
 
+def _supplier_dot(token, source):
+    # Removing quantity or size labels must not create a new manufacturing date.
+    if re.fullmatch(_SPACED_DOT, token) and token not in _RAW_SPACED_DOT.findall(_normal_source(source)):
+        raise dot.DotError("رمز DOT غير مكتمل أو متداخل مع حقل آخر")
+    return dot.parse_dot(token)
+
+
+def _supplier_price(token, source, explicit_price):
+    # Only an explicitly local or labelled pasted price may use a two-digit decimal comma.
+    if explicit_price and "," in source and "٬" not in source and re.fullmatch(r"[0-9]+,[0-9]{2}", token):
+        token = token.replace(",", ".")
+    return parse_money(token)
+
+
+def _remove_verified_total(rest, qty, source):
+    match = _UNIT_TOTAL.search(rest)
+    if not qty or not match or len(tuple(_NUMBER.finditer(rest))) != 2:
+        return rest
+    try:
+        unit, total = (_supplier_price(match.group(key), source, True) for key in ("unit", "total"))
+    except MoneyError:
+        return rest
+    if unit <= 0 or total != unit * qty:
+        return rest
+    return rest[:match.start()] + " " + match.group("unit")
+
+
 def _parse_line(line_no, source, context, foreign_context=False):
     line = _normal_source(source)
     line = _BULLET.sub("", line)
@@ -316,8 +354,12 @@ def _parse_line(line_no, source, context, foreign_context=False):
     else:
         current = context
     line = _BULLET.sub("", line)
-    if not sizes and not batteries and (_BATTERY_LIKE.search(line) or _SIZE_LIKE.search(line)):
-        return ParsedLine(line_no, source, "unparsed", issues=("مقاس أو سعة غير واضحة",)), None
+    if not sizes and not batteries:
+        # A genuine labelled spaced DOT is not an incomplete inherited size.
+        raw_dots = set(_RAW_SPACED_DOT.findall(_normal_source(source)))
+        marks = _DOT.sub(lambda m: " " if m.group(1) in raw_dots else m.group(), line)
+        if _BATTERY_LIKE.search(marks) or _SIZE_LIKE.search(marks):
+            return ParsedLine(line_no, source, "unparsed", issues=("مقاس أو سعة غير واضحة",)), None
     new_marker = bool(sizes or batteries)
     if not new_marker and _SECTION_HEADING.match(normalized):
         return ParsedLine(line_no, source, "unparsed", issues=("عنوان مقاس أو سعة غير محدد",)), None
@@ -343,16 +385,33 @@ def _parse_line(line_no, source, context, foreign_context=False):
     if not new_marker and not any(ch.isalpha() for ch in line):
         return ParsedLine(line_no, source, "unparsed", issues=("عنوان أو قيمة غير واضحة",)), None
 
-    date_code, rest = _take_single(_DOT, line, "DOT", issues, dot.parse_dot)
+    date_code, rest = _take_single(_DOT, line, "DOT", issues, lambda token: _supplier_dot(token, source))
     pr, rest = _take_single(_PR, rest, "PR", issues, lambda s: f"{_positive_spec(s)}PR")
     if not rest.strip() or norm_ar(rest) in labels[kind]:
         return ParsedLine(line_no, source, "unparsed", qty=qty, dot=date_code, pr=pr,
                           issues=(*issues, "حدد مواصفات كل صنف على حدة")), None
     if re.search(r"\b(?:DOT|PR)\b", rest, re.I):
         issues.append("مواصفة غير مكتملة")
-    rest = _PRICE_LABEL.sub(" ", rest)
+    explicit_price = local or bool(_PRICE_LABEL.search(rest))
     foreign_currency = foreign or (foreign_context and not local)
     conditional = bool(commercial or _NON_PRICE_LABEL.search(norm_ar(rest)))
+    if not (foreign_currency or conditional):
+        rest = _remove_verified_total(rest, qty, source)
+    rest = _PRICE_LABEL.sub(" ", rest)
+    unresolved_total = bool(_TOTAL_LABEL.search(norm_ar(rest)))
+    conditional = conditional or unresolved_total
+    strike = tuple(re.finditer(r"(?<!\S)(?:[0-9]\u0336){1,12}(?!\S)", rest))
+    suggested = False
+    if (len(strike) == 1 and rest.count("\u0336") == len(strike[0].group()) // 2
+            and qty is not None and qty > 0 and local
+            and not (issues or foreign_currency or foreign_context or conditional)):
+        old = strike[0]
+        tail = rest[old.end():].strip()
+        active = _NUMBER.match(tail)
+        if (active and re.fullmatch(r"[0-9]{1,9}(?:\.[0-9]{1,2})?", active.group())
+                and _CURRENCY.fullmatch(tail[active.end():].strip())):
+            rest = rest[:old.start()] + " " + rest[old.end():]
+            suggested = True
     prices = tuple(_NUMBER.finditer(rest))
     price = None
     if foreign_currency:
@@ -367,7 +426,7 @@ def _parse_line(line_no, source, context, foreign_context=False):
             issues.append("رقم يحتاج إلى تحديد السعر")
         else:
             try:
-                price = parse_money(token)
+                price = _supplier_price(token, source, explicit_price)
                 if price <= 0:
                     raise MoneyError("price must be positive")
             except MoneyError:
@@ -407,7 +466,12 @@ def _parse_line(line_no, source, context, foreign_context=False):
         unresolved, model = True, None
     if len(origins) > 1 or _BRAND_ORIGIN.search(normalized):
         unresolved = True
-    conditions = (source,) if commercial or foreign_currency else ()
+    if suggested:
+        if issues or price is None:
+            price, model = None, None
+        else:
+            issues.append("سعر مقترح من الرقم غير المشطوب؛ راجعه واعتمده صراحة")
+    conditions = (source,) if commercial or foreign_currency or unresolved_total else ()
     if not brand or (new_marker and price is None and not brand_catalog.find(kind, brand)
                      and (qty is not None or date_code or pr or issues)):
         return ParsedLine(line_no, source, "unparsed", kind, size, ah, price=price, qty=qty,

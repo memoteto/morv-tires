@@ -324,6 +324,65 @@ class IncomingUiTest(unittest.TestCase):
         self.assertEqual(dialog.result_conditions, ('السعر شامل المصاريف',))
         self.assertEqual(dialog.result_items[0][3].unit_price, 720020)
 
+    def test_paste_deterministic_formats_and_explicit_review_of_crossed_price(self):
+        from morv.ui.offer_text_dialog import OfferTextDialog
+        catalog = zip(self.f.f.items[:3], ('Yokohama', 'Dunlop', 'Hankook'),
+                      ('225/55R17', '195/60R15', '31X10.50R15LT'), strict=True)
+        for iid, brand, size in catalog:
+            self.f.con.execute('UPDATE items SET brand=? WHERE id=?', (brand, iid))
+            self.f.con.execute("INSERT INTO item_attrs(item_id,field_key,value) VALUES(?, 'size', ?)", (iid, size))
+        tables = ('journal_entries', 'stock_movements', 'purchase_invoices', 'supplier_quote_revisions')
+        before = {table: self.f.con.execute(f'SELECT * FROM {table}').fetchall() for table in tables}
+        for text, price, qty, code in (
+                ('225/55R17 Yokohama عدد 1 63048,01 جنيه', 6304801, 1, None),
+                ('225/55R17 Yokohama عدد 2 سعر الوحدة 63048 الإجمالي 126096', 6304800, 2, None),
+                ('31×10.50R15LT Hankook 13500 EGP عدد 3', 1350000, 3, None),
+                ('225/55R17 Yokohama DOT 14 25 سعر 13500 EGP عدد 3', 1350000, 3, '1425'),
+                ('225/55R17\nYokohama DOT 14 25 سعر 13500 EGP عدد 3', 1350000, 3, '1425')):
+            with self.subTest(text=text):
+                dialog = own_widget(self, OfferTextDialog(self.session))
+                dialog.show()
+                dialog.source.setPlainText(text)
+                dialog.analyze()
+                self.assertTrue(dialog.model.rows[-1].confirmed)
+                self.assertTrue(dialog.apply_button.isEnabled())
+                dialog.apply()
+                line = dialog.result_items[0][3]
+                self.assertEqual((line.unit_price, line.available_qty, line.dot), (price, qty, code))
+        bad_total = '225/55R17 Yokohama qty 2 unit price 3500 EGP total 7001 EGP'
+        dialog = own_widget(self, OfferTextDialog(self.session))
+        dialog.show()
+        dialog.source.setPlainText(bad_total)
+        dialog.analyze()
+        self.assertFalse(dialog.apply_button.isEnabled())
+        self.assertEqual(dialog.model.rows[0].conditions(), (bad_total,))
+        dialog.reject()
+        malformed = '225/55R17\nYokohama DOT 14 qty 3 25 سعر 13500 EGP'
+        dialog = own_widget(self, OfferTextDialog(self.session))
+        dialog.show()
+        dialog.source.setPlainText(malformed)
+        dialog.analyze()
+        self.assertFalse(dialog.apply_button.isEnabled())
+        self.assertIsNone(dialog.model.rows[-1].parsed.dot)
+        dialog.reject()
+        old = ''.join(c + '\u0336' for c in '8807')
+        text = f'195/60R15 Dunlop qty 7 {old} 8707 EGP'
+        dialog = own_widget(self, OfferTextDialog(self.session))
+        dialog.show()
+        dialog.source.setPlainText(text)
+        dialog.analyze()
+        row = dialog.model.rows[0]
+        self.assertEqual(row.parsed.price, 870700)
+        self.assertFalse(row.confirmed)
+        self.assertFalse(dialog.apply_button.isEnabled())
+        dialog.table.setCurrentIndex(dialog.model.index(0, 0))
+        dialog.confirm_button.click()
+        self.assertTrue(dialog.apply_button.isEnabled())
+        dialog.apply()
+        self.assertEqual(dialog.result_items[0][3].unit_price, 870700)
+        self.assertEqual(before, {table: self.f.con.execute(f'SELECT * FROM {table}').fetchall() for table in tables})
+        self.assertEqual(self.f.con.execute('PRAGMA foreign_key_check').fetchall(), [])
+
     def test_english_currency_prefix_with_inherited_item_cannot_be_silently_excluded(self):
         from morv.ui.offer_text_dialog import OfferTextDialog
         for item, brand, size in zip(self.f.f.items[:2], ('Atlas', 'Yokohama'), ('205/55R16', '225/55R17'), strict=True):

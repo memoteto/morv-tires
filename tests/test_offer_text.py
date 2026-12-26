@@ -70,6 +70,85 @@ class OfferTextTest(unittest.TestCase):
                 self.assertEqual(rows[-1].size, expected_size)
                 self.assertEqual(rows[-1].price, expected_price)
 
+    def test_paste_decimal_comma_requires_clear_local_price_not_thousands(self):
+        prefix = '225/55R17 Yokohama عدد 1 '
+        for suffix, price in (('63048,01 جنيه', 6304801), ('سعر 63048,01', 6304801),
+                              ('63,048 جنيه', 6304800), ('٦٣٠٤٨,٠١ جنيه', 6304801)):
+            with self.subTest(suffix=suffix):
+                row = parse_offer_text(prefix + suffix)[0]
+                self.assertEqual((row.price, row.qty, row.issues, row.source),
+                                 (price, 1, (), prefix + suffix))
+        for suffix in ('63048,01 USD', '63048,01', '63048٬01 جنيه', '63048,017 جنيه',
+                       '63 048 جنيه', '63048,01 أو 63100 جنيه', '-63048,01 جنيه'):
+            with self.subTest(suffix=suffix):
+                row = parse_offer_text(prefix + suffix)[0]
+                self.assertTrue(row.issues)
+                self.assertIsNone(row.price)
+
+    def test_paste_labelled_unit_price_and_total_must_agree_exactly(self):
+        prefix = '225/55R17 Yokohama '
+        for suffix, price, qty in (
+                ('عدد 2 سعر الوحدة 63048 الإجمالي 126096', 6304800, 2),
+                ('qty 2 unit price 3500.25 EGP total 7000.50 EGP', 350025, 2),
+                ('عدد 2 سعر الوحدة 3500,25 الإجمالي 7000,50 جنيه', 350025, 2)):
+            with self.subTest(suffix=suffix):
+                row = parse_offer_text(prefix + suffix)[0]
+                self.assertEqual((row.price, row.qty, row.issues, row.source), (price, qty, (), prefix + suffix))
+        for suffix in ('عدد 2 سعر الوحدة 63048 الإجمالي 126097', 'عدد 2 الإجمالي 126096',
+                       'سعر الوحدة 3500 الإجمالي 7000', 'عدد 2 سعر الوحدة 3500 الإجمالي 7000 USD',
+                       'عدد 2 سعر الوحدة 3500 الإجمالي 7000 خصم 10 جنيه',
+                       'عدد 2 سعر الوحدة 3500 الإجمالي 7000 مع القديم',
+                       'عدد 0 سعر الوحدة 3500 الإجمالي 0', 'عدد 2 سعر الوحدة 3500 الإجمالي 7000 500'):
+            with self.subTest(suffix=suffix):
+                row = parse_offer_text(prefix + suffix)[0]
+                self.assertTrue(row.issues)
+                self.assertIsNone(row.price)
+
+    def test_paste_known_flotation_mark_and_labelled_spaced_dot(self):
+        for source, size, code in (
+                ('31×10.50R15LT Hankook 13500 EGP عدد 3', '31X10.50R15LT', None),
+                ('225/55R17 Yokohama DOT 14 25 سعر 13500 EGP عدد 3', '225/55R17', '1425'),
+                ('225/55R17\nYokohama DOT 14 25 سعر 13500 EGP عدد 3', '225/55R17', '1425'),
+                ('225/55R17\nYokohama DOT 14 25 unit price 13500 EGP qty 3', '225/55R17', '1425')):
+            with self.subTest(source=source):
+                row = parse_offer_text(source)[-1]
+                self.assertEqual((row.size, row.dot, row.qty, row.price, row.issues),
+                                 (size, code, 3, 1350000, ()))
+                self.assertEqual(row.source, source.split("\n")[-1])
+        for source in ('31*10.50R15LT Hankook 13500 EGP عدد 3',
+                       '205×55R16 Hankook 13500 EGP عدد 3',
+                       '225/55R17 Yokohama DOT 14 25 13500 EGP عدد 3',
+                       '225/55R17 Yokohama DOT 14 qty 3 25 سعر 13500 EGP',
+                       '225/55R17\nYokohama DOT 14 qty 3 25 سعر 13500 EGP',
+                       'Yokohama DOT 14 225/55R17 25 سعر 13500 EGP عدد 3',
+                       '225/55R17 Yokohama DOT 14/25 سعر 13500 EGP عدد 3',
+                       '225/55R17 Yokohama DOT 14 25 DOT 1525 سعر 13500 EGP عدد 3',
+                       '225/55R17 Yokohama DOT 94 25 سعر 13500 EGP عدد 3'):
+            with self.subTest(source=source):
+                self.assertTrue(parse_offer_text(source)[-1].issues)
+
+    def test_fully_crossed_old_price_can_only_suggest_a_current_price(self):
+        prefix = '195/60R15 Dunlop qty 7 '
+        old = ''.join(c + '\u0336' for c in '8807')
+        source = prefix + old + ' 8707 EGP'
+        row = parse_offer_text(source)[0]
+        self.assertEqual((row.price, row.qty, row.source), (870700, 7, source))
+        self.assertTrue(row.issues)
+        self.assertTrue(any('سعر مقترح' in issue for issue in row.issues))
+        for text in (prefix + old + ' 8707 USD',
+                     prefix + old[:-1] + ' 8707 EGP',
+                     prefix + old + ' 8707 EGP ملغي',
+                     'CANCELLED: ' + source,
+                     prefix + old + ' 8707 8800 EGP',
+                     prefix + old + ' -8707 EGP',
+                     prefix + old + ' ' + old + ' 8707 EGP',
+                     prefix + old + ' EGP',
+                     '195/60R15 Dunlop qty ' + old + ' 8707 EGP'):
+            with self.subTest(text=text):
+                pending = parse_offer_text(text)[0]
+                self.assertTrue(pending.issues)
+                self.assertFalse(any('سعر مقترح' in issue for issue in pending.issues))
+
     def test_explicit_quantity_and_dot(self):
         row = parse_offer_text("205/70R15\nAtlas 4 قطع 8PR DOT 2425 3500")[-1]
         self.assertEqual((row.qty, row.dot, row.pr), (4, "2425", "8PR"))
