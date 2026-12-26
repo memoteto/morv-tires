@@ -507,7 +507,7 @@ class QuoteDialog(DocumentDraftDialog):
 
     @staticmethod
     def line_identity(line):
-        return line.lot_key,line.offered_item_id,line.dot
+        return line.lot_key,line.offered_item_id,line.dot_key()
 
     def sync_details_action(self, *_args):
         if self.request is None and hasattr(self,'details_button'):

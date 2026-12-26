@@ -245,6 +245,82 @@ class OfferTextTest(unittest.TestCase):
                 self.assertEqual(rows[1].price, 350000)
                 self.assertIsNone(rows[0].price)
 
+    def test_unknown_currency_headings_and_non_price_currency_do_not_prefill_prices(self):
+        product = '205/55R16 Atlas qty: 4 7200.20'
+        for heading in ('الأسعار بالأورو', 'الأسعار بالعملة السعودية', 'العملة: US dollars',
+                        'currency: British pounds', 'currency: XTS', 'الأسعار بالعملة المحلية'):
+            with self.subTest(heading=heading):
+                header, row = parse_offer_text(heading + '\n' + product)
+                self.assertEqual((header.status, header.conditions), ('condition', (heading,)))
+                self.assertIsNone(row.price)
+                self.assertTrue(row.issues)
+        for term in ('الشحن 200 جنيه', 'خصم 100 جنيه عند الدفع', 'الضريبة 100 جنيه',
+                     'الدفع بالجنيه المصري عند الاستلام', 'شروط العرض: الشحن بالجنيه المصري',
+                     'الأسعار شاملة الشحن 200 جنيه', 'السعر شامل المصاريف 100 جنيه'):
+            with self.subTest(term=term):
+                rows = parse_offer_text('الأسعار بالدولار الأمريكي\n' + term + '\n' + product)
+                self.assertTrue(all(row.status == 'condition' for row in rows[:2]))
+                self.assertIsNone(rows[-1].price)
+                self.assertTrue(rows[-1].issues)
+        rows = parse_offer_text('الأسعار بالدولار الأمريكي\n' + product + '\nالأسعار بالجنيه المصري\n' + product)
+        self.assertEqual((rows[1].price, rows[-1].price), (None, 720020))
+        rows = parse_offer_text('الأسعار بالجنيه المصري\nالشحن 20 USD\n' + product)
+        self.assertEqual((rows[1].status, rows[-1].price), ('condition', 720020))
+
+    def test_trailing_foreign_currency_declaration_qualifies_bare_prices(self):
+        product = '205/55R16 Atlas qty: 4 7200.20'
+        for footer in ('كل الأسعار بالدولار الأمريكي', 'جميع الأسعار بالريال السعودي', 'currency: US dollars'):
+            with self.subTest(footer=footer):
+                rows = parse_offer_text(product + '\n' + footer)
+                self.assertIsNone(rows[0].price)
+                self.assertTrue(rows[0].issues)
+                self.assertEqual(rows[1].conditions, (footer,))
+        rows = parse_offer_text(product + ' EGP\nكل الأسعار بالدولار الأمريكي')
+        self.assertEqual(rows[0].price, 720020)
+
+    def test_currency_terms_and_message_wide_scope(self):
+        product = '205/55R16 Atlas 3500'
+        for term in ('shipping', 'tax', 'insurance'):
+            with self.subTest(term=term):
+                rows = parse_offer_text(f'currency: EGP, {term} 200 USD\n{product}')
+                self.assertEqual((rows[0].status, rows[1].price), ('condition', 350000))
+                rows = parse_offer_text(f'currency: USD, {term} 200 EGP\n{product}')
+                self.assertEqual((rows[0].status, rows[1].price), ('condition', None))
+                rows = parse_offer_text(f'{term} 200 USD\n{product}')
+                self.assertEqual(rows[0].status, 'condition')
+        for header in ('العملة: USD، الشحن 200 جنيه', 'جميع الأسعار بالجنيه المصري واليورو',
+                       'سعر الجملة بالدولار', 'الأسعار نقدي بالدولار', 'الأسعار شامل الضريبة بالدولار'):
+            with self.subTest(header=header):
+                rows = parse_offer_text(header + '\n' + product)
+                self.assertEqual((rows[0].status, rows[1].price), ('condition', None))
+        options = (
+            (f'{product}\nكل الأسعار بالدولار الأمريكي\n{product}\nالأسعار بالجنيه المصري\n{product}',
+             [None, None, 350000]),
+            (f'all prices: EGP\n{product}\nall prices: USD\n{product}', [None, None]),
+            (f'{product}\nالأسعار بالدولار الأمريكي\n{product}', [350000, None]),
+        )
+        for source, expected in options:
+            with self.subTest(source=source):
+                self.assertEqual([r.price for r in parse_offer_text(source) if r.status == 'item'], expected)
+
+    def test_additional_commercial_terms_and_plain_price_label(self):
+        product = '205/55R16 Atlas qty: 4 7200.20'
+        for term in ('السعر شامل المصاريف', 'الأسعار شاملة كامل المصروفات', 'التأمين على حساب المورد',
+                     'مدة السداد 45 يوم', 'صلاحية الأسعار 48 ساعة', 'valid for 48 hours'):
+            with self.subTest(term=term):
+                rows = parse_offer_text(term + '\n' + product)
+                self.assertEqual((rows[0].status, rows[0].conditions), ('condition', (term,)))
+                self.assertEqual((rows[1].price, rows[1].issues), (720020, ()))
+        for price in ('سعر 3500', 'السعر: 3500', 'سعر=3500', 'سعر الوحدة 3500'):
+            with self.subTest(price=price):
+                row = parse_offer_text('205/55R16 Atlas ' + price)[0]
+                self.assertEqual((row.price, row.notes, row.issues), (350000, '', ()))
+        for price in ('سعر 3500 أو 3700', 'سعر 3500 نقدي 3700 آجل', 'سعر 3500 السعر 3700'):
+            with self.subTest(price=price):
+                row = parse_offer_text('205/55R16 Atlas ' + price)[0]
+                self.assertIsNone(row.price)
+                self.assertTrue(row.issues)
+
     def test_partial_marks_never_become_a_price_and_a_different_item(self):
         for source in ("Michelin 205:55R16", "Varta 40:5Ah", "Michelin 205×55R16",
                        "Michelin 205·55R16", "Michelin 205 : 55R16", "Varta 40 : 5Ah"):

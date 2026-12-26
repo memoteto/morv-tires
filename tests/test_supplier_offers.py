@@ -52,6 +52,69 @@ class SupplierOffersTest(unittest.TestCase):
         with self.assertRaises(RfqError):rfq.save_quote(self.con,self.by,**{**args,'request_key':self.f.key()})
         self.assertEqual(supplier_offers.history(self.con,self.by,first.offer_id)[0][0],revised.revision_id)
 
+    def test_dot_alias_duplicate_warning_and_distinct_lot(self):
+        ln = QuoteLine(None, 'stable-dot', 4, 1400000, offered_item_id=self.f.items[0], dot='٢٤٢٥')
+        saved = rfq.save_quote(self.con, self.by, **self.args(lines=(ln,)))
+        for variant in ('2425', '24 25'):
+            with self.subTest(variant=variant):
+                matches = supplier_offers.duplicate_candidates(self.con, self.by, self.f.suppliers[0],
+                    QuoteTerms(price_mode='none'), (replace(ln, dot=variant, lot_key='different'),))
+                self.assertEqual([r[0] for r in matches], [saved.offer_id])
+        self.assertEqual(supplier_offers.duplicate_candidates(self.con, self.by, self.f.suppliers[0],
+            QuoteTerms(price_mode='none'), (replace(ln, dot='2525'),)), ())
+        self.assertEqual(rfq.get_quote(self.con, self.by, saved.revision_id)['lines'][0].dot, '٢٤٢٥')
+
+    def test_legacy_dot_alias_edits_reuse_existing_lot_and_keep_history(self):
+        ln = QuoteLine(None, 'stable-dot', 4, 1400000, offered_item_id=self.f.items[0], dot='٢٤٢٥')
+        with patch.object(QuoteLine, 'dot_key', lambda line: line.dot or '', create=True):
+            first = rfq.save_quote(self.con, self.by, **self.args(lines=(ln,)))
+        old = supplier_offers.get_offer(self.con, self.by, first.offer_id)
+        lot = old['line_details'][0]['lot_id']
+        before = rfq_identity.balance(self.con, self.by, lot)
+        old_source = self.con.execute('SELECT source_key FROM supplier_quote_lots WHERE id=?', (lot,)).fetchone()
+        revised = rfq.save_quote(self.con, self.by, **self.args(offer_id=first.offer_id, expected_quote=first.revision_id,
+            lines=(replace(ln, dot='24 25'),)))
+        new = supplier_offers.get_offer(self.con, self.by, first.offer_id)
+        self.assertEqual(new['line_details'][0]['lot_id'], lot)
+        self.assertEqual(rfq_identity.balance(self.con, self.by, lot), before)
+        self.assertEqual(self.con.execute('SELECT source_key FROM supplier_quote_lots WHERE id=?', (lot,)).fetchone(), old_source)
+        self.assertEqual(rfq.get_quote(self.con, self.by, first.revision_id)['lines'][0].dot, '٢٤٢٥')
+        distinct = rfq.save_quote(self.con, self.by, **self.args(offer_id=first.offer_id,
+            expected_quote=revised.revision_id, lines=(replace(ln, dot='2525'),)))
+        self.assertNotEqual(supplier_offers.get_offer(self.con, self.by, distinct.offer_id)['line_details'][0]['lot_id'], lot)
+
+    def test_conflicting_legacy_dot_aliases_require_exact_identity(self):
+        from morv.infra import rfq_comparison
+        ln = QuoteLine(None, 'legacy-dot', 4, 1400000, offered_item_id=self.f.items[0], dot='٢٤٢٥')
+
+        def commit(saved):
+            selected = ((saved.offer_id, saved.revision_id),)
+            needs = ((self.f.items[0], 1, None),)
+            data = rfq_comparison.load(self.con, self.by, selected, needs)
+            rfq_comparison.approve(self.con, self.by, selection=selected, needs=needs,
+                expected_token=data.token, request_key=self.f.key(), method='manual',
+                picks=((data.offers[0].line_ids[0], 1),), reason='supplier commitment')
+
+        with patch.object(QuoteLine, 'dot_key', lambda line: line.dot or '', create=True):
+            first = rfq.save_quote(self.con, self.by, **self.args(lines=(ln,)))
+            lot1 = supplier_offers.get_offer(self.con, self.by, first.offer_id)['line_details'][0]['lot_id']
+            commit(first)
+            second = rfq.save_quote(self.con, self.by, **self.args(offer_id=first.offer_id,
+                expected_quote=first.revision_id, reason='legacy spelling edit', lines=(replace(ln, dot='24 25'),)))
+            lot2 = supplier_offers.get_offer(self.con, self.by, first.offer_id)['line_details'][0]['lot_id']
+            commit(second)
+        self.assertNotEqual(lot1, lot2)
+        snapshots = tuple(rfq_identity.balance(self.con, self.by, lot) for lot in (lot1, lot2))
+        self.assertEqual(tuple(b['used'] for b in snapshots), (1, 1))
+        with self.assertRaisesRegex(RfqError, 'دفعات سابقة متطابقة'):
+            rfq.save_quote(self.con, self.by, **self.args(offer_id=first.offer_id,
+                expected_quote=second.revision_id, reason='ambiguous spelling', lines=(replace(ln, dot='2425'),)))
+        self.assertEqual(tuple(rfq_identity.balance(self.con, self.by, lot) for lot in (lot1, lot2)), snapshots)
+        self.assertEqual(supplier_offers.get_offer(self.con, self.by, first.offer_id)['id'], second.revision_id)
+        third = rfq.save_quote(self.con, self.by, **self.args(offer_id=first.offer_id,
+            expected_quote=second.revision_id, reason='keep legacy spelling', lines=(replace(ln, dot='24 25'),)))
+        self.assertEqual(supplier_offers.get_offer(self.con, self.by, third.offer_id)['line_details'][0]['lot_id'], lot2)
+
     def test_offer_list_uses_full_basket_total_and_distinct_item_count(self):
         first = rfq.save_quote(self.con,self.by,**self.args(
             lines=(QuoteLine(None,'a',2,10000,offered_item_id=self.f.items[0]),

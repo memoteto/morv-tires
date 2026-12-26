@@ -12,6 +12,12 @@ class DotAgeTest(unittest.TestCase):
         self.assertEqual(dot.age_weeks("2124", date(2024, 6, 2)), 1)
         self.assertEqual(dot.age_weeks("2124", date(2026, 11, 30)), 131)
 
+    def test_valid_dot_notation_has_same_age(self):
+        for code in ('٢١٢٤', '۲۱۲۴', '21 24', ' 2124 '):
+            with self.subTest(code=code):
+                self.assertEqual(dot.age_weeks(code, date(2026, 11, 30)), 131)
+                self.assertIsNone(dot.age_weeks(code, date(2024, 5, 25)))
+
     def test_codes_later_than_the_date_or_not_real_weeks_have_no_age(self):
         self.assertIsNone(dot.age_weeks("2124", date(2024, 5, 25)))
         self.assertIsNone(dot.age_weeks("5325", date(2030, 1, 1)))

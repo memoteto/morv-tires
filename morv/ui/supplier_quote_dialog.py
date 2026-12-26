@@ -409,7 +409,7 @@ class SupplierQuoteDialog(Modal):
                                  line.available_qty) for line in lines if line.lot_key in old
                                 and not old[line.lot_key][0].quantity_known and line.quantity_known
                                 and old[line.lot_key][0].offered_item_id == line.offered_item_id
-                                and old[line.lot_key][0].dot == line.dot)
+                                and old[line.lot_key][0].dot_key() == line.dot_key())
                 if updates and updates != self._confirmed_updates:
                     if not ask(self, 'تأكيد الكمية', 'هل أكد المورد أن الكمية المدخلة متاحة الآن؟'):
                         return

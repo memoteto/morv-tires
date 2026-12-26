@@ -48,9 +48,21 @@ def prepare(con, by, revision_id, supplier_id, lines, items, *, independence_ref
                     (supplier_id, item, scope))
         group = con.execute("SELECT id FROM supplier_availability_groups WHERE supplier_id=? AND item_id=? AND scope_key=?",
                             (supplier_id, item, scope)).fetchone()[0]
-        source = _json([line.request_line_id, line.lot_key, item, line.dot or ''])
+        raw_source = _json([line.request_line_id, line.lot_key, item, line.dot or ''])
         found = con.execute('SELECT id FROM supplier_quote_lots WHERE quote_id=? AND source_key=?',
-                            (quote, source)).fetchone()
+                            (quote, raw_source)).fetchone()
+        source = _json([line.request_line_id, line.lot_key, item, line.dot_key()])
+        if not found:
+            previous = con.execute('SELECT l.lot_id,l.data_json FROM supplier_quote_lines l '
+                                   'JOIN supplier_quote_revisions r ON r.id=l.quote_revision_id '
+                                   'WHERE r.quote_id=? AND r.sealed=1 AND l.request_line_id IS ? '
+                                   'AND l.lot_key=? AND l.offered_item_id=?',
+                                   (quote, line.request_line_id, line.lot_key, item))
+            candidates = {lot_id for lot_id, data in previous if decode_line(data).dot_key() == line.dot_key()}
+            if len(candidates) > 1:
+                raise RfqError('توجد دفعات سابقة متطابقة في رمز DOT؛ احتفظ بالرمز المسجل أو راجع الإتاحة')
+            if candidates:
+                found = (next(iter(candidates)),)
         lot = found[0] if found else con.execute(
             'INSERT INTO supplier_quote_lots(quote_id,group_id,item_id,source_key) VALUES(?,?,?,?)',
             (quote, group, item, source)).lastrowid

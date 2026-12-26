@@ -28,11 +28,12 @@ _DOT = re.compile(rf"\bDOT\s*[:=]?\s*({_NUMERIC_SPEC})(?![\w.,])", re.I)
 _PR = re.compile(rf"(?<![\w.,+−–—/-])({_NUMERIC_SPEC})\s*PR(?!\w)", re.I)
 _CURRENCY = re.compile(r"(?<!\w)(?:(?:بال|ال)?جنيه(?:ا|ات)?(?:\s+مصر[يى](?:[ةه])?)?|ج\s*\.?\s*م\.?|ج|EGP|LE)(?!\w)", re.I)
 _FOREIGN_CURRENCY = re.compile(
-    r"(?<!\w)(?:USD|EUR|GBP|SAR|AED|KWD|QAR|BHD|OMR|JOD|JPY|CNY|TRY|CAD|AUD|CHF|"
+    r"(?<!\w)(?:و|ف)?(?:USD|EUR|GBP|SAR|AED|KWD|QAR|BHD|OMR|JOD|JPY|CNY|TRY|CAD|AUD|CHF|"
     r"INR|RUB|IQD|LYD|TND|DZD|MAD|SDG|SYP|LBP|YER|"
     r"(?:بال|ال|ب)?(?:دولار(?:ات)?|يورو|ريال(?:ات)?|درهم|دراهم|دينار|دنانير|"
     r"استرليني(?:ه)?|ليره|ليرات|روبل|رنمينبي|يوان|ين|روبيه|باوند|"
-    r"جنيه(?:ا|ات)?\s+(?:ال)?(?:استرليني|بريطاني|سوداني|فلسطيني|جبل طارق)))(?!\w)", re.I)
+    r"جنيه(?:ا|ات)?\s+(?:ال)?(?:استرليني|بريطاني|سوداني|فلسطيني|جبل طارق)|اورو|عمله (?:ال)?سعوديه)|"
+    r"(?:us|american|canadian|australian)\s+dollars?|dollars?|euros?|british\s+pounds?|pounds?\s+sterling)(?!\w)", re.I)
 _CONDITIONAL = re.compile(
     r"(?<!\w)(?:اجل|آجل|نقد[يى](?:[ةه])?|نقدا|كاش|(?:لل|بال|ال)?تقسيط|مع القديم|بدون القديم|بالقديم|"
     r"سعر الجمل[ةه]|سعر القطاع[يى]|للجمل[ةه]|للقطاع[يى]|بدل القديم|cash|credit)(?!\w)", re.I)
@@ -62,14 +63,20 @@ _NON_PRICE_LABEL = re.compile(
     r"(?<!\w)(?:سنه|سنة|تاريخ|انتاج|إنتاج|تصنيع|ضمان|warranty|model|موديل|خصم|نسبه|نسبة|"
     r"شحن|توصيل|تليفون|موبايل|واتساب|مده|مدة|شهر|اشهر|أشهر|عدد|كميه|qty|tel)(?!\w)", re.I)
 _COMMERCIAL = re.compile(
-    r"(?<!\w)(?:الضريب[ةه]|ضريب[ةه]|القيم[ةه] المضاف[ةه]|VAT|خصم|الخصم|شحن|الشحن|توصيل|التوصيل|تسليم|التسليم|"
+    r"(?<!\w)(?:و|ف)?(?:الضريب[ةه]|ضريب[ةه]|القيم[ةه] المضاف[ةه]|VAT|خصم|الخصم|شحن|الشحن|توصيل|التوصيل|تسليم|التسليم|"
     r"ضمان|الضمان|warranty|صلاحية العرض|صلاحيه العرض|صالح حت[ىي]|valid until|valid today|الدفع|دفع|مدة العرض|مده العرض|"
     r"العرض صالح|العرض حت[ىي]|العرض ينتهي|العرض قابل للتغيير|العرض سار(?:ي)?|هذا السعر اليوم فقط|أجرة الشحن|اجره الشحن|"
-    r"freight|delivery|discount|payment|validity)(?!\w)", re.I)
+    r"freight|shipping|delivery|tax|insurance|discount|payment|validity|valid for|المصاريف|مصاريف|المصروفات|مصروفات|"
+    r"التامين|تامين|مده السداد|صلاحيه الاسعار)(?!\w)", re.I)
 _GLOBAL_LABEL = re.compile(
     r"^(?:عرض(?: الاسعار)?|العرض|عروض|اسعار|الاسعار|شروط|شروط العرض|الفاتوره|التعامل|هذا السعر|"
     r"كل الاسعار|جميع الاسعار|الاسعار جميعها|السعر|سعر|العمله|عمله|currency|all prices)(?:\s|:|$)", re.I)
-_PRICE_LABEL = re.compile(r"(?<!\w)(?:سعر الوحد[ةه]|للقطع[ةه]|unit price|per piece)(?!\w)", re.I)
+_ALL_PRICE_LABEL = re.compile(r"^(?:كل الاسعار|جميع الاسعار|الاسعار جميعها|all prices)(?:\s|:|$)", re.I)
+_CURRENCY_HEADING = re.compile(r"(?<!\w)(?:(?:بال|ال|ب)?عمله|currency)(?!\w)", re.I)
+_INCLUSION = re.compile(r"(?<!\w)(?:شامل[ةه]?|غير شامل[ةه]?)(?!\w)")
+_PRICE_LABEL = re.compile(
+    r"(?<!\w)(?:(?:سعر الوحد[ةه]|للقطع[ةه]|unit price|per piece)(?!\w)|"
+    r"(?:ال)?سعر(?!\w)\s*[:=]?\s*(?=[+−–—-]?\s*\d))", re.I)
 _BRAND_ORIGIN = re.compile(r"(?<!\w)(?:بلد الماركه|ماركه|ماركة|بلد العلامه|brand)(?!\w)", re.I)
 _SECTION_HEADING = re.compile(
     r"^(?:مقاس|مقاسات|نوع جديد|الدفعه التاليه|بطاريات|اطارات|كفرات|غير المقاس)(?:\s|:|$)")
@@ -187,10 +194,29 @@ def _currency_flags(text):
                 any(unicodedata.category(ch) == "Sc" for ch in text)), bool(_CURRENCY.search(text))
 
 
+def _price_currency(line, normalized, foreign, local):
+    label = _GLOBAL_LABEL.match(normalized)
+    unknown = bool(label and _CURRENCY_HEADING.search(normalized))
+    if not (foreign or local or unknown) or _SIZE.search(line) or _BATTERY.search(line):
+        return None
+    boundaries = [match.start() for pattern in (_COMMERCIAL, _INCLUSION)
+                  if (match := pattern.search(normalized))]
+    if label:
+        # Money in a shipping, payment or discount term is not the quotation currency.
+        scope = normalized[:min(boundaries, default=len(normalized))]
+        price_foreign, price_local = _currency_flags(scope)
+        if price_foreign or price_local or _CURRENCY_HEADING.search(scope):
+            return price_foreign or not price_local
+        if foreign and _INCLUSION.search(normalized) and not _NUMBER.search(line):
+            return True  # An inclusive price with unspecified currency placement is ambiguous.
+    elif (foreign or local) and not _NUMBER.search(line) and not (boundaries or _CONDITIONAL.search(normalized)):
+        return foreign
+    return None
+
+
 def _commercial(text):
     normalized = norm_ar(text)
-    percent_inclusion = re.search(r"\d[\d.,]*\s*[%٪]", normalized) and re.search(
-        r"(?<!\w)(?:شامل[ةه]?|غير شامل[ةه]?)(?!\w)", normalized)
+    percent_inclusion = re.search(r"\d[\d.,]*\s*[%٪]", normalized) and _INCLUSION.search(normalized)
     return bool(_COMMERCIAL.search(normalized) or _CONDITIONAL.search(normalized) or percent_inclusion)
 
 
@@ -211,7 +237,8 @@ def _parse_line(line_no, source, context, foreign_context=False):
             or _COMMERCIAL.match(normalized) or _CONDITIONAL.match(normalized)
             or (_GLOBAL_TERM.match(normalized) and (commercial or foreign or local))
             or ((foreign or local) and not _NUMBER.search(line)
-                and not (_SIZE.search(line) or _BATTERY.search(line)))):
+                and not (_SIZE.search(line) or _BATTERY.search(line)))
+            or _price_currency(line, normalized, foreign, local) is not None):
         return ParsedLine(line_no, source, "condition", issues=("راجع شرط العرض",),
                           conditions=(source,)), None
     issues = []
@@ -355,15 +382,29 @@ def parse_offer_text(text: str) -> tuple[ParsedLine, ...]:
     sources = text.split("\n")
     if len(sources) > MAX_LINES or any(len(source) > MAX_LINE for source in sources):
         raise ValueError("عدد الأصناف والعناوين أو طول أحدها أكبر من الحد المسموح")
-    result, context, foreign_context = [], None, False
-    for line_no, source in enumerate(sources, 1):
-        parsed, context = _parse_line(line_no, source, context, foreign_context)
-        if parsed.status == "condition":
-            foreign, local = _currency_flags(_normal_source(source))
-            if foreign or local:
-                foreign_context = foreign
-        result.append(parsed)
+    result, declarations = _parse_sources(sources)
+    last_item = max((row.line_no for row in result if row.status == "item"), default=0)
+    foreign_before = max((line_no for line_no, foreign, all_prices in declarations
+                          if foreign and (all_prices or line_no > last_item)), default=0)
+    if len({foreign for _, foreign, all_prices in declarations if all_prices}) > 1:
+        foreign_before = len(sources) + 1  # Conflicting message-wide declarations cannot resolve bare prices.
+    if last_item and foreign_before:
+        result, _ = _parse_sources(sources, foreign_before=foreign_before)
     return tuple(result)
+
+
+def _parse_sources(sources, foreign_before=0):
+    result, declarations, context, foreign_context = [], [], None, False
+    for line_no, source in enumerate(sources, 1):
+        parsed, context = _parse_line(line_no, source, context, foreign_context or line_no < foreign_before)
+        if parsed.status == "condition":
+            line = _BULLET.sub("", _normal_source(source))
+            declaration = _price_currency(line, norm_ar(line), *_currency_flags(line))
+            if declaration is not None:
+                foreign_context = declaration
+                declarations.append((line_no, declaration, bool(_ALL_PRICE_LABEL.match(norm_ar(line)))))
+        result.append(parsed)
+    return result, declarations
 
 
 def _brand_key(kind, brand):

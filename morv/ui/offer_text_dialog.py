@@ -95,7 +95,7 @@ class OfferTextDialog(DocumentTableDialog):
         self.session = session
         self.default_tax = default_tax
         self.existing_keys = {self.line_key(line) for line in existing}
-        self.overlap_keys = {(line.offered_item_id, line.dot or '') for line in existing}
+        self.overlap_keys = {self.overlap_key(line) for line in existing}
         self.result_items = ()
         self.result_conditions = ()
         self.source_text = ''
@@ -250,6 +250,10 @@ class OfferTextDialog(DocumentTableDialog):
             with QSignalBlocker(editor):
                 editor.setText(value)
 
+    @staticmethod
+    def overlap_key(line):
+        return line.offered_item_id, line.dot_key()
+
     def line_key(self, line):
         if self.default_tax is not None and line.tax_rate_bp is None:
             line = replace(line, tax_rate_bp=self.default_tax)
@@ -265,7 +269,7 @@ class OfferTextDialog(DocumentTableDialog):
                 try:
                     line = row.line()
                     key = self.line_key(line)
-                    identity = (line.offered_item_id, line.dot or '')
+                    identity = self.overlap_key(line)
                 except ValueError:
                     pass
             duplicate = key is not None and (key in seen or identity in seen_identities)

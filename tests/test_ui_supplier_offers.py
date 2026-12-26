@@ -270,6 +270,60 @@ class IncomingUiTest(unittest.TestCase):
         self.assertIsNone(supplier_offers.offer_total(window.lines(), window.read_terms()))
         self.assertTrue(window._rows)
 
+    def test_unknown_quantity_dot_alias_still_needs_confirmation(self):
+        from morv.core.rfq import QuoteLine
+        from morv.infra import rfq, supplier_offers, rfq_identity
+        from morv.ui.supplier_quote_dialog import SupplierQuoteDialog
+        iid = self.f.f.items[0]
+        saved = rfq.save_quote(self.f.con, self.f.by, **self.f.args(
+            lines=(QuoteLine(None, 'unknown-dot', 0, 250000, offered_item_id=iid,
+                             dot='٢٤٢٥', quantity_known=False),)))
+        original = supplier_offers.get_offer(self.f.con, self.f.by, saved.offer_id)
+        balance = original['line_details'][0]['balance']
+        window = own_widget(self, SupplierQuoteDialog(self.session, original))
+        window.show()
+        window._rows[0]['dot'].setText('24 25')
+        window._rows[0]['qty'].setText('3')
+        with patch('morv.ui.supplier_quote_dialog.ask', return_value=False) as confirm:
+            window.save()
+            confirm.assert_called_once()
+        self.assertIsNone(window.saved)
+        self.assertEqual(rfq_identity.balance(self.f.con, self.f.by, balance['lot_id']), balance)
+        with patch('morv.ui.supplier_quote_dialog.ask', return_value=True):
+            window.save()
+        self.assertIsNotNone(window.saved)
+        current = supplier_offers.get_offer(self.f.con, self.f.by, saved.offer_id)
+        self.assertEqual(current['line_details'][0]['lot_id'], balance['lot_id'])
+        self.assertEqual(current['line_details'][0]['balance']['available'], 3)
+
+    def test_paste_currency_scope_and_commercial_terms_in_real_dialog(self):
+        from morv.ui.offer_text_dialog import OfferTextDialog
+        iid = self.f.f.items[0]
+        self.f.con.execute('UPDATE items SET brand=? WHERE id=?', ('Atlas', iid))
+        self.f.con.execute("INSERT INTO item_attrs(item_id,field_key,value) VALUES(?, 'size', '205/55R16')", (iid,))
+        product = '205/55R16 Atlas qty: 4 سعر 7200.20'
+        for text in ('الأسعار بالأورو\n' + product,
+                     'الأسعار بالدولار الأمريكي\nالشحن 200 جنيه\n' + product,
+                     product + '\nكل الأسعار بالدولار الأمريكي'):
+            with self.subTest(text=text):
+                dialog = own_widget(self, OfferTextDialog(self.session))
+                dialog.show()
+                dialog.source.setPlainText(text)
+                dialog.analyze()
+                condition_index = next(i for i, row in enumerate(dialog.model.rows) if row.parsed.status == 'condition')
+                dialog.table.setCurrentIndex(dialog.model.index(condition_index, 0))
+                self.assertFalse(dialog.exclude_button.isEnabled())
+                self.assertFalse(dialog.apply_button.isEnabled())
+                dialog.reject()
+        dialog = own_widget(self, OfferTextDialog(self.session))
+        dialog.show()
+        dialog.source.setPlainText('السعر شامل المصاريف\n' + product)
+        dialog.analyze()
+        self.assertTrue(dialog.apply_button.isEnabled())
+        dialog.apply()
+        self.assertEqual(dialog.result_conditions, ('السعر شامل المصاريف',))
+        self.assertEqual(dialog.result_items[0][3].unit_price, 720020)
+
     def test_unknown_quantity_and_identity_revision_must_be_separate(self):
         from morv.core.rfq import QuoteLine
         from morv.infra import rfq, supplier_offers
@@ -438,6 +492,23 @@ class IncomingUiTest(unittest.TestCase):
         dialog.apply()
         self.assertEqual(sum(line.available_qty for _, _, _, line in dialog.result_items), 3)
 
+
+    def test_pasted_dot_aliases_warn_even_when_price_and_quantity_change(self):
+        from morv.core.rfq import QuoteLine
+        from morv.ui.offer_text_dialog import OfferTextDialog
+        iid = self.f.f.items[0]
+        self.f.con.execute('UPDATE items SET brand=? WHERE id=?', ('ميشلان', iid))
+        self.f.con.execute("INSERT INTO item_attrs(item_id,field_key,value) VALUES(?, 'size', '235/65R17')", (iid,))
+        for dot in ('2425', '٢٤٢٥', '24 25', '2525'):
+            with self.subTest(dot=dot):
+                existing = QuoteLine(None, 'old', 4, 1400000, offered_item_id=iid, dot=dot)
+                dlg = own_widget(self, OfferTextDialog(self.session, existing=(existing,)))
+                dlg.show()
+                dlg.source.setPlainText('235/65R17 ميشلان qty: 5 DOT 2425 14001 EGP')
+                dlg.analyze()
+                self.assertEqual(dlg.model.rows[0].duplicate, dot != '2525')
+                self.assertEqual(dlg.apply_button.isEnabled(), dot == '2525')
+                dlg.reject()
 
     def test_pasted_conflicting_values_for_same_item_and_dot_require_review(self):
         from morv.ui.offer_text_dialog import OfferTextDialog

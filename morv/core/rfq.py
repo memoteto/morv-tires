@@ -104,6 +104,9 @@ class QuoteLine:
     notes: str = ""
     quantity_known: bool = True
 
+    def dot_key(self):
+        return dot.parse_dot(self.dot) if self.dot is not None else ''
+
     def validate(self):
         if self.request_line_id is not None:
             integer(self.request_line_id, "سطر الطلب", 1)
@@ -121,7 +124,7 @@ class QuoteLine:
             raise RfqError("حالة مطابقة غير معروفة")
         if self.dot is not None:
             try:
-                dot.parse_dot(self.dot)
+                self.dot_key()
             except (dot.DotError, TypeError, AttributeError) as e:
                 raise RfqError(str(e)) from e
         self.discount.validate()
@@ -256,6 +259,7 @@ def offer_content_key(terms, lines):
     for line in lines:
         payload = quote_line_payload(line)
         payload.pop("lot_key")
+        payload["dot"] = line.dot_key() or None
         payloads.append(json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")))
     return encode(terms), tuple(sorted(payloads))
 
