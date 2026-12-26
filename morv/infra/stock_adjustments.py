@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from morv.core import item_kinds
+from morv.core.money import fmt
 from morv.core import dot as dotmod
 from morv.infra import inventory, inventory_writedowns, ledger
 from morv.infra.db.connection import transaction
@@ -147,6 +148,24 @@ def preview(con: sqlite3.Connection, by, lines: list, adjust_date: str | None = 
     return [_price(con, i, ln, day) for i, ln in enumerate(_shape(lines), start=1)]
 
 
+def fingerprint(priced: list) -> tuple:
+    """What a preview showed per line (value, layers, lots); a post must still match it."""
+    return tuple((x.line.item_id, x.line.direction, x.value, tuple(x.alloc), tuple(sorted(x.lots.items())))
+                 for x in priced)
+
+
+def _require_unchanged(expected: tuple, priced: list) -> None:
+    now = fingerprint(priced)
+    if now == expected:
+        return
+    shown, found = (sum(x[2] for x in side if x[1] == "loss") for side in (expected, now))
+    gains = (sum(x[2] for x in expected if x[1] == "gain"), sum(x[2] for x in now if x[1] == "gain"))
+    raise StockAdjustError(
+        f"تغيّر المخزون منذ المعاينة: تكلفة العجز كانت {fmt(shown)} وصارت {fmt(found)}"
+        + (f" وقيمة الزيادة كانت {fmt(gains[0])} وصارت {fmt(gains[1])}" if gains[0] != gains[1] else "")
+        + "؛ أعد المعاينة قبل الاعتماد")
+
+
 def _digest(kind, day, reason, lines) -> str:
     body = [kind, day, reason, [[x.item_id, x.direction, x.qty, sorted((x.picks or {}).items()), x.dot,
                                  x.source_lot_id, x.manual_unit_cost] for x in lines]]
@@ -270,7 +289,7 @@ def _write_loss(con, by, adj_id: int, no: int, p: Priced) -> None:
 
 
 def post_adjustment(con: sqlite3.Connection, by, *, request_key: str, adjust_date: str | None, reason: str,
-                    lines: list) -> PostedAdjustment:
+                    lines: list, expected: tuple | None = None) -> PostedAdjustment:
     require(con, by, "stock.adjust", StockAdjustError)
     key = (request_key or "").strip()
     if len(key) < 8:
@@ -290,6 +309,8 @@ def post_adjustment(con: sqlite3.Connection, by, *, request_key: str, adjust_dat
             g, lo = _totals(con, old[0])
             return PostedAdjustment(old[0], old[1], g, lo, True)
         priced = [_price(con, i, ln, day) for i, ln in enumerate(shaped, start=1)]
+        if expected is not None:
+            _require_unchanged(expected, priced)
         gain, loss, released = _amounts(priced)
         adj_id, number = _new_header(con, by, key, digest, "adjustment", day, reason, None, "تسوية جرد", gain, loss,
                                      released)

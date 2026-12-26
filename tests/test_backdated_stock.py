@@ -178,6 +178,25 @@ class BackdatedShortageAndReturnTest(_Stock):
             self.shortage(3, "2026-11-10")
         self.assertEqual(self.state(), before)
 
+    def test_a_post_after_the_stock_changed_since_the_preview_is_refused_and_a_fresh_one_posts(self):
+        self.buy(1, "2026-11-01", 100000)
+        self.buy(5, "2026-11-02", 150000)
+        lines = [AdjustLine(self.tire, "loss", 1)]
+        shown = stock_adjustments.fingerprint(stock_adjustments.preview(self.con, self.admin, lines, "2026-11-10"))
+        self.assertEqual(stock_adjustments.preview(self.con, self.admin, lines, "2026-11-10")[0].value, 100000)
+        self.sell(1, "2026-11-05")                                   # the cheaper layer is used up after the preview
+        before = self.state()
+        with self.assertRaisesRegex(StockAdjustError, "أعد المعاينة") as ctx:
+            stock_adjustments.post_adjustment(self.con, self.admin, request_key=self.key("adj"), adjust_date="2026-11-10",
+                                              reason="عجز وهمي", lines=lines, expected=shown)
+        self.assertIn("1,000.00", str(ctx.exception))
+        self.assertIn("1,500.00", str(ctx.exception))
+        self.assertEqual(self.state(), before)
+        fresh = stock_adjustments.fingerprint(stock_adjustments.preview(self.con, self.admin, lines, "2026-11-10"))
+        stock_adjustments.post_adjustment(self.con, self.admin, request_key=self.key("adj"), adjust_date="2026-11-10",
+                                          reason="عجز وهمي", lines=lines, expected=fresh)
+        self.assertEqual(self.con.execute("SELECT value FROM stock_adjustment_lines").fetchone()[0], 150000)
+
     def test_a_shortage_larger_than_what_had_arrived_is_refused(self):
         self.buy(5, "2026-11-01")
         self.buy(5, "2026-11-20", 150000)
