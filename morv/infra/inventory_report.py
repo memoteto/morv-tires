@@ -28,6 +28,21 @@ def reorder_rows(con: sqlite3.Connection) -> list[tuple]:
     return [row[1:] for row in reorder_items(con)]
 
 
+def net_sold(con: sqlite3.Connection, start: str, end: str) -> dict[int, int]:
+    """Units sold by sale date minus units returned by return date, as the top-items report counts them."""
+    net: dict[int, int] = {}
+    for item_id, qty in con.execute(
+            "SELECT sl.item_id, sum(sl.qty) FROM sale_lines sl JOIN sales s ON s.id = sl.sale_id "
+            "WHERE s.sale_date BETWEEN ? AND ? GROUP BY sl.item_id", (start, end)):
+        net[item_id] = qty
+    for item_id, qty in con.execute(
+            "SELECT sl.item_id, sum(rl.qty) FROM sale_return_lines rl JOIN sale_returns r ON r.id = rl.return_id "
+            "JOIN sale_lines sl ON sl.id = rl.sale_line_id WHERE r.return_date BETWEEN ? AND ? "
+            "GROUP BY sl.item_id", (start, end)):
+        net[item_id] = net.get(item_id, 0) - qty
+    return net
+
+
 def _band(weeks: int | None) -> int:
     if weeks is None:
         return UNKNOWN

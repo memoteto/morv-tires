@@ -57,6 +57,7 @@ FEATURE_SLOT = {
     "inventory.adjust.history": "record_actions",
     "installment.collect": "record_actions",
     **{f"purchase.request.{name}": "record_actions" for name in ("edit", "print")},
+    "purchase.request.suggested": "page_actions",
     "home.search.open": "page_actions",
     **{f"purchase.rfq.{name}": "record_actions" for name in ("edit", "quote", "compare", "receive", "withdraw", "cancel", "history", "documents")},
     "purchase.rfq.prices": "page_actions",
@@ -155,7 +156,7 @@ FEATURE_HOST = {
     "inventory.adjust.history": ("stock_pages", "StockPage"),
     "installment.collect": ("installments_page", "ContractsPage"),
     **{f"purchase.request.{name}": ("purchase_requests_page", "PurchaseRequestsPage")
-       for name in ("edit", "print")},
+       for name in ("edit", "print", "suggested")},
     "purchase.preview": ("purchases_page", "PurchasesListPage"),
     "purchase.return.history": ("purchases_page", "PurchasesListPage"),
     "supplier.email.documents": ("suppliers_page", "SuppliersPage"),

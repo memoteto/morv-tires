@@ -126,7 +126,9 @@ class AlertCenterTest(unittest.TestCase):
                 page = win.pages[key]
                 self.assertIs(page.currentWidget(), page.list_page)
                 self.assertEqual(page.list_page.filter_key, selected)
-            win.open_business_alert(Alert('warn', 'low_stock', 1, 0, '', 'inventory'))
+            with patch('morv.ui.shell.open_reorder_list') as suggested:
+                win.open_business_alert(Alert('warn', 'low_stock', 1, 0, '', 'inventory'))
+            suggested.assert_called_once()
             self.assertEqual(win.pages['inventory'].tabs.currentIndex(), 2)
             self.assertEqual(win.pages['inventory'].stock_tab.filter_key, 'low')
             win.open_business_alert(Alert('warn', 'old_dot', 1, 0, '', 'inventory'))

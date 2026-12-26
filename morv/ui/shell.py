@@ -18,6 +18,7 @@ from morv.ui.modal import info
 from morv.ui.installments_page import InstallmentsPage
 from morv.ui.inventory_page import InventoryPage
 from morv.ui.purchases_page import PurchasesPage
+from morv.ui.reorder_list_dialog import open_reorder_list
 from morv.ui.sales_page import SalesWorkspace
 from morv.ui.session_panel import SessionPanel
 from morv.ui.settings_page import SettingsPage
@@ -384,6 +385,7 @@ class MainWindow(QMainWindow):
             page.tabs.setCurrentIndex(1 if alert.kind == 'old_dot' else 2)
             if alert.kind == 'low_stock':
                 page.stock_tab.open_filter('low')
+                open_reorder_list(self.session, self)
             else:
                 page.lots_tab.open_filter('old_dot')
         elif alert.kind in ('supplier_due', 'credit_due'):
