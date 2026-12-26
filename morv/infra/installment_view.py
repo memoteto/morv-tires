@@ -184,6 +184,8 @@ class ReceiptDocument:
     at: str = ""
     original_number: str = ""
     reason: str = ""
+    reversal_id: int = 0                 # set on an original receipt that has since been reversed
+    reversal_number: str = ""
 
 
 def payment_receipt(con, by, payment_id):
@@ -193,19 +195,21 @@ def payment_receipt(con, by, payment_id):
         if type(payment_id) is not int or payment_id <= 0:
             raise ReceiptError("هوية الإيصال غير صالحة")
         row = con.execute(
-            "SELECT p.id,p.number,k.customer_id,c.name,p.payment_date,p.method,p.amount,k.number,k.id,p.at "
-            "FROM installment_payments p JOIN installment_contracts k ON k.id=p.contract_id "
-            "JOIN customers c ON c.id=k.customer_id WHERE p.id=?", (payment_id,)).fetchone()
+            "SELECT p.id,p.number,k.customer_id,c.name,p.payment_date,p.method,p.amount,k.number,k.id,p.at,"
+            "coalesce(v.id,0),coalesce(v.number,'') FROM installment_payments p "
+            "JOIN installment_contracts k ON k.id=p.contract_id JOIN customers c ON c.id=k.customer_id "
+            "LEFT JOIN installment_payment_reversals v ON v.payment_id=p.id WHERE p.id=?", (payment_id,)).fetchone()
         if row is None:
             raise ReceiptError("الإيصال غير موجود")
         allocations = tuple(con.execute(
             "SELECT r.no,r.due_date,l.amount FROM installment_payment_lines l "
             "JOIN installment_rows r ON r.id=l.row_id WHERE l.payment_id=? AND r.contract_id=? ORDER BY r.no",
-            (payment_id, row[-2])).fetchall())
+            (payment_id, row[8])).fetchall())
         if (not allocations or sum(line[2] for line in allocations) != row[6]
                 or row[5] not in METHOD_LABELS or type(row[6]) is not int or row[6] <= 0):
             raise ReceiptError("توزيع التحصيل لا يطابق مبلغ الإيصال؛ راجع المستند")
-        return ReceiptDocument("installment_receipt", *row[:-2], allocations, at=row[-1])
+        return ReceiptDocument("installment_receipt", *row[:8], allocations, at=row[9],
+                               reversal_id=row[10], reversal_number=row[11])
 
 
 def payment_reversal_receipt(con, by, reversal_id):
