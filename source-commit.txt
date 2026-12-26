@@ -1,0 +1,5 @@
+source_ref=fix/closing-all
+source_sha=8983a02775d75df7504fcabb7aacc37dfe243477
+checkout_sha=1f0dcec71717fee5fa17935f761e7a8fc4bda744
+run_id=51906384924
+run_attempt=1
