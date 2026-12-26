@@ -1,0 +1,5 @@
+source_ref=feat/supplier-whatsapp-paste
+source_sha=1e301aabb6d07c4c60a8608dad16747f17352707
+checkout_sha=191a93a21364812f1b82b2354bb370236ceaccc3
+run_id=51873670020
+run_attempt=1
