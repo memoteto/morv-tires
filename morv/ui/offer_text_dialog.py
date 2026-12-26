@@ -4,15 +4,16 @@ import re
 from uuid import uuid4
 
 from PySide6.QtCore import QEvent, QModelIndex, QPersistentModelIndex, Qt
-from PySide6.QtGui import QKeySequence, QShortcut, QTextCursor
+from PySide6.QtGui import QBrush, QColor, QKeySequence, QShortcut, QTextCursor
 from PySide6.QtWidgets import QAbstractItemView, QApplication, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from morv.core import item_kinds
 from morv.core.money import fmt, parse_money, to_latin
 from morv.core.offer_text import match_candidates, parse_offer_text
 from morv.core.rfq import QuoteLine, QuoteTerms, RfqError, offer_content_key
-from morv.core.text import ltr
+from morv.core.text import ltr, norm_ar
 from morv.infra import items
+from morv.ui import theme
 from morv.ui.document_table import DocumentEditor, DocumentTableDialog
 from morv.ui.item_search import ItemSearch
 from morv.ui.modal import ask
@@ -62,7 +63,17 @@ class ReviewRow:
             return self.item.name
         marking = ltr(self.parsed.size) if self.parsed.size else (
             f'{self.parsed.ah} أمبير' if self.parsed.ah is not None else '')
-        return ' · '.join(filter(None, (marking, self.parsed.brand, self.parsed.origin))) or '—'
+        return ' · '.join(filter(None, (marking, self.parsed.brand))) or '—'
+
+    def source_origin(self):
+        return (self.parsed.origin or 'غير محدد') if self.editable() else '—'
+
+    def origin_warning(self):
+        if self.parsed.origin and self.item is not None:
+            actual = str(self.item.attrs.get('origin') or '')
+            if norm_ar(actual) != norm_ar(self.parsed.origin):
+                return f'بلد الصنع في بطاقة الصنف: {actual or "غير محدد"}'
+        return ''
 
     def status(self):
         if self.parsed.status == 'condition':
@@ -105,7 +116,7 @@ class ReviewRow:
 
 
 class OfferReviewModel(TupleModel):
-    SOURCE, ITEM, PRICE, QTY, DOT, STATUS, CONFIRM, EXCLUDE = range(8)
+    SOURCE, ITEM, ORIGIN, PRICE, QTY, DOT, STATUS, CONFIRM, EXCLUDE = range(9)
     FIELDS = {PRICE: 'price', QTY: 'qty', DOT: 'dot'}
 
     def __init__(self, dialog):
@@ -115,13 +126,14 @@ class OfferReviewModel(TupleModel):
         super().__init__([
             ('النص الأصلي', lambda r: r.parsed.source),
             ('الصنف', lambda r: r.display_item()),
+            ('بلد الصنع', lambda r: r.source_origin()),
             ('السعر', lambda r: ltr(r.price) if r.price else 'غير محدد'),
             ('الكمية', lambda r: ltr(r.qty) if r.qty else 'غير محددة'),
             ('DOT', lambda r: ltr(r.dot) if r.dot else '—'),
             ('الحالة', lambda r: r.status()),
             ('اعتماد', lambda r: ''),
             ('', lambda r: ''),
-        ], column_alignments=(leading, leading, center, center, center, center, center, center))
+        ], column_alignments=(leading, leading, center, center, center, center, center, center, center))
         self.cell_icons.update({self.CONFIRM: 'fa6-check', self.EXCLUDE: 'fa6-trash-can'})
 
     def editable_row(self, index):
@@ -137,13 +149,20 @@ class OfferReviewModel(TupleModel):
         if index.isValid():
             row = self.rows[index.row()]
             col = index.column()
+            if role == Qt.ItemDataRole.BackgroundRole and (row.is_heading() or row.confirmed):
+                return QBrush(QColor(theme.current_colors()['border' if row.is_heading() else 'success_soft']))
+            if col == self.ORIGIN and role == Qt.ItemDataRole.ToolTipRole and row.editable():
+                return ' · '.join(filter(None, (f'بلد الصنع المذكور في العرض: {row.source_origin()}',
+                                                row.origin_warning())))
+            if col == self.ORIGIN and role == Qt.ItemDataRole.ForegroundRole and row.origin_warning():
+                return QBrush(QColor(theme.current_colors()['warn']))
             if col in (self.CONFIRM, self.EXCLUDE):
                 if not row.editable():
                     return None
                 if role == Qt.ItemDataRole.AccessibleTextRole:
                     return 'اعتماد الصنف' if col == self.CONFIRM else 'استبعاد الصنف'
             if role == Qt.ItemDataRole.ToolTipRole and col == self.STATUS:
-                return ' · '.join((row.status(), *row.parsed.issues))
+                return ' · '.join(filter(None, (row.status(), *row.parsed.issues, row.origin_warning())))
             if role == Qt.ItemDataRole.EditRole:
                 if col in self.FIELDS:
                     return getattr(row, self.FIELDS[col])
@@ -176,6 +195,14 @@ class OfferReviewEditor(DocumentEditor):
     def __init__(self, view, dialog):
         super().__init__(view, consume_return=True, highlight_editable=True)
         self.dialog = dialog
+
+    def initStyleOption(self, option, index):
+        super().initStyleOption(option, index)
+        background = index.data(Qt.ItemDataRole.BackgroundRole)
+        if background is not None:
+            option.backgroundBrush = background
+        if index.isValid() and index.model().rows[index.row()].is_heading():
+            option.font.setBold(True)
 
     def createEditor(self, parent, option, index):
         if index.column() == OfferReviewModel.ITEM:
@@ -256,7 +283,9 @@ class OfferTextDialog(DocumentTableDialog):
         toolbar.addWidget(self.edit_text_button)
         layout.addLayout(toolbar)
         self.model = OfferReviewModel(self)
-        self.table = self.read_only_table(self.model, layout, {0: 5, 1: 5, 2: 2, 3: 2, 4: 1, 5: 2}, multiline_rows=True)
+        weights = {self.model.SOURCE: 4, self.model.ITEM: 4, self.model.ORIGIN: 2,
+                   self.model.PRICE: 2, self.model.QTY: 2, self.model.DOT: 1, self.model.STATUS: 2}
+        self.table = self.read_only_table(self.model, layout, weights, multiline_rows=True)
         self.table.columns.compact_columns = {self.model.CONFIRM: None, self.model.EXCLUDE: lambda: max(
             LAYOUT['adaptive_table_row_min'], self.table.sizeHintForColumn(self.model.EXCLUDE) + 1)}
         self.editor = OfferReviewEditor(self.table, self)
@@ -423,7 +452,7 @@ class OfferTextDialog(DocumentTableDialog):
                      row.parsed.brand, row.parsed.origin]
         self.details.setText(' · '.join(str(v) for v in
                              [f"{'شرط' if row.parsed.status == 'condition' else 'عنوان' if row.parsed.status == 'context' else 'صنف'} {row.parsed.line_no}",
-                              row.status(), *extracted, *row.parsed.issues,
+                              row.status(), *extracted, *row.parsed.issues, row.origin_warning(),
                               'صنف مكرر؛ اعتمد صراحة أو استبعد' if row.duplicate else ''] if v))
 
     def pick_item(self, item_id, _kind, _name, *, row=None):

@@ -248,6 +248,56 @@ class IncomingUiTest(unittest.TestCase):
         self.assertTrue(all(not x[3].quantity_known for x in dlg.result_items))
         self.assertFalse(self.f.con.execute("PRAGMA foreign_key_check").fetchall())
 
+    def test_offer_review_country_is_source_and_row_colors_follow_review_state(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QStyleOptionViewItem
+        from morv.infra import items
+        from morv.ui import theme
+        from morv.ui.offer_text_dialog import OfferTextDialog
+
+        iid, other, _ = self.f.f.items
+        for item, brand, origin in ((iid, 'Atlas', 'تايلاند'), (other, 'Dynamo', 'الصين')):
+            self.f.con.execute('UPDATE items SET brand=? WHERE id=?', (brand, item))
+            self.f.con.execute("INSERT INTO item_attrs(item_id,field_key,value) VALUES(?, 'size', '205/70R15')", (item,))
+            self.f.con.execute("INSERT INTO item_attrs(item_id,field_key,value) VALUES(?, 'origin', ?)", (item, origin))
+        for dark in (False, True):
+            with self.subTest(dark=dark):
+                theme.apply(self.app, dark=dark)
+                dlg = own_widget(self, OfferTextDialog(self.session))
+                dlg.show()
+                dlg.source.setPlainText('15/205/70\nأطلس تايلندي ٣٥٠٠\nدينامو 2700')
+                dlg.analyze()
+                model = dlg.model
+                origin = model.index(1, model.ORIGIN)
+                self.assertEqual(model.index(0, model.ORIGIN).data(), '—')
+                self.assertEqual(origin.data(), 'تايلاند')
+                self.assertEqual(model.index(2, model.ORIGIN).data(), 'غير محدد')
+                self.assertFalse(model.flags(origin) & Qt.ItemFlag.ItemIsEditable)
+                self.assertEqual(model.rows[1].item.id, iid)
+                self.assertEqual(model.rows[1].origin_warning(), '')
+                def background(row, col, *, dialog=dlg, review_model=model):
+                    option = QStyleOptionViewItem()
+                    dialog.editor.initStyleOption(option, review_model.index(row, col))
+                    return option.backgroundBrush.color().name()
+                colors = theme.current_colors()
+                self.assertEqual(background(0, model.ITEM), colors['border'].lower())
+                self.assertEqual(background(1, model.PRICE), colors['primary_soft'].lower())
+                self.review_click(dlg, model.CONFIRM, 1)
+                self.assertTrue(model.rows[1].confirmed)
+                for col in range(model.columnCount()):
+                    self.assertEqual(background(1, col), colors['success_soft'].lower())
+                self.review_edit(dlg, model.PRICE, '3600', 1)
+                self.assertFalse(model.rows[1].confirmed)
+                self.assertEqual(background(1, model.PRICE), colors['primary_soft'].lower())
+                self.review_pick(dlg, other, 'tire', 'Tire 1', 1)
+                self.assertEqual(origin.data(), 'تايلاند')
+                self.assertIn('الصين', origin.data(Qt.ItemDataRole.ToolTipRole))
+                self.assertIn('الصين', dlg.details.text())
+                self.assertFalse(model.rows[1].confirmed)
+                self.assertEqual(items.get(self.f.con, other).attrs['origin'], 'الصين')
+                dlg.reject()
+        theme.apply(self.app)
+
     def test_inline_review_edits_and_actions_target_clicked_row(self):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest
