@@ -57,6 +57,25 @@ class ReportsPageTest(unittest.TestCase):
         self.assertEqual(lines("الإطارات"), 1)
         self.assertEqual(lines("الصندوق"), 1)
 
+    def test_a_wide_report_keeps_its_first_column_readable_without_a_horizontal_scroll(self):
+        from PySide6.QtWidgets import QApplication
+        page = self.page()
+        page.resize(1020, 560)                                   # narrower than the eleven default-width columns
+        page.show()
+        page.report_combo.setCurrentIndex(page.report_combo.findData("daily_sales"))
+        for _ in range(30):
+            QApplication.processEvents()
+        header = page.view.horizontalHeader()
+        self.assertEqual(page.model.columnCount(), 11)
+        self.assertEqual((page.model.columns[6][0], page.model.columns[-1][0]), ("بطاقة وتحويل\nومحفظة", "صافي القديم"))
+        page._column_fit_key = None
+        page._fit_columns()
+        for _ in range(30):
+            QApplication.processEvents()
+        sizes = [header.sectionSize(i) for i in range(header.count())]
+        self.assertGreaterEqual(sizes[0], 100, sizes)                   # the date column is never squeezed
+        self.assertFalse(page.view.horizontalScrollBar().isVisible(), sizes)
+
     def test_a_filtered_report_says_its_totals_are_for_the_whole_report(self):
         page = self.page()
         page.report_combo.setCurrentIndex(page.report_combo.findData("journal"))

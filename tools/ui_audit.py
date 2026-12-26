@@ -537,7 +537,7 @@ def _capture_pos_old_battery(win, page, session, app, out, tag, report, screen_h
         if page.old_battery.isHidden() or not page.old_battery.isVisible():
             raise RuntimeError("audit: old-battery row is not shown under the battery line")
         _capture_checked(win, app, out, f"page_pos_old_battery_empty_{tag}", report)
-        page.old_battery.qty.setValue(2)
+        page.old_battery.qty.setText("2")
         page.old_battery.unit_value.setText("150")
         page.old_battery.description.setText("بطارية قديمة 65 أمبير")
         _settle(app)

@@ -86,7 +86,7 @@ class OldGoodsUiTest(unittest.TestCase):
         self.assertEqual([(r[1], r[3], r[4]) for r in rows], [("إطار قديم", 4, 4000)])
         dlg = OldGoodsSellDialog(self.session, self.old_goods.stock(self.con)[0])
         own_widget(self, dlg)
-        dlg.qty.setValue(1)
+        dlg.qty.setText("1")
         dlg.price.setText("15")
         dlg.save()
         self.assertEqual(dlg.posted.cost_total, 1000)
