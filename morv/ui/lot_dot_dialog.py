@@ -1,5 +1,5 @@
 """Dialog where a manager corrects the DOT code of one tyre lot, with a reason and a confirmation."""
-from PySide6.QtWidgets import QLabel, QLineEdit
+from PySide6.QtWidgets import QLineEdit
 
 from morv.core import dot as dot_rules
 from morv.core.text import ltr
@@ -14,9 +14,11 @@ class LotDotDialog(Modal):
         self.session, self.lot_id, self.current_dot = session, lot_id, current_dot
         self.body.addWidget(muted("يتغير رمز الدفعة فقط؛ لا تتغير الكمية ولا التكلفة ولا الفواتير السابقة، "
                                   "ولا تنعكس الأرقام تلقائيًا فاكتب الرمز الصحيح كما هو على الإطار.", plain=True))
-        for title, value in (("الصنف", item_name), ("الدفعة", ltr(lot_ref)), ("الرمز الحالي", ltr(current_dot))):
-            label = QLabel(value)
-            self.body.addWidget(field(title, label))
+        for title, value, edit in (("الصنف", item_name, QLineEdit()), ("الدفعة", lot_ref, ltr_edit()),
+                                   ("الرمز الحالي", current_dot, ltr_edit())):
+            edit.setText(value)
+            edit.setReadOnly(True)
+            self.body.addWidget(field(title, edit))
         self.new_dot = ltr_edit("مثال: 2324")
         self.new_dot.setMaxLength(4)
         self.reason = QLineEdit()
