@@ -27,6 +27,14 @@ class DotTieBreakTest(unittest.TestCase):
             ranked = compare_offers((Need(1, 11, 1),), offers, price_basket, TODAY)
             self.assertEqual(offers[ranked[0].offer_index].supplier_id, fresher)
 
+    def test_equal_price_equivalent_dot_notation_preserves_age_ranking(self):
+        for code in ('٠٤٢٦', '۰۴۲۶', '04 26', ' 0426 '):
+            with self.subTest(code=code):
+                offers = [offer(1, 150000, '0226'), offer(2, 150000, code)]
+                self.assertEqual(best(offers), [2])
+                ranked = compare_offers((Need(1, 11, 1),), offers, price_basket, TODAY)
+                self.assertEqual(offers[ranked[0].offer_index].supplier_id, 2)
+
     def test_equal_price_known_dot_beats_unknown(self):
         self.assertEqual(best([offer(1, 150000, None), offer(2, 150000, "0126")]), [2])
 

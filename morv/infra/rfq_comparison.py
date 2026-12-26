@@ -136,15 +136,16 @@ def _load(con, by, selection, needs, matches, today, source_needs=(), *, advisor
                 target = None
             elif line.conformity != 'match':
                 raise RfqError('البديل أو المواصفات المتغيرة تحتاج ربطًا صريحًا وعرضًا مؤكد المطابقة')
-        free = max(0, min(ceiling-used, group_ceiling-group_used)) if verified and group_verified and revision not in blocked else 0
+        confirmed = line.quantity_known and bool(verified and group_verified)
+        free = max(0, min(ceiling-used, group_ceiling-group_used)) if confirmed and revision not in blocked else 0
         # Advisory pricing uses the recorded quote, not a promise of free supplier stock.
-        capacity = (group, max(0, group_ceiling-group_used))
+        capacity = (group, max(0, (group_ceiling or 0)-group_used))
         if advisory:
             free = line.available_qty
             capacity = (lid, line.available_qty)
         sources[lid] = dict(revision_id=revision, lot=lot, group=group, lot_token=lot_token, group_token=group_token,
                             used=used, group_used=group_used, item=json.loads(snapshot), line=line,
-                            available=free, verified=advisory or bool(verified and group_verified),
+                            available=free, verified=line.quantity_known and (advisory or confirmed),
                             blocked=not advisory and revision in blocked)
         if target is not None:
             grouped.setdefault(revision, []).append((lid, replace(line, request_line_id=target,

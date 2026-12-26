@@ -769,8 +769,9 @@ def _capture_offer_search(win, session, app, out, tag, report, screen_h):
     for n, (kind, name, field, value) in enumerate((("tire", "إطار ميشلان", "size", "205/55R16"),
                                                     ("tire", "إطار بريدجستون", "size", "215/60R17"),
                                                     ("battery", "بطارية فارتا", "ah", "70"))):
-        item = con.execute("INSERT INTO items(kind,code,name,name_norm,min_qty,price_retail,price_wholesale,price_super)"
-                           " VALUES(?,?,?,?,0,100,100,100)", (kind, f"OS-{tag}-{n}", name, name)).lastrowid
+        item = con.execute("INSERT INTO items(kind,code,name,name_norm,brand,min_qty,price_retail,price_wholesale,price_super)"
+                           " VALUES(?,?,?,?,?,0,100,100,100)",
+                           (kind, f"OS-{tag}-{n}", name, name, name.split()[-1])).lastrowid
         con.execute("INSERT INTO item_attrs(item_id,field_key,value) VALUES(?,?,?)", (item, field, value))
         goods.append(item)
     for n, (who, item) in enumerate(((0, 0), (1, 1), (2, 2), (0, 1))):
@@ -820,7 +821,33 @@ def _capture_offer_search(win, session, app, out, tag, report, screen_h):
         dlg.close()
         dlg.deleteLater()
         _settle(app)
+    _capture_offer_text(win, session, app, out, tag, report, screen_h)
     page.tabs.setCurrentIndex(0)
+
+
+def _capture_offer_text(win, session, app, out, tag, report, screen_h):
+    from morv.ui.offer_text_dialog import OfferTextDialog
+    from morv.ui.supplier_quote_dialog import SupplierQuoteDialog
+
+    editor = SupplierQuoteDialog(session, parent=win)
+    editor.show()
+    dlg = OfferTextDialog(session, editor)
+    try:
+        dlg.source.setPlainText('205/55R16 ميشلان 2500\n215/60R17 بريدجستون 3100\n'
+                                '70 أمبير فارتا 2700\nعبارة غير واضحة')
+        dlg.show()
+        _capture_checked(dlg, app, out, f"dlg_offer_text_paste_{tag}", report, dialog=True, screen_h=screen_h)
+        dlg.analyze()
+        if len(dlg.model.rows) != 4:
+            raise RuntimeError("audit: the offer text review did not load every source line")
+        _capture_checked(dlg, app, out, f"dlg_offer_text_review_{tag}", report, dialog=True, screen_h=screen_h,
+                         stable_table=dlg.table)
+    finally:
+        dlg.close()
+        dlg.deleteLater()
+        editor.close()
+        editor.deleteLater()
+        _settle(app)
 
 
 def _capture_sale_returns(win, session, app, out, tag, report, screen_h):
@@ -2437,7 +2464,7 @@ def validate_capture_report(out, report, size, *, documents_only=False):
             for state in ("empty", "one", "many", "end"):
                 required.add(f"dlg_sale_quote_{state}_{tag}")
             required.update((f"page_offer_search_{tag}", f"popup_offer_search_{tag}", f"page_offer_search_chosen_{tag}",
-                             f"dlg_offer_item_compare_{tag}"))
+                             f"dlg_offer_item_compare_{tag}", f"dlg_offer_text_paste_{tag}", f"dlg_offer_text_review_{tag}"))
             required.update((f"form_purchase_vat_details_{tag}", f"form_purchase_vat_detail_lines_{tag}"))
             for mode_name in ("exclusive", "inclusive"):
                 for freight in ("no_freight", "freight"):

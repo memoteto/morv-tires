@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from datetime import date
 import json
 
-from morv.core.rfq import RfqError, integer, decode_line, decode_terms
+from morv.core.rfq import RfqError, integer, decode_line, decode_terms, offer_content_key
 from morv.core import item_kinds
 from morv.core.text import norm_ar
 from morv.infra import rfq, rfq_identity, search_sql
@@ -11,7 +11,7 @@ from morv.infra import rfq, rfq_identity, search_sql
 
 def offer_total(lines, terms):
     from morv.infra.rfq_pricing import quote_amounts
-    if terms.unmodeled_conditions.strip() or any(line.unit_price is None for line in lines):
+    if terms.unmodeled_conditions.strip() or any(line.unit_price is None or not line.quantity_known for line in lines):
         return None
     try:
         return quote_amounts(tuple(lines), terms, tuple(line.available_qty for line in lines)).payable
@@ -86,7 +86,8 @@ def list_offers(con, by, *, query='', state='offered', limit=300, offset=0, incl
     where, params = _scope(state, query, words=words, **target)
     rows = con.execute("SELECT s.id,p.name,q.supplier_reference,q.issued_on,q.expires_on,q.state,q.id,"
         "q.revision_no,r.request_id,(SELECT count(*) FROM supplier_quote_lines WHERE quote_revision_id=q.id),"
-        "(SELECT coalesce(sum(available_qty),0) FROM supplier_quote_lines WHERE quote_revision_id=q.id) "
+        "(SELECT CASE WHEN min(coalesce(json_extract(data_json,'$.quantity_known'),1))=0 THEN NULL "
+        "ELSE coalesce(sum(available_qty),0) END FROM supplier_quote_lines WHERE quote_revision_id=q.id) "
         + _FROM + "LEFT JOIN rfq_revisions r ON r.id=q.rfq_revision_id WHERE " + where +
         " ORDER BY s.id DESC LIMIT ? OFFSET ?", (*params, limit, offset)).fetchall()
     if not rows or not include_totals:
@@ -102,6 +103,29 @@ def list_offers(con, by, *, query='', state='offered', limit=300, offset=0, incl
         f'SELECT id,terms_json FROM supplier_quote_revisions WHERE id IN ({slots})', revisions)}
     return [(*row, len({line.offered_item_id for line in lines[row[6]]}),
              offer_total(lines[row[6]], terms[row[6]])) for row in rows]
+
+
+def duplicate_candidates(con, by, supplier_id, terms, lines, *, exclude_offer_id=None):
+    """Warn about equal latest active offers; explicit user choice still controls saving."""
+    rfq._require(con, by, 'purchases.rfq.view')
+    integer(supplier_id, 'المورد', 1)
+    wanted = offer_content_key(terms, lines)
+    rows = con.execute("SELECT s.id,q.id,q.supplier_reference,q.terms_json FROM supplier_quotes s "
+                       "JOIN supplier_quote_revisions q ON q.quote_id=s.id "
+                       "WHERE s.supplier_id=? AND s.legacy_rfq_revision_id IS NULL AND q.sealed=1 "
+                       "AND q.state='offered' AND q.terms_json=? AND q.id=(SELECT n.id FROM supplier_quote_revisions n "
+                       "WHERE n.quote_id=s.id AND n.sealed=1 ORDER BY n.revision_no DESC LIMIT 1) "
+                       "AND (SELECT count(*) FROM supplier_quote_lines WHERE quote_revision_id=q.id)=? "
+                       "ORDER BY q.id DESC", (supplier_id, wanted[0], len(lines))).fetchall()
+    result = []
+    for offer_id, revision, reference, raw_terms in rows:
+        if offer_id == exclude_offer_id:
+            continue
+        existing = tuple(decode_line(raw) for (raw,) in con.execute(
+            'SELECT data_json FROM supplier_quote_lines WHERE quote_revision_id=?', (revision,)))
+        if offer_content_key(decode_terms(raw_terms), existing) == wanted:
+            result.append((offer_id, revision, reference))
+    return tuple(result)
 
 
 def offers_for_item(con, by, item_id, *, state='offered'):
@@ -236,9 +260,14 @@ def get_offer(con, by, offer_id, *, revision_id=None):
     result = rfq.get_quote(con, by, row[0])
     rows = con.execute('SELECT l.id,l.lot_id,l.item_snapshot FROM supplier_quote_lines l '
                        'WHERE l.quote_revision_id=? ORDER BY l.line_no', (row[0],)).fetchall()
+    details = []
+    for (lid, lot, snapshot), line in zip(rows, result['lines'], strict=True):
+        balance = rfq_identity.balance(con, by, lot)
+        if not line.quantity_known:
+            balance.update(available=None, verified=False)
+        details.append(dict(id=lid, lot_id=lot, item=json.loads(snapshot), balance=balance))
     result.update(offer_id=offer_id,request_id=row[1],independence_reference=row[2],supplier_name=row[3],
-                  line_details=[dict(id=lid,lot_id=lot,item=json.loads(snapshot),
-                                     balance=rfq_identity.balance(con,by,lot)) for lid,lot,snapshot in rows])
+                  line_details=details)
     return result
 
 
@@ -269,13 +298,14 @@ def reuse_items(con, by, offer_id, revision_id):
     if not row or row[0] != revision_id:
         raise RfqError('تغير إصدار العرض؛ أعد البحث واختره من جديد')
     grouped = {}
-    for iid, name, qty, active, kind in con.execute(
-            'SELECT i.id,i.name,l.available_qty,i.active,i.kind FROM supplier_quote_lines l '
+    for iid, name, qty, known, active, kind in con.execute(
+            "SELECT i.id,i.name,l.available_qty,coalesce(json_extract(l.data_json,'$.quantity_known'),1),i.active,i.kind "
+            'FROM supplier_quote_lines l '
             'JOIN items i ON i.id=l.offered_item_id WHERE l.quote_revision_id=? ORDER BY l.line_no',
             (revision_id,)):
         previous = grouped.get(iid)
-        grouped[iid] = (iid, name, qty + (previous[2] if previous else 0),
-                        bool(active) and kind in item_kinds.STOCKED)
+        total = qty + (previous[2] if previous else 0) if known and (not previous or previous[2] is not None) else None
+        grouped[iid] = (iid, name, total, bool(active) and kind in item_kinds.STOCKED)
     return tuple(grouped.values())
 
 

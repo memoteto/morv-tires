@@ -30,6 +30,7 @@ class Row:
     price: int | None
     note: str
     blocked: bool
+    quantity_known: bool = True
 
 
 class CompareModel(QAbstractTableModel):
@@ -65,7 +66,7 @@ class CompareModel(QAbstractTableModel):
             return row.note or None
         if role != Qt.ItemDataRole.DisplayRole:
             return None
-        return (row.supplier, row.item, ltr(str(row.available)), ltr(fmt(row.price)) if row.price else "—",
+        return (row.supplier, row.item, (ltr(str(row.available)) if row.quantity_known else "غير محددة"), ltr(fmt(row.price)) if row.price else "—",
                 ltr(str(qty)), row.note)[col]
 
     def flags(self, index):
@@ -175,7 +176,7 @@ class CompareDialog(DocumentTableDialog):
                 if need and line.offered_item_id != need.item_id:
                     item += " — بديل"
                 rows.append(Row(oi, li, offer.name, item, line.available_qty, line.unit_price,
-                                " · ".join(blocked + notes), hard))
+                                " · ".join(blocked + notes), hard, line.quantity_known))
         return rows
 
     def _build_compare_view(self):

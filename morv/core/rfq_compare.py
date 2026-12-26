@@ -102,7 +102,9 @@ def line_issues(need: Need, line: QuoteLine, terms: QuoteTerms) -> list[Issue]:
         issues.append(Issue('اشتراطات نصية تحتاج مراجعة يدوية', False))
     if line.unit_price is None:
         issues.append(Issue("سعر غير مقدم", True))
-    if line.available_qty <= 0:
+    if not line.quantity_known:
+        issues.append(Issue("كمية العرض غير محددة", True))
+    elif line.available_qty <= 0:
         issues.append(Issue("لا كمية متاحة", True))
     if terms.price_mode != "none" and (line.tax_rate_bp is None or line.deductible is None):
         issues.append(Issue("نسبة الضريبة أو قابلية خصمها غير محددة", True))

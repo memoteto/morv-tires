@@ -107,9 +107,10 @@ class InvoiceWorkspace(QWidget):
     """Keep approval outside scroll areas; stack the same content when the width is limited."""
 
     def __init__(self, primary, summary, footer, *, spacing, content_margins=(0, 0, 0, 0),
-                 line_table=None, fill_summary=False):
+                 line_table=None, fill_summary=False, full_width=False):
         super().__init__()
         self.fill_summary = fill_summary
+        self.full_width = full_width
         self.primary, self.summary, self.footer = primary, summary, footer
         self.line_table = line_table
         self.summary.setObjectName("invoiceSummaryBody")
@@ -194,9 +195,10 @@ class InvoiceWorkspace(QWidget):
         if self.line_table is not None:
             # Reserve summary and card chrome before choosing the line table layout.
             overhead = max(0, left - self.line_table.minimumSizeHint().width())
-            self.line_table.set_discount_budget(max(0, available - right - self.grid.horizontalSpacing() - overhead))
+            reserve = 0 if self.full_width else right + self.grid.horizontalSpacing()
+            self.line_table.set_discount_budget(max(0, available - reserve - overhead))
             left, right = self._column_minima()
-        columns = 2 if available >= left + right + self.grid.horizontalSpacing() else 1
+        columns = 2 if not self.full_width and available >= left + right + self.grid.horizontalSpacing() else 1
         if columns != self.columns:
             focus = self.focusWidget()
             restore_focus = focus is not None and self.summary.isAncestorOf(focus)
