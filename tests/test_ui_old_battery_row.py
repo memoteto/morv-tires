@@ -59,7 +59,7 @@ class OldBatteryRowTest(unittest.TestCase):
                      for t in ("sales", "sale_trade_ins", "journal_entries"))
 
     def fill(self, page, value="600", qty=1, description=""):
-        page.old_battery.qty.setValue(qty)
+        page.old_battery.qty.setText(str(qty))
         page.old_battery.unit_value.setText(value)
         page.old_battery.description.setText(description)
 
@@ -348,7 +348,7 @@ class OldBatteryRowTest(unittest.TestCase):
                                           ).fetchone()[0], 0)
         page._add_row(self.tire, "tire", "إطار وهمي")
         page._rows[0]["price_edit"].setText("1500.00")
-        page.old_tire.qty.setValue(2)
+        page.old_tire.qty.setText("2")
         page.old_tire.unit_value.setText("100")
         self.assertEqual(page.old_tire.total_label.text(), ltr("200.00"))
         self.assertEqual(page.trade_in.value(), 20000)
@@ -389,6 +389,73 @@ class OldBatteryRowTest(unittest.TestCase):
         self.assertTrue(page.old_tire.isHidden())
         self.assertTrue(page.has_draft())
         self.assertTrue(page.old_tire.is_empty())
+
+    def type_text(self, edit, text):
+        edit.clear()
+        edit.setFocus()
+        for char in text:                                   # one insert per character, as typing or pasting does
+            edit.insert(char)
+
+    def test_a_typed_count_is_never_reshaped_and_an_invalid_one_refuses_the_post_keeping_the_draft(self):
+        for typed in ("1.5", "-2", "+2", "2,5", "1_0", "٢٫٥", "abc", "0", "1001", ""):
+            for kind in ("battery", "tire"):
+                with self.subTest(typed=typed, kind=kind):
+                    page = self.page(battery=False)
+                    page._add_row(self.tire, "tire", "إطار وهمي")
+                    page._add_row(self.battery, "battery", "بطارية وهمية")
+                    page._rows[0]["price_edit"].setText("1500.00")
+                    page._rows[1]["price_edit"].setText("3000.00")
+                    row = page.old_tire if kind == "tire" else page.old_battery
+                    row.unit_value.setText("100")
+                    self.type_text(row.qty, typed)
+                    self.assertEqual(row.qty.text(), typed)                       # what was typed is what is there
+                    self.assertEqual(row.qty.property("invalid"), bool(typed) and typed not in ("0", "1001"))
+                    before = self.counts()
+                    with self.answer("none"):
+                        page.post()
+                    self.assertIsNone(page.posted)
+                    self.assertEqual(self.counts(), before)
+                    self.assertTrue(any(word in page.notice.text() for word in ("الكمية", "العدد")), page.notice.text())
+                    self.assertEqual(row.unit_value.text(), "100")                # the draft is kept
+                    self.assertEqual(len(page._rows), 2)
+
+    def test_an_arabic_indic_count_is_read_through_the_central_parser(self):
+        page = self.page()
+        page._rows[0]["price_edit"].setText("3000.00")
+        page.old_battery.unit_value.setText("100")
+        self.type_text(page.old_battery.qty, "٣")
+        self.assertEqual([(i.qty, i.value) for i in page.trade_in.all_items()], [(3, 30000)])
+
+    def test_the_old_goods_dialogs_refuse_a_decimal_count_too(self):
+        from morv.core.old_goods import OldGoodsError
+        from morv.infra import old_goods
+        from morv.ui.trade_in_dialog import OldGoodsSellDialog, TradeInDialog
+        dialog = own_widget(self, TradeInDialog(300000, []))
+        row = dialog._rows[0]
+        row["value"].setText("100")
+        self.type_text(row["qty"], "1.5")
+        self.assertEqual(row["qty"].text(), "1.5")
+        with self.assertRaises(OldGoodsError):
+            dialog._read()
+        dialog.save()
+        self.assertEqual(dialog.items, [])
+        self.assertTrue(dialog.notice.text())
+        self.type_text(row["qty"], "2")
+        self.assertEqual([i.qty for i in dialog._read()], [2])
+        from morv.core.sales_rules import Payment
+        from morv.infra import sales
+        from morv.infra.sales import SaleLineIn
+        from morv.core.old_goods import TradeIn
+        sales.post_sale(self.con, self.admin, request_key="sale-key-og01", customer_id=None, sale_date="2026-11-10",
+                        lines=[SaleLineIn(self.acc, 1, 10000)], payments=[Payment("cash", 6000, received=6000)],
+                        trade_ins=[TradeIn("tire", "إطار قديم", 4, 4000)])
+        sell = own_widget(self, OldGoodsSellDialog(self.session, old_goods.stock(self.con)[0]))
+        sell.price.setText("15")
+        self.type_text(sell.qty, "1.5")
+        sell.save()
+        self.assertIsNone(sell.posted)
+        self.assertEqual(sell.qty.text(), "1.5")
+        self.assertEqual(self.con.execute("SELECT count(*) FROM old_goods_sales").fetchone()[0], 0)
 
     def test_clearing_the_row_removes_the_old_goods_and_a_draft_with_old_goods_is_dirty(self):
         page = self.page()

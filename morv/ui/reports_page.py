@@ -20,6 +20,7 @@ from morv.ui.widgets import DateEdit, Notice, muted, space_button_icon
 from morv.ui.workers import run_async
 
 _INDENT = {"head": "", "line": "    ", "total": "", "grand": ""}
+WIDE_REPORT_COLUMNS, WIDE_REPORT_MIN_SECTION = 10, 60
 CUSTOM = "custom"
 COMPARABLE = ("income", "sales_profit", "purchases")
 
@@ -353,14 +354,23 @@ class ReportsPage(ListPage):
         if self.cache_column_widths and schema == self._column_schema:
             return
         cols = []
+        wide = len(table.headers) > WIDE_REPORT_COLUMNS
         for i, (header, kind) in enumerate(zip(table.headers, table.kinds, strict=True)):
             pad = i == table.stretch and indent
+            if wide and len(header.split()) >= 3:       # a long heading wraps so its narrow figures keep their room
+                head, _, last = header.rpartition(" ")
+                header = f"{head}\n{last}"
             cols.append((header, lambda r, i=i, k=kind, pad=pad: (_INDENT[r[1]] if pad else "") + _cell_text(r[2][i], k)))
         self.model.beginResetModel()
         self.model.columns = cols
         self.model.rows = []
         self.model.endResetModel()
         self._column_schema = schema
+        header = self.view.horizontalHeader()
+        self._default_min_section = getattr(self, "_default_min_section", header.minimumSectionSize())
+        # Qt's default 90 px floor would squeeze the stretch column of a wide report below its content.
+        header.setMinimumSectionSize(WIDE_REPORT_MIN_SECTION if len(table.headers) > WIDE_REPORT_COLUMNS
+                                     else self._default_min_section)
         self._configure_column_sizing(table.stretch)
 
     def _on_fetch_done(self, rows, err, keep_id, gen) -> None:

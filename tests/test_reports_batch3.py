@@ -75,7 +75,7 @@ class DailySalesTest(_Shop):
                         lines=[SaleLineIn(self.tire, 1, 300000)], payments=[Payment("cash", 240000, received=240000)],
                         trade_ins=[TradeIn("battery", "بطارية قديمة", 2, 60000)])
         t = reports.daily_sales(self.con, "2026-11-01", "2026-11-30")
-        self.assertEqual(t.headers[-3:], ("قديم مستلم", "قديم مردود", "صافي القديم المستلم"))
+        self.assertEqual(t.headers[-3:], ("قديم مستلم", "قديم مردود", "صافي القديم"))
         rows = {cells[0]: cells for kind, cells in t.rows if kind == "line"}
         day = rows["2026-11-15"]
         self.assertEqual((day[2], day[5], day[6], day[7], day[8]), (300000, 240000, 0, 0, 60000))
