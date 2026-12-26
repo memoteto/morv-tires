@@ -13,7 +13,7 @@ runs:
       env:
         PACKAGES: ${{ inputs.packages }}
       run: echo "value=apt-debs-${ImageVersion:-none}-$(echo $PACKAGES | tr ' ' '-')" >> "$GITHUB_OUTPUT"
-    - uses: actions/cache@v4
+    - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
         path: ~/apt-debs
         key: ${{ steps.key.outputs.value }}
