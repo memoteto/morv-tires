@@ -367,7 +367,7 @@ class PurchaseForm(QWidget):
         primary = QWidget()
         main_col = QVBoxLayout(primary)
         main_col.setContentsMargins(0, 0, 0, 0)
-        main_col.setSpacing(14)
+        main_col.setSpacing(LAYOUT["compact_card_gap"])
 
         # ---- Card 1: Supplier & invoice header ----
         box, body, head = section_card(None, "suppliers", compact=True)
@@ -410,7 +410,7 @@ class PurchaseForm(QWidget):
 
         # ---- Card 2: Invoice lines ----
         # Item search takes the place of a title; picking a result adds it straight to the lines below
-        ibox, ibody, ihead_w = section_card(None, None)
+        ibox, ibody, ihead_w = section_card(None, None, compact=True)
         ihead_w.setSpacing(8)
         self.item_search = ItemSearch(self, lambda: item_kinds.STOCKED)
         self._item_popup = self.item_search.popup

@@ -324,21 +324,11 @@ class OldBatteryRowTest(unittest.TestCase):
         page.post()
         self.assertIsNotNone(page.posted, self.refused)
 
-    def test_manual_entry_action_opens_the_row_of_a_category_on_the_invoice(self):
-        page = self.page()
-        self.assertTrue(page.old_battery.isHidden())
-        page._open_old_goods_entry()                                       # what the search-box action calls
-        self.assertFalse(page.old_battery.isHidden())
-        self.assertTrue(page.old_tire.isHidden())                          # no tire on the invoice, so no tire row
-        self.fill(page, "400", description="بطارية 65")
-        page._place_old_goods_rows()
-        self.assertFalse(page.old_battery.isHidden())                      # data keeps the row visible
-        page.old_battery.clear()
-        page._place_old_goods_rows()
-        self.assertTrue(page.old_battery.isHidden())
-        bare = self.page(battery=False)
-        with mock.patch.object(bare.trade_in, "open_dialog") as dialog:
-            bare._open_old_goods_entry()                                   # nothing to attach a row to: the old dialog
+    def test_old_entry_action_still_offers_any_kind_whatever_is_on_the_invoice(self):
+        page = self.page()                                                 # a battery only: a tire can still be received
+        self.assertEqual(page.item_search.extra[0], "قديم")
+        with mock.patch.object(page.trade_in, "open_dialog") as dialog:
+            page.item_search.extra[2]()
         dialog.assert_called_once()
 
     def test_old_tire_row_sits_under_the_last_tire_line_and_is_the_same_component(self):

@@ -130,7 +130,7 @@ class PosPage(QWidget):
 
     def _build_right_column(self) -> QVBoxLayout:
         col = QVBoxLayout()
-        col.setSpacing(16)
+        col.setSpacing(tokens.LAYOUT["compact_card_gap"])
         col.addWidget(self._invoice_card())
         col.addWidget(self._items_card(), 1)
         return col
@@ -197,7 +197,7 @@ class PosPage(QWidget):
 
     def _items_card(self) -> QFrame:
         # The search takes the place of a title: search, shortcut, kind filters and quick action share the header
-        box, body, head = section_card(None, None)
+        box, body, head = section_card(None, None, compact=True)
         head.setSpacing(10)
         self.item_search = ItemSearch(
             self, lambda: (self._kind,) if self._kind else
@@ -499,18 +499,7 @@ class PosPage(QWidget):
                 and users.permission_limit(self.session.con, self.session.user, old_goods.PERMISSION) != 0)
 
     def _old_goods_entry(self) -> tuple:
-        return OLD_GOODS_KEYWORD, "استلام قديم (بطارية أو إطار) من العميل", self._open_old_goods_entry
-
-    def _open_old_goods_entry(self) -> None:
-        """Manual registration: open the row of each category present on the invoice, else the old dialog."""
-        rows = [row for row in self._old_rows() if any(r["kind"] == row.category for r in self._rows)]
-        if not rows:
-            self.trade_in.open_dialog()
-            return
-        for row in rows:
-            row.request()
-        self._place_old_goods_rows()
-        rows[0].unit_value.setFocus()
+        return OLD_GOODS_KEYWORD, "استلام قديم (بطارية أو إطار) من العميل", lambda: self.trade_in.open_dialog()
 
     def _sync_trade_in_right(self) -> None:
         """Re-read the valuation right and cap so a manager's grant or revoke applies without a restart."""
@@ -1300,7 +1289,7 @@ class PosPage(QWidget):
         if moved or quantity_changed:
             self._renumber()
             self._on_row_changed()
-            self._fail("تغيّر سعر أو كمية أو توزيع الدفعات على بعض الأصناف؛ راجع السطور ثم اعتمد مرة أخرى.")
+            self._fail("تغيّر سعر أو كمية أو توزيع الدفعات على بعض الأصناف؛ راجع الأصناف ثم اعتمد مرة أخرى.")
             return
         lines, err = self._validate_lines()
         if err:

@@ -182,3 +182,15 @@ class SharedPartyDetailsTest(PosFixture):
             self.assertEqual(spin.value(), before + 1)
             stepper.minus.click()
             self.assertEqual(spin.value(), before)
+
+    def test_items_cards_have_no_title_and_search_sits_in_their_header(self):
+        from PySide6.QtWidgets import QLabel
+        sale = self.page()
+        p, _sid = self.purchase()
+        for page, old_title in ((sale, "الأصناف والخدمات"), (p, "الأصناف المستلمة")):
+            texts = {label.text() for label in page.findChildren(QLabel)}
+            self.assertNotIn(old_title, texts)
+            card = page.item_search.parentWidget()
+            while card is not None and card.objectName() != "cardHead":
+                card = card.parentWidget()
+            self.assertIsNotNone(card, "the search belongs to the card header")

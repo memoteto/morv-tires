@@ -148,7 +148,11 @@ def section_card(title: str | None, icon_name: str | None, *, compact=False) -> 
     head_w = QWidget()
     head_w.setObjectName("cardHead")
     head = QHBoxLayout(head_w)
-    head.setContentsMargins(18, 12, 18, 12)
+    if compact:
+        head.setContentsMargins(tokens.LAYOUT["compact_card_padding_x"], tokens.LAYOUT["compact_card_head_y"],
+                                tokens.LAYOUT["compact_card_padding_x"], tokens.LAYOUT["compact_card_head_y"])
+    else:
+        head.setContentsMargins(18, 12, 18, 12)
     head.setSpacing(8)
     if icon_name:
         ic = QLabel()
