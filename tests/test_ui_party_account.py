@@ -199,6 +199,24 @@ class PartyAccountUiTest(unittest.TestCase):
                     dlg.close()
         self.assertEqual(tuple(f.con.iterdump()), before)
 
+    def test_installment_statement_names_an_entry_without_a_document(self):
+        from morv.infra import ledger
+        from morv.infra.db.connection import transaction
+        from morv.ui.party_account_dialog import PartyAccountDialog
+
+        f = self.fixture
+        with transaction(f.con):
+            entry = ledger.post_entry(f.con, f.admin, f.day, "manual", 901, "قيد يدوي وهمي",
+                                      [("1320", 25000, 0), ("4130", 0, 25000)])
+        dlg = own_widget(self, PartyAccountDialog(self.session, "customer", f.customer, "Test"))
+        dlg.show()
+        _settle(self.app)
+        self.assertNotIn("غير منسوب", dlg.notice.text())
+        dlg.mode_filter.setCurrentIndex(dlg.mode_filter.findData("1320"))
+        _settle(self.app)
+        self.assertIn("غير منسوب إلى مستند", dlg.notice.text())
+        self.assertIn(str(entry), dlg.notice.text())
+
     def test_pending_history_fit_is_destroyed_with_each_closed_account(self):
         from shiboken6 import isValid
 
