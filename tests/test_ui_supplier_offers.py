@@ -1584,6 +1584,34 @@ class IncomingUiTest(unittest.TestCase):
         self.assertEqual(current['line_details'][0]['balance'],before)
         self.assertEqual(rfq.get_quote(self.f.con,self.f.by,saved.revision_id)['lines'][0].available_qty,10)
 
+    def test_inline_unknown_quantity_uses_central_whole_number_validation(self):
+        from morv.core.rfq import QuoteLine
+        from morv.infra import rfq, supplier_offers
+        iid = self.f.f.items[0]
+        saved = rfq.save_quote(self.f.con, self.f.by, **self.f.args(
+            lines=(QuoteLine(None, 'unknown-edit', 0, 250000, offered_item_id=iid, quantity_known=False),)))
+        window = self.dialog(saved.revision_id)
+        model = window.line_model
+        qty = model.index(0, 1)
+        self.assertTrue(model.setData(qty, ''))
+        self.assertFalse(window.lines[0].quantity_known)
+        for invalid in ('1_0', '+2', '1.5', '-2'):
+            with self.subTest(invalid=invalid):
+                self.assertFalse(model.setData(qty, invalid))
+                self.assertFalse(window.lines[0].quantity_known)
+                self.assertEqual(window.lines[0].available_qty, 0)
+                self.assertTrue(model.has_invalid())
+        self.assertTrue(model.setData(qty, ''))
+        self.assertFalse(model.has_invalid())
+        self.assertFalse(window.lines[0].quantity_known)
+        self.assertTrue(model.setData(qty, '٣'))
+        self.assertEqual(window.lines[0].available_qty, 3)
+        self.assertTrue(window.lines[0].quantity_known)
+        self.assertFalse(model.has_invalid())
+        current = supplier_offers.get_offer(self.f.con, self.f.by, saved.offer_id)
+        self.assertFalse(current['lines'][0].quantity_known)
+        self.assertEqual(current['lines'][0].available_qty, 0)
+
     def test_inline_saved_offer_price_quantity_and_cancelled_confirmation(self):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest

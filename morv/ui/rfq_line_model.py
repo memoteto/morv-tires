@@ -6,7 +6,7 @@ from PySide6.QtCore import Qt
 from morv.core.money import fmt, parse_money
 from morv.ui.document_table import DocumentEditor
 from morv.ui.table_model import TupleModel
-from morv.ui.widgets import ltr_edit
+from morv.ui.widgets import ltr_edit, whole_number
 
 
 class QuoteDraftModel(TupleModel):
@@ -39,8 +39,11 @@ class QuoteDraftModel(TupleModel):
         key = (line.lot_key, column)
         try:
             value = str(value).strip()
-            edited = replace(line, available_qty=int(value), quantity_known=True) if column==1 else replace(
-                line, unit_price=parse_money(value) if value else None)
+            if column == 1:
+                edited = line if not value and not line.quantity_known else replace(
+                    line, available_qty=whole_number(value), quantity_known=True)
+            else:
+                edited = replace(line, unit_price=parse_money(value) if value else None)
             edited.validate()
         except ValueError as error:
             self.invalid.add(key)
