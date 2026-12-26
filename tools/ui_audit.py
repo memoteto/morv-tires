@@ -2755,7 +2755,7 @@ def benchmark_documents(out: Path):
             from types import SimpleNamespace
             from morv.infra import opening_balances
             from morv.infra.opening_balances import OpeningLine
-            from morv.infra.stock_adjustments import AdjustLine
+            from morv.infra.stock_adjustments import AdjustLine, Priced
             from morv.ui.opening_dialogs import OpeningBalancesDialog
             from morv.ui.stock_adjustment_dialogs import StockAdjustmentDialog
 
@@ -2764,7 +2764,8 @@ def benchmark_documents(out: Path):
                 items = [(i, f"IT-{i}", "اسم صنف عربي طويل لاختبار العرض", 100)
                          for i in range(max(1, count))]
                 loss_lines = [AdjustLine(i, "loss", 1) for i in range(count)]
-                priced = [SimpleNamespace(line=line, value=10000, cost_source="fifo", released=()) for line in loss_lines]
+                priced = [Priced(line, 10000, "fifo", None, None, ((i + 1, 1, 10000),), {}, None)
+                          for i, line in enumerate(loss_lines)]
                 opening_lines = [OpeningLine("customer", 10000, customer_id=i + 1) for i in range(count)]
                 quote = SimpleNamespace(planned=[SimpleNamespace(side="asset", line=line) for line in opening_lines],
                                         assets=count * 10000, liabilities=0, equity=0, difference=count * 10000)
