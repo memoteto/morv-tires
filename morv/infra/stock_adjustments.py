@@ -5,7 +5,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date
 
-from morv.core import costing, item_kinds
+from morv.core import item_kinds
 from morv.core import dot as dotmod
 from morv.infra import inventory, inventory_writedowns, ledger
 from morv.infra.db.connection import transaction
@@ -106,7 +106,7 @@ def _gain_cost(con, i: int, ln: AdjustLine) -> tuple:
     return ln.manual_unit_cost, "manual", None
 
 
-def _price(con, i: int, ln: AdjustLine) -> Priced:
+def _price(con, i: int, ln: AdjustLine, day: str) -> Priced:
     kind = con.execute("SELECT kind FROM items WHERE id=?", (ln.item_id,)).fetchone()
     if not kind or kind[0] not in inventory.COGS_ACCOUNTS:
         raise StockAdjustError(f"السطر {i}: صنف غير موجود أو غير مخزّن")
@@ -123,20 +123,28 @@ def _price(con, i: int, ln: AdjustLine) -> Priced:
                                                           ln.source_lot_id, ln.manual_unit_cost))
         return Priced(ln, unit * ln.qty, source, lot, unit, (), {}, d)
     try:
-        suggested = inventory.suggest_lots(con, ln.item_id, ln.qty)
-        lots = inventory._check_picks(con, ln.item_id, ln.qty, ln.picks) if ln.picks else suggested
-        layers = inventory.open_layers(con, ln.item_id)
-        alloc = costing.plan_fifo([row[:3] for row in layers], ln.qty)
-    except (inventory.StockError, costing.InsufficientStock) as e:
+        inventory.suggest_lots(con, ln.item_id, ln.qty)
+        suggested = inventory.suggest_lots(con, ln.item_id, ln.qty, day)
+        lots = inventory.check_picks(con, ln.item_id, ln.qty, ln.picks, day) if ln.picks else suggested
+        layers, alloc = inventory.dated_fifo(con, ln.item_id, ln.qty, day)
+    except inventory.StockError as e:
         raise StockAdjustError(f"السطر {i}: {e}") from e
     return Priced(ln, sum(c for _, _, c in alloc), "fifo", None, None, tuple(alloc), lots, None,
                   tuple(inventory.plan_release(layers, alloc)))
 
 
-def preview(con: sqlite3.Connection, by, lines: list) -> list:
+def _day(adjust_date: str | None) -> str:
+    try:
+        return ledger.valid_date(adjust_date or date.today().isoformat(), "تاريخ التسوية")
+    except ledger.LedgerError as e:
+        raise StockAdjustError(str(e)) from e
+
+
+def preview(con: sqlite3.Connection, by, lines: list, adjust_date: str | None = None) -> list:
     """What a post would book, with no write: one Priced per line, for review before approval."""
     require(con, by, "stock.adjust", StockAdjustError)
-    return [_price(con, i, ln) for i, ln in enumerate(_shape(lines), start=1)]
+    day = _day(adjust_date)
+    return [_price(con, i, ln, day) for i, ln in enumerate(_shape(lines), start=1)]
 
 
 def _digest(kind, day, reason, lines) -> str:
@@ -270,10 +278,7 @@ def post_adjustment(con: sqlite3.Connection, by, *, request_key: str, adjust_dat
     reason = (reason or "").strip()
     if len(reason) < 3:
         raise StockAdjustError("سبب التسوية مطلوب")
-    try:
-        day = ledger.valid_date(adjust_date or date.today().isoformat(), "تاريخ التسوية")
-    except ledger.LedgerError as e:
-        raise StockAdjustError(str(e)) from e
+    day = _day(adjust_date)
     shaped = _shape(lines)
     digest = _digest("adjustment", day, reason, shaped)
     with transaction(con):
@@ -284,7 +289,7 @@ def post_adjustment(con: sqlite3.Connection, by, *, request_key: str, adjust_dat
                 raise StockAdjustError("مفتاح الطلب سبق استخدامه لتسوية بمحتوى مختلف")
             g, lo = _totals(con, old[0])
             return PostedAdjustment(old[0], old[1], g, lo, True)
-        priced = [_price(con, i, ln) for i, ln in enumerate(shaped, start=1)]
+        priced = [_price(con, i, ln, day) for i, ln in enumerate(shaped, start=1)]
         gain, loss, released = _amounts(priced)
         adj_id, number = _new_header(con, by, key, digest, "adjustment", day, reason, None, "تسوية جرد", gain, loss,
                                      released)

@@ -47,9 +47,9 @@ def available_lots(con, item_id: int) -> list:
                        "WHERE item_id=? AND qty_on_hand > 0 " + _LOT_ORDER, (item_id,)).fetchall()
 
 
-def check_picks(con, item_id: int, qty: int, picks: dict) -> dict:
+def check_picks(con, item_id: int, qty: int, picks: dict, day: str | None = None) -> dict:
     """Public gate over the issue path's own validation, so no caller re-implements it."""
-    return _check_picks(con, item_id, qty, picks)
+    return _check_picks(con, item_id, qty, picks, day)
 
 
 def _shortage(con, item_id: int, e: costing.InsufficientStock, day: str | None = None) -> StockError:
@@ -81,7 +81,7 @@ def suggest_lots(con, item_id: int, qty: int, day: str | None = None) -> dict:
         raise _shortage(con, item_id, e, day) from e
 
 
-def _dated_fifo(con, item_id: int, qty: int, day: str) -> tuple[list, list]:
+def dated_fifo(con, item_id: int, qty: int, day: str) -> tuple[list, list]:
     """(open layers, FIFO plan) of the day; a layer valued after it is refused, not skipped."""
     layers = open_layers(con, item_id)
     free = stock_asof.free_on(con, item_id, day)
@@ -89,14 +89,27 @@ def _dated_fifo(con, item_id: int, qty: int, day: str) -> tuple[list, list]:
         alloc = costing.plan_fifo([(*row[:3], free.get(row[0], 0)) for row in layers], qty)
     except costing.InsufficientStock as e:
         raise _shortage(con, item_id, e, day) from e
-    # The write-down measured the quantity and cost of its date; an earlier issue would release it before it existed.
-    if has_table(con, "inventory_writedowns"):
-        for layer_id, _q, _c in alloc:
-            valued = inventory_writedowns.last_valuation(con, layer_id)
-            if valued and valued > day:
-                raise StockError(f"قُيّمت تكلفة مخزون هذا الصنف بتاريخ {ltr(valued)}؛ لا يُصرف منه بتاريخ سابق "
-                                 f"({ltr(day)}). سجّل العملية بتاريخ {ltr(valued)} أو بعده")
+    for layer_id, _q, _c in alloc:
+        require_not_valued_after(con, layer_id, day)
     return layers, alloc
+
+
+def require_not_valued_after(con, layer_id: int, day: str) -> None:
+    """A write-down measured its layer on its date; an earlier-dated issue is refused."""
+    if has_table(con, "inventory_writedowns"):
+        valued = inventory_writedowns.last_valuation(con, layer_id)
+        if valued and valued > day:
+            raise StockError(f"قُيّمت تكلفة مخزون هذا الصنف بتاريخ {ltr(valued)}؛ لا يُصرف منه بتاريخ سابق "
+                             f"({ltr(day)}). سجّل العملية بتاريخ {ltr(valued)} أو بعده")
+
+
+def require_layer_free(con, item_id: int, layer_id: int, lot_id: int, qty: int, day: str) -> None:
+    """A document naming its layer and lot takes only what both held on every day from its date."""
+    held = min(stock_asof.free_on(con, item_id, day).get(layer_id, 0),
+               stock_asof.free_on(con, item_id, day, lots=True).get(lot_id, 0))
+    if qty > held:
+        raise _shortage(con, item_id, costing.InsufficientStock("short", qty, held), day)
+    require_not_valued_after(con, layer_id, day)
 
 
 def issue(con: sqlite3.Connection, by, item_id: int, qty: int, *, source_type: str, source_id: int,
@@ -185,7 +198,7 @@ def issue_in_tx(con: sqlite3.Connection, by, item_id: int, qty: int, *, source_t
             raise StockError("لا تملك صلاحية اختيار دفعة غير الأقدم")
         if len((reason or "").strip()) < 3:
             raise StockError("اختيار دفعة غير الأقدم يحتاج سببًا مسجلًا")
-    layers, alloc = _dated_fifo(con, item_id, qty, day)
+    layers, alloc = dated_fifo(con, item_id, qty, day)
     cost_total = sum(c for _, _, c in alloc)
     released = plan_release(layers, alloc)
     issue_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM stock_issues").fetchone()[0]

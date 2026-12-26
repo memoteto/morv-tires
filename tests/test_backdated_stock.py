@@ -2,9 +2,11 @@
 from morv.core.sales_rules import Payment
 from morv.core.text import ltr
 from morv.infra import defective_disposals as dd
-from morv.infra import inventory, ledger, period_lock, purchasing, sale_returns, sales, stock_adjustments, stock_asof
+from morv.infra import (inventory, ledger, period_lock, purchase_returns, purchasing, sale_returns, sales,
+                        stock_adjustments, stock_asof)
 from morv.infra import inventory_writedowns as writedowns
 from morv.infra.defective_disposals import DefectiveError
+from morv.infra.purchase_returns import PurchaseReturnError, ReturnLine
 from morv.infra.purchasing import PurchaseLine
 from morv.infra.sale_returns import ReturnLineIn
 from morv.infra.sales import SaleError, SaleLineIn
@@ -140,8 +142,81 @@ class EligibleLayerTest(_Stock):
         self.assertEqual(self.count("sales"), 0)
 
 
+class BackdatedShortageAndReturnTest(_Stock):
+    """A shortage or a supplier return dated in the past obeys the same eligibility as a back-dated sale."""
+
+    def shortage(self, qty, day):
+        return stock_adjustments.post_adjustment(self.con, self.admin, request_key=self.key("adj"), adjust_date=day,
+                                                 reason="عجز وهمي", lines=[AdjustLine(self.tire, "loss", qty)])
+
+    def give_back_to_supplier(self, line_id, qty, day):
+        return purchase_returns.post_return(self.con, self.admin, request_key=self.key("prt"), supplier_id=1,
+                                            lines=[ReturnLine(line_id, qty)], reason="مرتجع وهمي", return_date=day)
+
+    def line(self, n):
+        return self.con.execute("SELECT id FROM purchase_lines ORDER BY id LIMIT 1 OFFSET ?", (n - 1,)).fetchone()[0]
+
+    def state(self):
+        return (self.con.execute("SELECT qty_remaining, cost_remaining FROM cost_layers ORDER BY id").fetchall(),
+                self.con.execute("SELECT qty_on_hand FROM stock_lots ORDER BY id").fetchall(),
+                self.count("journal_entries"), self.count("stock_adjustments"), self.count("purchase_returns"))
+
+    def test_a_shortage_takes_the_layer_of_its_day_not_a_batch_that_arrived_later(self):
+        self.buy(5, "2026-11-20", 150000)                            # entered first, received later
+        self.buy(5, "2026-11-01", 100000)
+        self.shortage(3, "2026-11-10")
+        self.assertEqual(self.con.execute("SELECT value FROM stock_adjustment_lines").fetchone()[0], 300000)
+        self.assertEqual(self.con.execute("SELECT qty_remaining FROM cost_layers ORDER BY id").fetchall(), [(5,), (2,)])
+        self.assertEqual(inventory.reconcile(self.con), [])
+
+    def test_a_shortage_cannot_use_a_layer_a_later_sale_used_up_nor_one_received_after_it(self):
+        self.buy(5, "2026-11-01", 100000)
+        self.buy(5, "2026-11-15", 150000)
+        self.sell(5, "2026-11-20")
+        before = self.state()
+        with self.assertRaisesRegex(StockAdjustError, "2026-11-10"):
+            self.shortage(3, "2026-11-10")
+        self.assertEqual(self.state(), before)
+
+    def test_a_shortage_larger_than_what_had_arrived_is_refused(self):
+        self.buy(5, "2026-11-01")
+        self.buy(5, "2026-11-20", 150000)
+        before = self.state()
+        with self.assertRaisesRegex(StockAdjustError, "2026-11-10"):
+            self.shortage(8, "2026-11-10")
+        self.assertEqual(self.state(), before)
+
+    def test_a_shortage_on_a_day_a_layer_was_held_still_posts(self):
+        self.buy(5, "2026-11-01", 100000)
+        self.buy(5, "2026-11-15", 150000)
+        self.sell(3, "2026-11-20")
+        self.shortage(2, "2026-11-10")
+        self.assertEqual(self.con.execute("SELECT value FROM stock_adjustment_lines").fetchone()[0], 200000)
+
+    def test_a_return_cannot_take_units_a_later_sale_already_took_from_the_layer(self):
+        self.buy(10, "2026-11-01", 100000)
+        self.buy(10, "2026-11-01", 100000)
+        sold = self.sell(8, "2026-11-10")
+        line = self.con.execute("SELECT id FROM sale_lines WHERE sale_id=?", (sold.id,)).fetchone()[0]
+        sale_returns.post_return(self.con, self.admin, request_key=self.key("ret"), sale_id=sold.id,
+                                 lines=[ReturnLineIn(line, 3, "sound")], reason="سبب وهمي", refund_method="cash",
+                                 return_date="2026-11-12")
+        before = self.state()
+        with self.assertRaisesRegex(PurchaseReturnError, "2026-11-05"):
+            self.give_back_to_supplier(self.line(1), 5, "2026-11-05")
+        self.assertEqual(self.state(), before)
+        self.give_back_to_supplier(self.line(1), 2, "2026-11-05")      # what the layer held on every later day
+        self.assertEqual(inventory.reconcile(self.con), [])
+
+    def test_a_return_dated_before_the_batch_arrived_is_refused(self):
+        self.buy(5, "2026-11-20")
+        with self.assertRaises(PurchaseReturnError):
+            self.give_back_to_supplier(self.line(1), 2, "2026-11-10")
+        self.assertEqual(self.count("purchase_returns"), 0)
+
+
 class BackdatedSaleAfterWritedownTest(NrvBase):
-    """A write-down describes the layer on its date, so no earlier-dated sale may draw on it afterwards."""
+    """A write-down describes the layer on its date, so no earlier-dated sale, shortage or return may draw on it."""
 
     def value(self, day, layer):
         doc = writedowns.prepare(self.con, self.admin, request_key=f"wd-key-{day}-{layer}", valuation_date=day,
@@ -178,6 +253,33 @@ class BackdatedSaleAfterWritedownTest(NrvBase):
         with self.assertRaises(SaleError):
             self.sell(2, "sale-key-0005", day="2026-11-10")
         self.assertEqual(self.layer(self.layers[1]), (2, 260000, 0))
+
+    def shortage(self, day):
+        return stock_adjustments.post_adjustment(self.con, self.admin, request_key=f"adj-key-{day}", adjust_date=day,
+                                                 reason="عجز وهمي", lines=[AdjustLine(self.tire, "loss", 1)])
+
+    def give_back_to_supplier(self, day):
+        line = self.con.execute("SELECT purchase_line_id FROM cost_layers WHERE id=?", (self.layers[0],)).fetchone()[0]
+        return purchase_returns.post_return(self.con, self.admin, request_key=f"prt-key-{day}", supplier_id=self.sup,
+                                            lines=[ReturnLine(line, 1)], reason="مرتجع وهمي", return_date=day)
+
+    def test_a_shortage_dated_before_the_writedown_of_its_layer_is_refused(self):
+        self.value("2026-11-15", self.layers[0])
+        before = self.state()
+        with self.assertRaises(StockAdjustError) as ctx:
+            self.shortage("2026-11-10")
+        self.assertIn(ltr("2026-11-15"), str(ctx.exception))
+        self.assertEqual(self.state(), before)
+        self.shortage("2026-11-15")
+
+    def test_a_return_dated_before_the_writedown_of_its_layer_is_refused(self):
+        self.value("2026-11-15", self.layers[0])
+        before = self.state()
+        with self.assertRaises(PurchaseReturnError) as ctx:
+            self.give_back_to_supplier("2026-11-10")
+        self.assertIn(ltr("2026-11-15"), str(ctx.exception))
+        self.assertEqual(self.state(), before)
+        self.give_back_to_supplier("2026-11-15")
 
 
 class LegacyBackdatedDataTest(_Stock):

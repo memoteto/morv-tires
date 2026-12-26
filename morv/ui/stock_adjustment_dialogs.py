@@ -134,7 +134,8 @@ class StockAdjustmentDialog(DocumentDraftDialog):
             return
         self._invalidate()
         try:
-            priced = stock_adjustments.preview(self.session.con, self.session.user, self.lines)
+            priced = stock_adjustments.preview(self.session.con, self.session.user, self.lines,
+                                               self.date.text().strip())
         except (StockAdjustError, ledger.LedgerError) as e:
             self.notice.show_message(str(e))
             return
