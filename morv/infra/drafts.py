@@ -65,18 +65,26 @@ def _own(con, by, draft_id: int, kind: str | None = None) -> tuple:
     return row
 
 
-def save(con: sqlite3.Connection, by, *, kind: str, payload: dict, title: str = "",
+def save(con: sqlite3.Connection, by, *, kind: str, payload: dict, title: str = "", request_key: str | None = None,
          draft_id: int | None = None, expected_version: int | None = None) -> DraftInfo:
-    """Create a draft, or replace one the caller owns if nobody saved it since `expected_version`."""
+    """Create a draft once per request_key, or replace one the caller owns if nobody saved it since."""
     _allowed(con, by, kind)
     text, title = _json(payload), (title or "").strip()[:200]
     with transaction(con):
         if draft_id is None:
+            if not isinstance(request_key, str) or len(request_key) < 8:
+                raise DraftError("مفتاح الطلب مطلوب (8 أحرف على الأقل)")
+            old = con.execute("SELECT id, kind, payload, title, version, updated_at FROM document_drafts "
+                              "WHERE owner_id=? AND request_key=?", (by.id, request_key)).fetchone()
+            if old:
+                if (old[1], old[2]) != (kind, text):
+                    raise DraftConflict("مفتاح الطلب سبق استخدامه لمسودة مختلفة")
+                return DraftInfo(old[0], old[3], old[4], old[5])
             if con.execute("SELECT count(*) FROM document_drafts WHERE owner_id=? AND kind=?",
                            (by.id, kind)).fetchone()[0] >= MAX_PER_KIND:
                 raise DraftError("بلغ عدد المسودات الحد الأقصى؛ احذف مسودة قديمة")
-            new = con.execute("INSERT INTO document_drafts (kind, owner_id, title, payload) VALUES (?,?,?,?)",
-                              (kind, by.id, title, text)).lastrowid
+            new = con.execute("INSERT INTO document_drafts (kind, owner_id, title, payload, request_key) "
+                              "VALUES (?,?,?,?,?)", (kind, by.id, title, text, request_key)).lastrowid
             audit(con, by, "draft.create", "document_drafts", new, kind)
             return DraftInfo(new, title, 1, _stamp(con, new))
         row = _own(con, by, draft_id, kind)

@@ -136,6 +136,23 @@ def net_qty(con: sqlite3.Connection, sale_line_id: int) -> int:
         "FROM sale_lines l WHERE l.id=?", (sale_line_id,)).fetchone()[0]
 
 
+def _check_replacement(con: sqlite3.Connection, replaced_id: int, sale_line_id: int) -> None:
+    """A replacement continues one returned warranty of the same customer, once."""
+    row = con.execute("SELECT w.closed_return_id, s.customer_id FROM battery_warranties w "
+                      "JOIN sale_lines l ON l.id = w.sale_line_id JOIN sales s ON s.id = l.sale_id WHERE w.id=?",
+                      (replaced_id,)).fetchone()
+    if not row:
+        raise WarrantyError("الضمان المستبدَل غير موجود")
+    if row[0] is None:
+        raise WarrantyError("الضمان المستبدَل غير مغلق بمرتجع")
+    if con.execute("SELECT 1 FROM battery_warranties WHERE replaces_id=?", (replaced_id,)).fetchone():
+        raise WarrantyError("الضمان المستبدَل سبق استبداله")
+    customer = con.execute("SELECT s.customer_id FROM sale_lines l JOIN sales s ON s.id = l.sale_id WHERE l.id=?",
+                           (sale_line_id,)).fetchone()[0]
+    if customer is None or customer != row[1]:
+        raise WarrantyError("الضمان المستبدَل لعميل آخر")
+
+
 def _insert(con: sqlite3.Connection, by, sale_line_id: int, entries) -> list[int]:
     line = con.execute("SELECT l.qty, s.sale_date, i.kind FROM sale_lines l JOIN sales s ON s.id=l.sale_id "
                        "JOIN items i ON i.id=l.item_id WHERE l.id=?", (sale_line_id,)).fetchone()
@@ -156,9 +173,8 @@ def _insert(con: sqlite3.Connection, by, sale_line_id: int, entries) -> list[int
     for e in shaped:
         if e.start_date < line[1]:
             raise WarrantyError("بداية الضمان قبل تاريخ الفاتورة")
-        if e.replaces_id is not None and not con.execute(
-                "SELECT 1 FROM battery_warranties WHERE id=?", (e.replaces_id,)).fetchone():
-            raise WarrantyError("الضمان المستبدَل غير موجود")
+        if e.replaces_id is not None:
+            _check_replacement(con, e.replaces_id, sale_line_id)
         new = con.execute(
             "INSERT INTO battery_warranties (sale_line_id, serial, start_date, end_date, terms, source, "
             "replaces_id, user_id) VALUES (?,?,?,?,?,?,?,?)",
@@ -168,13 +184,24 @@ def _insert(con: sqlite3.Connection, by, sale_line_id: int, entries) -> list[int
     return ids
 
 
-def settle_return(con: sqlite3.Connection, by, *, return_id: int, chosen) -> None:
-    """Close warranties for a return inside its transaction: chosen units, all of a fully returned line.
+def available(con: sqlite3.Connection) -> bool:
+    """Historical migration fixtures still post returns on schemas older than 0083."""
+    return con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='battery_warranties'").fetchone() is not None
 
-    A partial return that leaves more open serials than units still held must name the returned serials."""
+
+def settle_return(con: sqlite3.Connection, by, *, return_id: int, chosen, unnumbered=None) -> None:
+    """Close warranties for a return inside its transaction; nothing is closed by assumption.
+
+    A full return closes every open warranty of the line. A partial return of a line with open warranties must
+    account for each returned unit: a chosen serial, or a unit the user confirms has no recorded serial."""
+    if not available(con):
+        return
     ids = sorted(set(chosen))
-    lines = dict(con.execute("SELECT sale_line_id, sum(qty) FROM sale_return_lines WHERE return_id=? "
-                             "GROUP BY sale_line_id", (return_id,)))
+    unnumbered = dict(unnumbered or {})
+    lines = {line: int(qty) for line, qty in con.execute(
+        "SELECT sale_line_id, sum(qty) FROM sale_return_lines WHERE return_id=? GROUP BY sale_line_id", (return_id,))}
+    if any(line not in lines or type(n) is not int or not 0 <= n <= lines[line] for line, n in unnumbered.items()):
+        raise WarrantyError("عدد الوحدات بلا رقم مسجّل غير صالح")
     per_line: dict[int, int] = {}
     for wid in ids:
         row = con.execute("SELECT sale_line_id, closed_return_id FROM battery_warranties WHERE id=?", (wid,)).fetchone()
@@ -182,29 +209,48 @@ def settle_return(con: sqlite3.Connection, by, *, return_id: int, chosen) -> Non
             raise WarrantyError("الضمان غير موجود")
         if row[0] not in lines:
             raise WarrantyError("الضمان لا يخص سطرًا في هذا المرتجع")
-        if row[1] is not None and row[1] != return_id:
-            raise WarrantyError("الضمان مغلق بمرتجع آخر")
+        if row[1] is not None:
+            raise WarrantyError("الضمان مغلق بمرتجع")
         per_line[row[0]] = per_line.get(row[0], 0) + 1
-    for line_id, n in per_line.items():
-        if n > lines[line_id]:
-            raise WarrantyError("عدد الضمانات المغلقة أكبر من كمية المرتجع")
 
     def close(wid):
         con.execute("UPDATE battery_warranties SET closed_return_id=? WHERE id=? AND closed_return_id IS NULL",
                     (return_id, wid))
         audit(con, by, "warranty.close", "battery_warranties", wid, str(return_id))
 
+    for line_id, back in lines.items():
+        open_before = con.execute("SELECT count(*) FROM battery_warranties WHERE sale_line_id=? "
+                                  "AND closed_return_id IS NULL", (line_id,)).fetchone()[0]
+        held_after = net_qty(con, line_id)
+        if open_before and held_after:
+            plain = unnumbered.get(line_id, 0)
+            if per_line.get(line_id, 0) + plain != back:
+                raise WarrantyError("حدّد الأرقام التسلسلية المرتجعة أو أكّد أن الوحدات بلا أرقام مسجلة")
+            if plain > held_after + back - open_before:
+                raise WarrantyError("عدد الوحدات بلا رقم أكبر من الوحدات التي بلا ضمان مسجّل")
+        elif per_line.get(line_id) or unnumbered.get(line_id):
+            if not open_before:
+                raise WarrantyError("لا ضمان مفتوح على هذا السطر")
     for wid in ids:
         close(wid)
     for line_id in lines:
-        left = [r[0] for r in con.execute("SELECT id FROM battery_warranties WHERE sale_line_id=? "
-                                          "AND closed_return_id IS NULL ORDER BY id", (line_id,))]
-        held = net_qty(con, line_id)
-        if left and held == 0:
-            for wid in left:
+        if not net_qty(con, line_id):
+            for (wid,) in con.execute("SELECT id FROM battery_warranties WHERE sale_line_id=? "
+                                      "AND closed_return_id IS NULL ORDER BY id", (line_id,)).fetchall():
                 close(wid)
-        elif len(left) > held:
-            raise WarrantyError("حدّد الأرقام التسلسلية للوحدات المرتجعة؛ لا يمكن تحديدها بيقين")
+
+
+def closing_matches(con: sqlite3.Connection, return_id: int, given) -> bool:
+    """A retried return must name the serials it closed; a full return may leave the closing implicit."""
+    if not available(con):
+        return True
+    closed = {r[0] for r in con.execute("SELECT id FROM battery_warranties WHERE closed_return_id=?", (return_id,))}
+    given = set(given)
+    if given == closed:
+        return True
+    lines = [r[0] for r in con.execute("SELECT DISTINCT w.sale_line_id FROM battery_warranties w "
+                                       "WHERE w.closed_return_id=?", (return_id,))]
+    return given < closed and all(net_qty(con, line) == 0 for line in lines)
 
 
 def open_for_lines(con: sqlite3.Connection, line_ids) -> list[tuple]:

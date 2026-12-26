@@ -1,6 +1,7 @@
 """Migration 0083 adds drafts and warranties without touching posted data; both survive backup and restore."""
 import tempfile
 import unittest
+import uuid
 from pathlib import Path
 
 from morv.core.sales_rules import Payment
@@ -24,6 +25,10 @@ def buy_and_sell(con, admin, suffix="1"):
                            lines=[SaleLineIn(battery, 2, 200000)], sale_date="2026-11-02",
                            payments=[Payment("cash", 400000, received=400000)])
     return sale, con.execute("SELECT id FROM sale_lines WHERE sale_id=?", (sale.id,)).fetchone()[0]
+
+
+def key() -> str:
+    return uuid.uuid4().hex
 
 
 class UpgradeTest(unittest.TestCase):
@@ -55,12 +60,12 @@ class UpgradeTest(unittest.TestCase):
 class BackupRestoreTest(test_backup_crypto._Device):
     def test_drafts_and_warranties_come_back_with_a_restore(self):
         sale, line = buy_and_sell(self.con, self.admin)
-        kept = drafts.save(self.con, self.admin, kind="sale", payload={"schema": 1, "note": "قبل النسخة"}, title="محفوظة")
+        kept = drafts.save(self.con, self.admin, kind="sale", payload={"schema": 1, "note": "قبل النسخة"}, title="محفوظة", request_key=key())
         warranties.record(self.con, self.admin, sale_line_id=line, entries=[
             warranties.Entry("RS-1", "2026-11-02", "2027-11-02", "شروط", "manual")])
         source = backup.create_backup(self.con, "manual").path
         drafts.delete(self.con, self.admin, kept.id, "sale", kept.version)
-        drafts.save(self.con, self.admin, kind="sale", payload={"schema": 1}, title="بعد النسخة")
+        drafts.save(self.con, self.admin, kind="sale", payload={"schema": 1}, title="بعد النسخة", request_key=key())
         warranties.record(self.con, self.admin, sale_line_id=line, entries=[
             warranties.Entry("RS-2", "2026-11-02", "2027-11-02", "", "manual")])
         self.con.close()

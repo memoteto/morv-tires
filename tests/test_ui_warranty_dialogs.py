@@ -296,7 +296,7 @@ class RegisterAndSearchTest(WarrantyUiFixture):
         dialog.search.setText("S-ACT")
         dialog.run()
         self.assertEqual([f.serial for f in dialog.model.rows], ["S-ACT"])
-        dialog.view.selectRow(0)
+        dialog.view.setCurrentIndex(dialog.model.index(0, 0))      # selectRow needs a laid-out header
         self.assertFalse(dialog.status_chip.isHidden())
         self.assertIn("ساري", dialog.status_chip.text())
         dialog.search.setText("ZZZ-none")
@@ -386,6 +386,32 @@ class ReturnWarrantyTest(WarrantyUiFixture):
         dlg.post()
         self.assertIsNotNone(dlg.posted, dlg.notice.text())
         self.assertTrue(all(v is not None for v in self.open_state().values()))
+
+    def test_a_partial_return_of_unrecorded_units_waits_for_the_users_confirmation(self):
+        mixed = self.engine_sale(key="warr-eng-mixed", qty=3, day="2026-12-02")
+        line = self.con.execute("SELECT id FROM sale_lines WHERE sale_id=?", (mixed.id,)).fetchone()[0]
+        warranties.record(self.con, self.session.user, sale_line_id=line,
+                          entries=[warranties.Entry("MX-1", "2026-12-02", "2999-01-01")])
+        from morv.ui.sale_return_dialog import SaleReturnDialog
+        dlg = SaleReturnDialog(self.session, sale_view.get_sale(self.con, mixed.id),
+                               sale_view.returnable_lines(self.con, mixed.id),
+                               sale_view.refund_methods(self.con, mixed.id))
+        self.addCleanup(dlg.deleteLater)
+        dlg.return_date.setText("2026-12-05")
+        dlg.reason.setCurrentText("طلب العميل")
+        dlg.model.setData(dlg.model.index(0, dlg.model.QTY), 1)
+        box = dlg.warranties._confirm[line]
+        self.assertTrue(box.isVisibleTo(dlg.warranties) and not box.isChecked())
+        self.assertIn("أكّد", dlg.warranties.problem())
+        before = self.snapshot()
+        dlg.post()
+        self.assertIsNone(dlg.posted)
+        self.assertEqual(self.snapshot(), before)
+        box.setChecked(True)
+        self.assertEqual((dlg.warranties.unnumbered(), dlg.warranties.selected()), ({line: 1}, ()))
+        dlg.post()
+        self.assertIsNotNone(dlg.posted, dlg.notice.text())
+        self.assertIsNone(self.open_state()["MX-1"])        # nothing was closed by assumption
 
     def test_a_return_without_serial_warranties_posts_exactly_as_before(self):
         plain = self.engine_sale(key="warr-eng-plain", day="2026-12-02")

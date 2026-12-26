@@ -33,8 +33,11 @@ def offer_cell(row) -> str:
     offers = row.offers
     if not offers:
         return "لا عروض سارية"
+    if len({o.basis for o in offers}) > 1:                    # prices on different tax bases are not comparable
+        return f"{ltr(len(offers))} عروض بأسس سعر مختلفة (انظر التفاصيل)"
     best = offers[0]
-    return f"{money(best.unit_price)} · {best.supplier}" + (f" (+{ltr(len(offers) - 1)})" if len(offers) > 1 else "")
+    more = f" (+{ltr(len(offers) - 1)})" if len(offers) > 1 else ""
+    return f"{money(best.unit_price)} ({best.basis}) · {best.supplier}{more}"
 
 
 def offer_lines(row) -> list[str]:
@@ -59,7 +62,7 @@ class ReorderModel(TupleModel):
         ]
         alignments = [center, leading, center, center, center, center, leading]
         if offers_visible:
-            columns.append(("أفضل عرض ساري", lambda r: r[R_OFFER]))
+            columns.append(("عروض سارية", lambda r: r[R_OFFER]))
             alignments.append(leading)
         super().__init__(columns, column_alignments=tuple(alignments))
         self.checked_ids = set()
@@ -78,7 +81,7 @@ class ReorderModel(TupleModel):
         if index.isValid():
             row = self.rows[index.row()]
             if role == Qt.ItemDataRole.EditRole and index.column() == C_QTY:
-                return row[R_QTY] or 1
+                return row[R_QTY] or 0
             if role == Qt.ItemDataRole.ToolTipRole and index.column() == C_QTY:
                 return "اضغط لتعديل الكمية؛ التعديل لهذه الجلسة فقط"
             if role == Qt.ItemDataRole.ToolTipRole and index.column() == C_OFFER and row[R_SOURCE].offers:
@@ -124,7 +127,8 @@ class QuantityEditor(DocumentEditor):
         if index.column() != C_QTY:
             return None
         editor = self.quantity_editor(parent, requests.MAX_QTY)
-        editor.setMinimum(1)
+        if index.model().rows[index.row()][R_QTY] is None:
+            editor.setSpecialValueText(UNKNOWN)          # zero shows as unknown and is refused by the model
         self.active_editor = editor
         return editor
 

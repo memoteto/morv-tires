@@ -73,7 +73,7 @@ class ReorderListUiTest(NrvBase):
         self.assertEqual(dlg.model.checked_ids, {self.b, self.c})
         headers = [dlg.model.headerData(i, Qt.Orientation.Horizontal) for i in range(dlg.model.columnCount())]
         self.assertEqual(headers, ["", "الصنف", "الرصيد", "حد الطلب", "البيع في الفترة", "المقترح", "سبب الاقتراح",
-                                   "أفضل عرض ساري"])
+                                   "عروض سارية"])
         self.assertIn("110.00", b[ui.R_OFFER])
         self.assertEqual(c[ui.R_OFFER], "لا عروض سارية")
 
@@ -91,6 +91,49 @@ class ReorderListUiTest(NrvBase):
         self.assertFalse(dlg.model.setData(dlg.model.index(position, 0), 2, 10))      # cannot select without a quantity
         self.assertTrue(dlg.model.setData(dlg.model.index(position, ui.C_QTY), 3))
         self.assertIn(fresh, dlg.model.checked_ids)
+
+    def test_opening_and_leaving_an_unknown_quantity_keeps_it_unknown_and_unselected(self):
+        from morv.ui import reorder_list_dialog as ui
+        fresh = self.item("NEW-2")
+        self.con.execute("UPDATE items SET min_qty=5 WHERE id=?", (fresh,))
+        dlg = self.dialog(size=(1366, 768))
+        dlg.show()
+        for item_id, shown in ((fresh, None), (self.b, 10)):   # an unknown row and a known suggestion
+            position = [r[0] for r in dlg.model.rows].index(item_id)
+            index = dlg.model.index(position, ui.C_QTY)
+            checked = set(dlg.model.checked_ids)
+            if shown is None:
+                checked.discard(item_id)
+            dlg.view.setCurrentIndex(index)
+            dlg.view.edit(index)
+            delegate = dlg.view.itemDelegate()
+            self.assertIsNotNone(delegate.active_editor)
+            delegate.finish()                                   # leaving the cell without typing
+            self.assertEqual(dlg.model.rows[position][ui.R_QTY], shown)
+            self.assertEqual(dlg.model.checked_ids & {fresh}, set())
+        dlg.view.edit(dlg.model.index([r[0] for r in dlg.model.rows].index(fresh), ui.C_QTY))
+        dlg.view.itemDelegate().active_editor.setValue(4)       # an explicit valid quantity does select it
+        dlg.view.itemDelegate().finish()
+        self.assertEqual(dlg.model.rows[[r[0] for r in dlg.model.rows].index(fresh)][ui.R_QTY], 4)
+        self.assertIn(fresh, dlg.model.checked_ids)
+
+    def test_offers_on_different_price_bases_are_not_ranked_as_best(self):
+        from morv.ui import reorder_list_dialog as ui
+        today = date.today()
+        self.con.execute("INSERT INTO suppliers (name, name_norm, mobile) VALUES ('مورد آخر','مورد آخر','01000000009')")
+        other = self.con.execute("SELECT max(id) FROM suppliers").fetchone()[0]
+        rfq.save_quote(self.con, self.admin, request_key="ui-offer-0002", rfq_revision_id=None,
+                       supplier_id=other, reference="REF-UI2", issued=today.isoformat(),
+                       expires=(today + timedelta(days=10)).isoformat(), terms=QuoteTerms(price_mode="inclusive"),
+                       lines=(QuoteLine(None, "stable-ui2", 10, 9000, offered_item_id=self.b, dot="2324"),))
+        dlg = self.dialog()
+        row = self.rows(dlg)[self.b]
+        self.assertEqual(len(row[ui.R_SOURCE].offers), 2)
+        self.assertNotIn("90.00", row[ui.R_OFFER])
+        self.assertNotIn("110.00", row[ui.R_OFFER])
+        self.assertIn("أسس سعر مختلفة", row[ui.R_OFFER])
+        self.assertIn("شامل الضريبة", "\n".join(ui.offer_lines(row[ui.R_SOURCE])))
+        self.assertIn("بلا ضريبة", "\n".join(ui.offer_lines(row[ui.R_SOURCE])))
 
     def test_cost_and_supplier_columns_follow_the_rights(self):
         manager = self.dialog()

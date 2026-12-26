@@ -267,7 +267,8 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, 
                 refund_method: str | None = None, return_date: str | None = None,
                 notes: str | None = None,
                 expected_amounts: dict[int, tuple[int, int, int]] | None = None,
-                old_goods_handling: str | None = None, close_warranties: tuple = ()) -> PostedReturn:
+                old_goods_handling: str | None = None, close_warranties: tuple = (),
+                unnumbered_warranty_units: dict | None = None) -> PostedReturn:
     if by is None or not has_permission(con, by, "sales.return"):
         raise ReturnError("لا تملك صلاحية ترحيل مرتجعات البيع")
     key = (request_key or "").strip()
@@ -304,8 +305,7 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, 
         if old:
             if old[3] != h:
                 raise ReturnError("مفتاح الطلب سبق استخدامه لمرتجع بمحتوى مختلف")
-            if close_warranties and set(close_warranties) != {r[0] for r in con.execute(
-                    "SELECT id FROM battery_warranties WHERE closed_return_id=?", (old[0],))}:
+            if not warranties.closing_matches(con, old[0], close_warranties):
                 raise ReturnError("مفتاح الطلب سبق استخدامه مع أرقام تسلسلية مختلفة")
             return PostedReturn(old[0], old[1], old[2], True)
         # Historical migration fixtures still post on pre-VAT schemas.
@@ -510,7 +510,8 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, 
         audit(con, by, "sale.return", "sale_return", return_id, f"{number} · {total} · {why}")
         document_seals.seal(con, "sale_return", return_id)
         try:
-            warranties.settle_return(con, by, return_id=return_id, chosen=close_warranties)
+            warranties.settle_return(con, by, return_id=return_id, chosen=close_warranties,
+                                     unnumbered=unnumbered_warranty_units)
         except warranties.WarrantyError as e:             # the return and its warranty closings stand or fall together
             raise ReturnError(str(e)) from e
     return PostedReturn(return_id, number, total, False)

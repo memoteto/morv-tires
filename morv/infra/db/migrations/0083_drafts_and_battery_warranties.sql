@@ -1,7 +1,8 @@
 -- 0083: unposted document drafts and battery warranty records; neither touches invoices, entries or stock.
 -- A draft is a private working copy (owner + version for conflict checks); it holds no stock and no number.
 CREATE TABLE document_drafts (
-  id         INTEGER PRIMARY KEY,
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  request_key TEXT NOT NULL CHECK (length(request_key) >= 8),
   kind       TEXT NOT NULL CHECK (kind IN ('sale', 'purchase')),
   owner_id   INTEGER NOT NULL REFERENCES users(id),
   title      TEXT NOT NULL DEFAULT '' CHECK (length(title) <= 200),
@@ -11,9 +12,12 @@ CREATE TABLE document_drafts (
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%S', 'now', 'localtime'))
 );
 CREATE INDEX document_drafts_owner ON document_drafts(owner_id, kind, updated_at);
+-- Ids are never reused (AUTOINCREMENT), so a stale window cannot reach a newer draft; a creation key makes retries idempotent.
+CREATE UNIQUE INDEX document_drafts_request ON document_drafts(owner_id, request_key);
 CREATE TRIGGER document_drafts_keep_identity BEFORE UPDATE ON document_drafts
-WHEN NEW.kind <> OLD.kind OR NEW.owner_id <> OLD.owner_id OR NEW.version <> OLD.version + 1
-BEGIN SELECT RAISE(ABORT, 'مسودة: لا تغيير للنوع أو المالك، والإصدار يزيد بواحد'); END;
+WHEN NEW.id <> OLD.id OR NEW.kind <> OLD.kind OR NEW.owner_id <> OLD.owner_id OR NEW.request_key <> OLD.request_key
+  OR NEW.created_at <> OLD.created_at OR NEW.version <> OLD.version + 1
+BEGIN SELECT RAISE(ABORT, 'مسودة: لا تغيير للهوية أو النوع أو المالك أو تاريخ الإنشاء، والإصدار يزيد بواحد'); END;
 
 -- One row per battery unit sold. The sale line stays as posted; the warranty only records what the shop entered.
 CREATE TABLE battery_warranties (
@@ -43,6 +47,7 @@ WHEN OLD.closed_return_id IS NOT NULL OR NEW.closed_return_id IS NULL
   OR NEW.id <> OLD.id OR NEW.sale_line_id <> OLD.sale_line_id OR NEW.serial <> OLD.serial
   OR NEW.start_date <> OLD.start_date OR NEW.end_date <> OLD.end_date OR NEW.terms <> OLD.terms
   OR NEW.source <> OLD.source OR NEW.replaces_id IS NOT OLD.replaces_id
+  OR NEW.user_id IS NOT OLD.user_id OR NEW.at <> OLD.at
 BEGIN SELECT RAISE(ABORT, 'ضمان مسجّل: لا تعديل سوى الإغلاق بمرتجع مرة واحدة'); END;
 CREATE TRIGGER battery_warranties_no_delete BEFORE DELETE ON battery_warranties
 BEGIN SELECT RAISE(ABORT, 'ضمان مسجّل: لا حذف'); END;

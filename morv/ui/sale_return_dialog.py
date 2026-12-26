@@ -306,7 +306,7 @@ class SaleReturnDialog(DocumentTableDialog):
                 return_date=self.return_date.text().strip(), notes=self.note.text().strip() or None,
                 expected_amounts=self.model.expected_amounts(),
                 old_goods_handling=self.old_goods.currentData() if self.old_goods is not None else None,
-                close_warranties=self.warranties.selected())
+                close_warranties=self.warranties.selected(), unnumbered_warranty_units=self.warranties.unnumbered())
         except ReturnError as exc:
             refuse(self, f"لم يُرحَّل المرتجع: {exc}", "تعذّر اعتماد المرتجع")
         except Exception:

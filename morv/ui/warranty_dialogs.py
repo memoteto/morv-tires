@@ -1,9 +1,9 @@
 """Battery warranty UI: serial entry dialog, POS row hooks, search screen and the return panel."""
 from datetime import date
 
-from PySide6.QtCore import QTimer, Qt
+from PySide6.QtCore import QTimer, Qt, Signal
 from PySide6.QtGui import QBrush, QColor
-from PySide6.QtWidgets import QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 from morv.core.text import ltr
 from morv.infra import warranties
@@ -310,7 +310,8 @@ class WarrantySearchDialog(DocumentTableDialog):
 
 # ---------- Return dialog ----------
 class ReturnWarranties(QWidget):
-    """Open serial warranties of the lines being returned; the user ticks the units taken back."""
+    """Open serial warranties of a return: each returned unit is a ticked serial or confirmed unnumbered."""
+    changed = Signal()
 
     def __init__(self, con, rows, parent=None):
         super().__init__(parent)
@@ -328,6 +329,14 @@ class ReturnWarranties(QWidget):
         from morv.ui.summary_widgets import read_only_table
         self.view = read_only_table(self.model, layout, {0: 2, 1: 4})
         self.view.setMaximumHeight(tokens.LAYOUT["document_table_min"] + 3 * tokens.LAYOUT["adaptive_table_row_min"])
+        self._confirm = {}
+        for line_id in sorted({w[1] for w in self._open}):
+            box = QCheckBox()
+            box.setVisible(False)
+            box.toggled.connect(lambda *_: self.changed.emit())
+            self._confirm[line_id] = box
+            layout.addWidget(box)
+        self.model.dataChanged.connect(lambda *_: self._sync())
         self.setVisible(False)
 
     def refresh(self, quantities: dict[int, int]) -> None:
@@ -344,6 +353,30 @@ class ReturnWarranties(QWidget):
         self._quantities = dict(quantities)
         self.model.reset_rows(shown)
         self.setVisible(bool(shown))
+        self._sync()
+
+    def _ticked(self, line_id: int) -> int:
+        return sum(1 for w in self._open if w[1] == line_id and w[0] in self.model.checked_ids)
+
+    def _unrecorded(self, line_id: int) -> int:
+        source = self._sold[line_id]
+        return source.sold - source.returned - sum(1 for w in self._open if w[1] == line_id)
+
+    def _owed(self, line_id: int) -> int:
+        """Returned units of a partly returned line that are neither a ticked serial nor a full return."""
+        qty = self._quantities.get(line_id, 0)
+        return 0 if qty == 0 or self._is_full(line_id, self._quantities) else max(qty - self._ticked(line_id), 0)
+
+    def _sync(self) -> None:
+        for line_id, box in self._confirm.items():
+            owed = self._owed(line_id)
+            box.setVisible(owed > 0)
+            box.setText(f"{self._sold[line_id].item_name}: {ltr(str(owed))} وحدة مرتجعة بلا أرقام تسلسلية مسجلة، أؤكد ذلك")
+        self.changed.emit()
+
+    def unnumbered(self) -> dict[int, int]:
+        return {line_id: self._owed(line_id) for line_id, box in self._confirm.items()
+                if self._owed(line_id) and box.isChecked()}
 
     def _is_full(self, line_id: int, quantities: dict) -> bool:
         source = self._sold[line_id]
@@ -363,4 +396,11 @@ class ReturnWarranties(QWidget):
             if count > self._quantities[line_id]:
                 return (f"{self._sold[line_id].item_name}: عدد الأرقام التسلسلية المحددة أكبر من كمية المرتجع؛ "
                         "ألغِ تحديد الزائد.")
+        for line_id in self._confirm:
+            owed = self._owed(line_id)
+            if owed and owed > self._unrecorded(line_id):
+                return f"{self._sold[line_id].item_name}: حدّد الأرقام التسلسلية للوحدات المرتجعة."
+            if owed and not self._confirm[line_id].isChecked():
+                return (f"{self._sold[line_id].item_name}: حدّد الأرقام التسلسلية المرتجعة أو أكّد أن "
+                        "الوحدات بلا أرقام مسجلة.")
         return None
