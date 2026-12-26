@@ -115,6 +115,7 @@ class LotDotCorrectionTest(unittest.TestCase):
             self.fix(reason=" a ")
         self.assertEqual(self.lot(), ("2423", 2324))
         self.assertEqual(self.con.execute("SELECT count(*) FROM audit_log WHERE action='lot.dot_correct'").fetchone()[0], 0)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM stock_lot_dot_corrections").fetchone()[0], 0)
 
     def test_a_code_equal_to_another_lots_code_is_allowed_and_lots_are_not_merged(self):
         self.fix("2525")
@@ -135,7 +136,7 @@ class LotDotCorrectionTest(unittest.TestCase):
             self.fix(lot_id=99999)
         self.con.execute("DROP TRIGGER stock_lots_dot_correction")
         self.con.execute("UPDATE stock_lots SET dot=NULL, mfg_key=NULL WHERE id=?", (self.other,))
-        with self.assertRaisesRegex(LotDotError, "بلا رمز"):
+        with self.assertRaisesRegex(LotDotError, "للإطارات"):
             self.fix(lot_id=self.other, expected="")
 
     def test_a_concurrent_change_is_refused_instead_of_overwritten(self):
@@ -156,7 +157,11 @@ class LotDotCorrectionTest(unittest.TestCase):
         self.assertEqual(self.lot(), ("2423", 2324))
         self.assertEqual(self.con.execute("SELECT count(*) FROM audit_log WHERE action='lot.dot_correct'").fetchone()[0], 0)
 
-    def test_the_database_itself_refuses_an_unaudited_or_inconsistent_change(self):
+    def record(self, lot_id, old, new, reason="سبب"):
+        self.con.execute("INSERT INTO stock_lot_dot_corrections (lot_id, old_dot, new_dot, reason, user_id) "
+                         "VALUES (?,?,?,?,?)", (lot_id, old, new, reason, self.admin.id))
+
+    def test_the_database_refuses_an_unrecorded_mismatched_replayed_or_non_tyre_change(self):
         for sql in ("UPDATE stock_lots SET dot='2324', mfg_key=2423 WHERE id=?",
                     "UPDATE stock_lots SET dot='2324' WHERE id=?",
                     "UPDATE stock_lots SET mfg_key=1 WHERE id=?",
@@ -165,12 +170,63 @@ class LotDotCorrectionTest(unittest.TestCase):
                     "UPDATE stock_lots SET purchase_unit_cost=1 WHERE id=?"):
             with self.subTest(sql=sql), self.assertRaises(sqlite3.DatabaseError):
                 self.con.execute(sql, (self.wrong,))
-        users.audit(self.con, self.admin, "lot.dot_correct", "stock_lot", self.other, "x")
+        self.record(self.other, "2525", "2626")           # newest row names another lot
         with self.assertRaises(sqlite3.DatabaseError):
             self.con.execute("UPDATE stock_lots SET dot='2324', mfg_key=2423 WHERE id=?", (self.wrong,))
-        users.audit(self.con, self.admin, "lot.dot_correct", "stock_lot", self.wrong, "x")
+        self.record(self.wrong, "2423", "2222")           # same lot, different new code
         with self.assertRaises(sqlite3.DatabaseError):
+            self.con.execute("UPDATE stock_lots SET dot='2324', mfg_key=2423 WHERE id=?", (self.wrong,))
+        with self.assertRaises(sqlite3.DatabaseError):    # right codes, but the mfg key does not match
+            self.record(self.wrong, "2423", "2324")
             self.con.execute("UPDATE stock_lots SET dot='2324', mfg_key=1 WHERE id=?", (self.wrong,))
+        self.con.execute("UPDATE stock_lots SET dot='2324', mfg_key=2423 WHERE id=?", (self.wrong,))
+        self.assertEqual(self.lot(), ("2324", 2423))
+
+    def test_a_recorded_correction_works_once_and_cannot_be_reused_or_edited(self):
+        self.record(self.wrong, "2423", "2324")
+        self.con.execute("UPDATE stock_lots SET dot='2324', mfg_key=2423 WHERE id=?", (self.wrong,))
+        with self.assertRaises(sqlite3.DatabaseError):    # the same row cannot move it again, in any direction
+            self.con.execute("UPDATE stock_lots SET dot='2423', mfg_key=2324 WHERE id=?", (self.wrong,))
+        with self.assertRaises(sqlite3.DatabaseError):
+            self.con.execute("UPDATE stock_lots SET dot='2222', mfg_key=2222 WHERE id=?", (self.wrong,))
+        for sql in ("UPDATE stock_lot_dot_corrections SET reason='تعديل'", "DELETE FROM stock_lot_dot_corrections"):
+            with self.subTest(sql=sql), self.assertRaises(sqlite3.DatabaseError):
+                self.con.execute(sql)
+
+    def test_only_a_tyre_lot_can_be_corrected_even_when_a_battery_lot_carries_a_code(self):
+        battery = self.con.execute(
+            "INSERT INTO items (kind, code, name, name_norm, price_retail, price_wholesale, price_super) "
+            "VALUES ('battery','BT-1','BT-1','bt-1',90000,90000,90000) RETURNING id").fetchone()[0]
+        purchasing.post_invoice(self.con, self.admin, request_key="dc-buy-0003", supplier_id=1,
+                                supplier_invoice_no="S-3", invoice_date="2026-11-01",
+                                lines=[PurchaseLine(battery, 2, 50000, "2423")])
+        lot = self.con.execute("SELECT id FROM stock_lots WHERE item_id=?", (battery,)).fetchone()[0]
+        self.assertFalse(lot_dot.correctable(self.con, lot))
+        self.assertTrue(lot_dot.correctable(self.con, self.wrong))
+        with self.assertRaisesRegex(LotDotError, "للإطارات"):
+            self.fix(lot_id=lot)
+        self.record(lot, "2423", "2324")
+        with self.assertRaises(sqlite3.DatabaseError):
+            self.con.execute("UPDATE stock_lots SET dot='2324', mfg_key=2423 WHERE id=?", (lot,))
+
+    def test_history_lists_each_correction_and_past_reports_say_the_code_was_corrected_later(self):
+        from morv.infra import reports
+        self.fix()
+        self.fix("2222", expected="2324")
+        found = lot_dot.history(self.con, self.wrong)
+        self.assertEqual([(c.old_dot, c.new_dot, c.reason) for c in found],
+                         [("2423", "2324", "أُدخل الرمز مقلوبًا"), ("2324", "2222", "أُدخل الرمز مقلوبًا")])
+        card = reports.item_card(self.con, str(self.tire), "2026-11-01", "2026-12-31")
+        text = " ".join(str(x) for _kind, cells in card.rows for x in cells)
+        self.assertIn("DOT 2222 (صُحّح لاحقًا من 2423)", text)
+        self.assertIn("DOT 2525", text)
+        self.assertNotIn("DOT 2525 (", text)
+        aging = reports.dot_ages(self.con, "2026-11-30")
+        self.assertIn("2222 (صُحّح لاحقًا من 2423)", " ".join(str(x) for _kind, cells in aging.rows for x in cells))
+        valuation = reports.stock_valuation(self.con, "2026-11-30")
+        self.assertIn("2222 (صُحّح لاحقًا من 2423)", " ".join(str(x) for _kind, cells in valuation.rows for x in cells))
+        today = reports.stock_valuation(self.con, "2026-12-31")
+        self.assertNotIn("صُحّح", " ".join(str(x) for _kind, cells in today.rows for x in cells))
 
     def test_sale_return_stocktake_and_ordering_work_after_the_correction(self):
         sale = self.sell(self.wrong, 2)

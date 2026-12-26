@@ -4,7 +4,7 @@ from PySide6.QtWidgets import QDialog, QPushButton
 
 from morv.core.money import fmt
 from morv.core.text import ltr
-from morv.infra import inventory, lot_prices, stock_view
+from morv.infra import inventory, lot_dot, lot_prices, stock_view
 from morv.ui.listpage import ListPage
 from morv.ui.notifications import notify
 from morv.ui.lot_dot_dialog import LotDotDialog
@@ -78,10 +78,13 @@ class LotsPage(_ListedRowsOnly, ListPage):
                         for name, price in zip(("القطاعي", "الجملة", "جملة الجملة"), own, strict=True) if price]
         else:
             details.append(("سعر البيع", "يتبع سعر الصنف"))
+        details += [("تصحيح DOT", ltr(f"{c.old_dot} → {c.new_dot} · {c.at[:10]}"))
+                    for c in lot_dot.history(self.session.con, row_id)]
         self.summary_details(details)
         prices = [("inventory.lot_price.set", "أسعار بيع الدفعة", lambda: self.open_prices(row_id), "edit")]
         correct = ("inventory.lot_dot.correct", "تصحيح DOT", lambda: self.open_dot_correction(row))
-        correctable = bool(row[4]) and self.session.user.is_manager and not self.session.readonly
+        correctable = (self.session.user.is_manager and not self.session.readonly
+                       and lot_dot.correctable(self.session.con, row_id))
         if self.session.can("items.prices"):
             self.record_feature_actions(prices, more=("المزيد", "fa6-chevron-left", [(*correct, True, "edit")]) if correctable
                                         else None, compact=True, spaced_icons=True)

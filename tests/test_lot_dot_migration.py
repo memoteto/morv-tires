@@ -1,4 +1,4 @@
-"""Migration 0084 swaps one lot trigger and leaves every posted row exactly as it was."""
+"""Migration 0084 adds the correction record and swaps one lot trigger; posted rows stay exactly as they were."""
 import sqlite3
 import tempfile
 import unittest
@@ -38,6 +38,7 @@ class LotDotMigrationTest(unittest.TestCase):
             con.execute("UPDATE stock_lots SET dot='2324', mfg_key=2423")
         with self.assertRaises(sqlite3.DatabaseError):
             con.execute("UPDATE stock_lots SET qty_received=9")
+        self.assertEqual(con.execute("SELECT count(*) FROM stock_lot_dot_corrections").fetchone()[0], 0)
 
 
 if __name__ == "__main__":

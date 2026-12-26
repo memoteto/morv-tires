@@ -42,6 +42,17 @@ class LotDotCorrectionUiTest(ShopFixture):
         battery = self.con.execute("SELECT id FROM stock_lots WHERE item_id=?", (self.ids["battery"],)).fetchone()[0]
         self.assertEqual(self.action(page, battery), [])
 
+    def test_the_lot_preview_lists_its_corrections(self):
+        from PySide6.QtWidgets import QLabel
+        lot = self.lot_of("2324")
+        lot_dot.correct(self.con, self.admin, lot, "2222", "أُدخل مقلوبًا", expected_dot="2324")
+        page = self.lots_page()
+        page.show_preview_id(lot)
+        self.app.processEvents()
+        texts = " ".join(label.text() for label in page.preview_body.findChildren(QLabel))
+        self.assertIn("تصحيح DOT", texts)
+        self.assertIn("2324 → 2222", texts)
+
     def test_a_cashier_is_not_offered_the_action(self):
         from morv.ui.session import Session
         cashier = Session(self.con, users.get_user(self.con, self.cashier.id))
