@@ -14,6 +14,7 @@ from morv.core.text import ltr
 from morv.infra import rfq, rfq_excel, settings, suppliers
 from morv.ui.adaptive_layout import AdaptiveFields
 from morv.ui.document_table import DocumentDraftDialog
+from morv.ui.discount_input import AmountOrPercentRow
 from morv.ui.rfq_line_model import QuoteDraftEditor, QuoteDraftModel
 from morv.ui.modal import Modal, ask
 from morv.ui.item_search import ItemSearch
@@ -199,8 +200,10 @@ class QuoteOptionsDialog(Modal):
         self.add_footer("تطبيق", self.accept)
 
     def edit(self):
+        editors = [e.edit if isinstance(e, AmountOrPercentRow) else e for e in self.editors]
         values = [(editor, editor.currentIndex() if isinstance(editor, QComboBox) else editor.text())
-                  for editor in self.editors if isinstance(editor, (QLineEdit, QComboBox))]
+                  for editor in editors if isinstance(editor, (QLineEdit, QComboBox))]
+        units = [(e.unit_button, e.unit_button.isChecked()) for e in self.editors if isinstance(e, AmountOrPercentRow)]
         if self.exec():
             return True
         for editor, value in values:
@@ -209,6 +212,8 @@ class QuoteOptionsDialog(Modal):
                     editor.setCurrentIndex(value)
                 else:
                     editor.setText(value)
+        for button, checked in units:
+            button.setChecked(checked)
         return False
 
 

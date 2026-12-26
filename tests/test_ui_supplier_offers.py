@@ -999,6 +999,75 @@ class IncomingUiTest(unittest.TestCase):
         self.assertEqual(window.total.value.text(), ltr(fmt(125500)))
         self.assertNotIn('options', window._rows[0])
 
+    def test_compact_supplier_offer_keeps_optional_terms_and_discount_rollback(self):
+        from PySide6.QtCore import QTimer
+        from morv.core.rfq import Discount, QuoteLine, QuoteTerms
+        from morv.ui.supplier_quote_dialog import SupplierQuoteDialog
+        from tools.ui_audit import _settle
+
+        window = own_widget(self, SupplierQuoteDialog(self.session))
+        window.show()
+        window._pick_supplier((self.f.f.suppliers[0], 'Supplier 0'))
+        self.assertEqual(window.read_terms(), QuoteTerms())
+        self.assertEqual(window.mode.currentData(), 'unknown')
+        self.assertTrue(window.mode.isVisibleTo(window))
+        self.assertFalse(window.reference.isVisibleTo(window))
+        self.assertTrue(window.workspace.full_width)
+        iid = self.f.f.items[0]
+        window._add_row(iid, 'tire', 'Tire 0', saved=QuoteLine(None, 'fake', 0, 250000,
+                        offered_item_id=iid, quantity_known=False), imported=True)
+        row = window._rows[0]
+        window.refresh()
+        _settle(self.app)
+        self.assertEqual(window.workspace.columns, 1)
+        self.assertFalse(row['discount'].isVisibleTo(window))
+        self.assertEqual(window.total.value.text(), '—')
+        window.discount_toggle.click()
+        _settle(self.app)
+        self.assertTrue(row['discount'].isVisibleTo(window))
+        row['discount'].setText('10')
+        window.refresh()
+        window.discount_toggle.click()
+        self.assertTrue(window.discount_toggle.isChecked())
+        self.assertEqual(window.lines()[0].discount, Discount('amount', 1000))
+        row['discount'].setText('0')
+        window.refresh()
+        window.discount_toggle.click()
+        self.assertFalse(row['discount'].isVisibleTo(window))
+        window.reference.setText('ORIGINAL')
+        window.term_editors['freight_amount'][0].setText('50')
+        window.term_editors['invoice_discount'][0].setText('10')
+        baseline = window.read_terms()
+
+        def edit_terms(accepted):
+            window.reference.setText('SECOND')
+            window.term_editors['freight_amount'][0].setText('25')
+            window.term_editors['invoice_discount'][0].setText('5')
+            window.term_editors['invoice_discount_kind'][0].setChecked(True)
+            if accepted:
+                window.terms_dialog.accept()
+            else:
+                window.terms_dialog.reject()
+
+        QTimer.singleShot(0, lambda: edit_terms(False))
+        window.edit_terms()
+        self.assertEqual(window.read_terms(), baseline)
+        self.assertEqual(window.reference.text(), 'ORIGINAL')
+        self.assertEqual(window.term_editors['invoice_discount_kind'][0].text(), 'ج.م')
+        QTimer.singleShot(0, lambda: edit_terms(True))
+        window.edit_terms()
+        self.assertEqual(window.reference.text(), 'SECOND')
+        self.assertEqual(window.read_terms().freight_amount, 2500)
+        self.assertEqual(window.read_terms().invoice_discount, Discount('percent', 500))
+        self.assertEqual(window.term_editors['invoice_discount_kind'][0].text(), '%')
+        window.refresh()
+        self.assertIn('شروط إضافية', window.terms_button.text())
+        self.assertIn('الشحن', window.extra_hint.text())
+        self.assertEqual(window.total.value.text(), '—')
+        self.assertFalse(window.lines()[0].quantity_known)
+        self.assertTrue(window.save_btn.isVisibleTo(window))
+        self.assertTrue(window.cancel_btn.isVisibleTo(window))
+
     def test_daily_terms_show_only_relevant_controls_and_preserve_values(self):
         from morv.ui.supplier_quote_dialog import SupplierQuoteDialog
         window = own_widget(self, SupplierQuoteDialog(self.session))
