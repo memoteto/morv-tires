@@ -338,7 +338,7 @@ class FoldableDetails(QWidget):
 
 
 def fit_tab(button: QPushButton) -> None:
-    """A tab is as wide as its text in the checked (bold) weight plus the theme's padding, so no letter is cut."""
+    """A tab is as wide as its bold text plus the theme padding, so no letter is cut."""
     font = QFont(button.font())
     font.setWeight(QFont.Weight.DemiBold)
     button.setMinimumWidth(QFontMetrics(font).horizontalAdvance(button.text()) + 2 * 14 + 4)

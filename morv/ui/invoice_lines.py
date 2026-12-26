@@ -208,7 +208,9 @@ class InvoiceLineTable(QWidget):
         if self.lead:
             moves.insert(0, (widget._invoice_cells[2], widget._invoice_dot_label, self.compact_sale_dot))
         dot_cell = widget._invoice_cells[2] if self.lead else None
-        unused = {cell for cell in (*blank, dot_cell) if cell in blank or (cell is dot_cell and not cell.isEnabled())}
+        unused = set(blank)
+        if dot_cell is not None and not dot_cell.isEnabled():
+            unused.add(dot_cell)
         for cell, label, compact in moves:
             if cell in unused:           # a DOT button of an item without batches never opens a second line
                 self._place_blank_cell(widget, cell, label, compact)
