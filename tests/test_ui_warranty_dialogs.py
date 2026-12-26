@@ -117,7 +117,7 @@ class PosWarrantyFlowTest(WarrantyUiFixture):
         self.post(form)
         self.assertIsNone(form.posted)
         self.assertIn("مكرر", form.notice.text())
-        self.assertIn("السطر 2", form.notice.text())
+        self.assertIn("الصنف 2", form.notice.text())
         self.assertEqual((self.sale_count(), self.snapshot()), (0, before))
         self.assertEqual(self.warranty_rows(), [])
         self.entries_for(form, second, "dup-2")           # correcting the serial lets it post

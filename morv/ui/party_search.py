@@ -1,8 +1,8 @@
 """Shared live name and mobile lookup for invoice parties."""
 from PySide6.QtCore import QPoint, QSize, Qt, QTimer, QSignalBlocker
 from PySide6.QtGui import QPalette
-from PySide6.QtWidgets import (QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
-                               QPushButton, QStyle, QStylePainter, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QButtonGroup, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+                               QPushButton, QStackedWidget, QStyle, QStylePainter, QVBoxLayout, QWidget)
 
 from morv.core.money import to_latin
 from morv.core.text import ltr, norm_ar
@@ -309,6 +309,8 @@ class FoldableDetails(QWidget):
             grid.addWidget(field(label, editor), 0, column)
             editor.textChanged.connect(self.refresh)
         self.summary_text = summary
+        self.title = title
+        self.marks_content = False
         self.summary = _ElidedSummary()
         self.toggle = QPushButton(title)
         self.toggle.setObjectName("link")
@@ -327,16 +329,75 @@ class FoldableDetails(QWidget):
         return button
 
     def refresh(self, *_args):
-        self.summary.setText(self.summary_text())
+        text = self.summary_text()
+        self.summary.setText(text)
+        if self.marks_content:           # as a tab, filled details show a dot and their summary on hover
+            self.toggle.setText(f"{self.title} ●" if text else self.title)
+            self.toggle.setToolTip(text)
+
+
+class PartyTabs(QStackedWidget):
+    """Header tabs over one stack: the party fields, then the folded details; switching clears nothing."""
+
+    def __init__(self, head, primary_title: str, primary: QWidget, details: FoldableDetails):
+        super().__init__()
+        bar = QFrame()
+        bar.setObjectName("segBar")
+        row = QHBoxLayout(bar)
+        row.setContentsMargins(4, 2, 4, 2)
+        row.setSpacing(2)
+        self.first = QPushButton(primary_title)
+        self.first.setChecked(True)
+        details.marks_content = True
+        details.summary.setParent(details)       # the summary is only a tooltip here; keep it owned and unseen
+        details.summary.hide()
+        details.refresh()
+        group = QButtonGroup(bar)
+        for button in (self.first, details.toggle):
+            button.setObjectName("tab")
+            button.setCheckable(True)
+            group.addButton(button)
+            row.addWidget(button)
+        self.first.setChecked(True)
+        self.details = details
+        self.addWidget(primary)
+        self.addWidget(details)
+        self.first.toggled.connect(lambda on: self.setCurrentIndex(0 if on else 1))
+        head.addWidget(bar)
+        head.addStretch(1)
+
+    def show_details(self, on: bool) -> None:
+        (self.details.toggle if on else self.first).setChecked(True)
+
+
+class InvoiceCounters(QWidget):
+    """Item and piece counts of an invoice, the same two chips on the sale and purchase screens."""
+
+    def __init__(self):
+        super().__init__()
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(6)
+        self.items = QLabel()
+        self.pieces = QLabel()
+        for label, tip in ((self.items, "عدد الأصناف في الفاتورة"), (self.pieces, "عدد القطع في الفاتورة")):
+            label.setObjectName("chip")
+            label.setToolTip(tip)
+            row.addWidget(label)
+        self.set_counts(0, 0)
+
+    def set_counts(self, items: int, pieces: int) -> None:
+        self.items.setText(f"{ltr(str(items))} {'صنف' if items == 1 else 'أصناف'}")
+        self.pieces.setText(f"{ltr(str(pieces))} {'قطعة' if pieces == 1 else 'قطع'}")
 
 
 class PartyInfoStrip(QFrame):
-    """Shared selected-party status and folded-detail controls."""
-    def __init__(self, details):
+    """Shared selected-party status with the invoice counters at its end."""
+    def __init__(self, counters: InvoiceCounters):
         super().__init__()
         self.setObjectName("infoStrip")
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(12, 8, 12, 8)
+        layout.setContentsMargins(12, 6, 12, 6)
         layout.setSpacing(8)
         self.kind = QLabel()
         self.stats = muted("")
@@ -344,8 +405,7 @@ class PartyInfoStrip(QFrame):
         layout.addWidget(self.kind)
         layout.addWidget(self.stats)
         layout.addStretch(1)
-        layout.addWidget(details.summary)
-        layout.addWidget(details.toggle)
+        layout.addWidget(counters)
 
     def set_info(self, status, *, registered=False, mobile="", description=""):
         self.kind.setText(status)

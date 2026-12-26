@@ -100,7 +100,7 @@ class PurchaseVatDetails(QWidget):
         note.setWordWrap(True)
         box.addWidget(note)
         self.bulk = _combo(DEDUCTION_OPTIONS, default_deductible)
-        self.bulk.setAccessibleName("قابلية الخصم لكل الأسطر")
+        self.bulk.setAccessibleName("قابلية الخصم لكل الأصناف")
         self.bulk_controls = QWidget()
         bulk_row = QHBoxLayout(self.bulk_controls)
         bulk_row.setContentsMargins(0, 0, 0, 0)
@@ -202,10 +202,10 @@ class PurchaseVatDetails(QWidget):
                     raise MoneyError("النسبة سالبة")
             except MoneyError as error:
                 self._focus_control(rate_edit)
-                raise ValueError(f"السطر {index}: {error}") from error
+                raise ValueError(f"الصنف {index}: {error}") from error
             eligible = deduction.currentData() if rate else False
             if eligible is None:
                 self._focus_control(deduction)
-                raise ValueError(f"السطر {index}: حدد قابلية خصم الضريبة.")
+                raise ValueError(f"الصنف {index}: حدد قابلية خصم الضريبة.")
             result.append((row, (rate, eligible)))
         return self.freight.isChecked(), result

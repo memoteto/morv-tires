@@ -44,7 +44,7 @@ class TradeInDialog(Modal):
                                   "ولا تُخصم من الإجمالي"))
         self.rows_box = QVBoxLayout()
         self.body.addLayout(self.rows_box)
-        self.add_btn = QPushButton("إضافة سطر")
+        self.add_btn = QPushButton("إضافة صنف")
         self.add_btn.setObjectName("link")
         self.add_btn.clicked.connect(lambda: self._add_row())
         self.body.addWidget(self.add_btn)
@@ -281,6 +281,7 @@ class OldGoodsRow(QFrame):
     def __init__(self, line_table, category="battery", parent=None):
         super().__init__(parent)
         self.category = category
+        self.requested = False          # shown empty only after the cashier asked to record old goods
         self.TITLE, self.DEFAULT_DESCRIPTION, count_tip, clear_tip = self.TEXTS[category]
         self.setObjectName("oldBatteryRow")
         h = line_table.sale_row_layout(self)
@@ -334,6 +335,9 @@ class OldGoodsRow(QFrame):
             return
         self.qty.setText(str(min(max(count + delta, 1), MAX_PIECES)))
 
+    def request(self) -> None:
+        self.requested = True
+
     def is_empty(self) -> bool:
         return not (self.unit_value.text().strip() or self.description.text().strip()) and self.qty.text().strip() == "1"
 
@@ -367,6 +371,7 @@ class OldGoodsRow(QFrame):
         self.changed.emit()
 
     def clear(self) -> None:
+        self.requested = False
         with QSignalBlocker(self.description), QSignalBlocker(self.unit_value), QSignalBlocker(self.qty):
             self.description.clear()
             self.unit_value.clear()

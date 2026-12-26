@@ -1,4 +1,5 @@
 """Shared invoice presentation, folded data persistence and supplier selection safety."""
+from morv.core.text import ltr
 from tests.qt_app import require_qt
 from tests.test_ui_pos_customer_lookup import PosFixture
 
@@ -25,7 +26,7 @@ class SharedPartyDetailsTest(PosFixture):
         form._add_row(item, "battery", "QA-B")
         form._rows[-1]["cost_edit"].setText("10.00")
 
-    def test_purchase_details_fold_and_post_without_losing_values(self):
+    def test_purchase_details_tab_switches_and_posts_without_losing_values(self):
         p, sid = self.purchase()
         self.assertTrue(all(not w.isVisibleTo(p) for w in (p.inv_no, p.inv_date, p.notes)))
         p.extra_toggle.click()
@@ -34,16 +35,16 @@ class SharedPartyDetailsTest(PosFixture):
         p.inv_no.setText("QA-42")
         p.inv_date.setText("2026-11-05")
         p.notes.setText("اختبار التفاصيل")
-        p.extra_toggle.click()
+        p.party_tabs.first.click()                                  # back to the primary tab: nothing is cleared
         self.assertFalse(p.extra_box.isVisibleTo(p))
         self.assertTrue(p.has_draft())
-        self.assertIn("QA-42", p.extra_summary.text())
-        self.assertIn("2026-11-05", p.extra_summary.text())
-        self.assertIn("ملاحظة", p.extra_summary.text())
+        self.assertIn("●", p.extra_toggle.text())                   # a filled details tab is marked
+        for text in ("QA-42", "2026-11-05", "ملاحظة"):
+            self.assertIn(text, p.extra_toggle.toolTip())
         p.extra_toggle.click()
         self.assertEqual((p.inv_no.text(), p.inv_date.text(), p.notes.text()),
                          ("QA-42", "2026-11-05", "اختبار التفاصيل"))
-        p.extra_toggle.click()
+        p.party_tabs.first.click()
         p._pick_supplier(sid, "مورد تجريبي", "01012345678")
         self.add_battery(p)
         p.post()
@@ -107,3 +108,77 @@ class SharedPartyDetailsTest(PosFixture):
         self.assertIsNotNone(s.created, s.notice.text())
         self.assertEqual(self.con.execute("SELECT address,notes FROM suppliers").fetchone(),
                          ("عنوان تجريبي", "ملاحظة تجريبية"))
+
+    def service(self):
+        return self.con.execute("INSERT INTO items (kind,code,name,name_norm,price_retail,price_wholesale,price_super) "
+                                "VALUES ('service','SV-T','خدمة','خدمه',100,100,100)").lastrowid
+
+    def test_sale_and_purchase_share_tabs_and_identical_counters(self):
+        from morv.ui.party_search import InvoiceCounters, PartyTabs
+        sale = self.page()
+        p, _sid = self.purchase()
+        self.assertIsInstance(sale.party_tabs, PartyTabs)
+        self.assertIsInstance(p.party_tabs, PartyTabs)
+        self.assertIs(type(sale.counters), InvoiceCounters)
+        self.assertIs(type(p.counters), InvoiceCounters)
+        sale._add_row(self.service(), "service", "خدمة")
+        self.add_battery(p)
+        self.app.processEvents()
+        for page in (sale, p):
+            self.assertEqual((page.counters.items.text(), page.counters.pieces.text()), (f"{ltr('1')} صنف", f"{ltr('1')} قطعة"))
+            self.assertNotIn("سطر", page.counters.items.text())
+        self.assertFalse(hasattr(sale, "tier_chip"))
+        self.assertFalse(hasattr(sale, "count_chip"))
+        self.assertTrue(hasattr(sale, "tier_field"))                       # the tier field itself is untouched
+
+    def test_sale_vehicle_tab_keeps_values_when_switching(self):
+        sale = self.page()
+        sale.extra_toggle.click()
+        self.app.processEvents()
+        self.assertTrue(sale.extra_box.isVisibleTo(sale))
+        self.assertFalse(sale.party_tabs.widget(0).isVisibleTo(sale))
+        sale.plate.setText("123")
+        sale.note.setText("ملاحظة")
+        sale.party_tabs.first.click()
+        self.assertTrue(sale.party_tabs.widget(0).isVisibleTo(sale))
+        self.assertIn("●", sale.extra_toggle.text())                        # filled details are marked on their tab
+        sale.extra_toggle.click()
+        self.assertEqual((sale.plate.text(), sale.note.text()), ("123", "ملاحظة"))
+
+    def test_pre_discount_total_shows_only_with_a_discount(self):
+        sale = self.page()
+        sale._add_row(self.service(), "service", "خدمة")
+        self.app.processEvents()
+        self.assertFalse(sale.subtotal_row.isVisibleTo(sale))
+        sale.invoice_disc.setText("10.00")
+        self.assertTrue(sale.subtotal_row.isVisibleTo(sale))
+        sale.invoice_disc.setText("0.00")
+        self.assertFalse(sale.subtotal_row.isVisibleTo(sale))
+        sale._rows[0]["disc_edit"].setText("5.00")
+        self.assertTrue(sale.subtotal_row.isVisibleTo(sale))
+
+    def test_only_success_and_info_go_to_the_toast(self):
+        from unittest import mock
+        from morv.ui.notifications import route_message
+        sale = self.page()
+        with mock.patch("morv.ui.notifications.notify") as toast:
+            route_message(sale.notice, "تم", "success")
+            route_message(sale.notice, "تنبيه", "warn")
+            route_message(sale.notice, "خطأ", "error")
+        self.assertEqual(toast.call_count, 1)
+        self.assertIn("خطأ", sale.notice.text())
+
+    def test_quantity_stepper_is_shared_and_steps_whole_numbers(self):
+        from morv.ui.qty_stepper import QtyStepper
+        p, _sid = self.purchase()
+        self.add_battery(p)
+        sale = self.page()
+        sale._add_row(self.service(), "service", "خدمة")
+        for row in (p._rows[0], sale._rows[0]):
+            spin = row["qty_spin"]
+            before = spin.value()
+            stepper, = row["widget"].findChildren(QtyStepper)
+            stepper.plus.click()
+            self.assertEqual(spin.value(), before + 1)
+            stepper.minus.click()
+            self.assertEqual(spin.value(), before)

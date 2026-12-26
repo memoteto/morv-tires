@@ -116,8 +116,8 @@ class OldGoodsUiTest(unittest.TestCase):
         page._on_trade_in_changed()
         self.assertFalse(page.trade_in.isHidden())
         self.assertEqual(page.pay1_received.text(), "80.00")
-        self.assertIn("1", page.count_chip.text())
-        self.assertNotIn("3 قطعة", page.count_chip.text())
+        self.assertIn("1", page.counters.pieces.text())
+        self.assertNotIn("3 قطعة", page.counters.pieces.text())
         self.assertEqual(len(page._rows), 1)
         with mock.patch("morv.ui.trade_in_dialog.ask", return_value=True):
             page.trade_in.remove()

@@ -140,3 +140,11 @@ def notify(parent, title: str, details: str = "", level: str = "success") -> Toa
         toast = Toast(host)
     toast.present(title, details, level)
     return toast
+
+
+def route_message(notice, text: str, level: str = "error") -> None:
+    """Success and information go to the central toast; warnings and errors stay in the page's Notice."""
+    if level in ("success", "info") and text.strip():
+        notify(notice, text, level=level)
+    else:
+        notice.show_message(text, level)

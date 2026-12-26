@@ -29,11 +29,11 @@ from morv.ui.invoice_lines import InvoiceLineTable, wrapping_line_label
 from morv.ui.discount_input import amount_or_percent_row as _amount_or_percent_row
 from morv.ui import draft_ui, item_quick_card, purchase_drafts
 from morv.ui.item_search import ItemSearch, KIND_ICON
-from morv.ui.party_search import (FoldableDetails, PartyInfoStrip, PartySearch,
+from morv.ui.party_search import (FoldableDetails, InvoiceCounters, PartyInfoStrip, PartySearch, PartyTabs,
                                   create_party_from_search, party_field)
 from morv.ui.listpage import ListPage
 from morv.ui.modal import ask
-from morv.ui.notifications import notify
+from morv.ui.notifications import notify, route_message
 from morv.ui.qty_stepper import QtyStepper
 from morv.ui.purchase_return_dialogs import PurchaseReturnDialog, SupplierReturnsDialog
 from morv.ui.purchase_vat import PurchaseVatDetails, VAT_MODES, invoice_vat_control
@@ -133,7 +133,7 @@ class PurchasesPage(QWidget):
             self.invoice_stack.removeWidget(old)
             old.deleteLater()
         if message:
-            form.notice.show_message(message, "success")
+            route_message(form.notice, message, "success")
         return form.drafts
 
     def back_to_list(self, keep_id: int | None = None) -> None:
@@ -370,7 +370,7 @@ class PurchaseForm(QWidget):
         main_col.setSpacing(14)
 
         # ---- Card 1: Supplier & invoice header ----
-        box, body, head = section_card("المورد والفاتورة", "suppliers")
+        box, body, head = section_card(None, "suppliers", compact=True)
 
         self.sup_search = PartySearch(
             self, label="المورد",
@@ -380,17 +380,12 @@ class PurchaseForm(QWidget):
             can_new=lambda: self.session.can("suppliers.manage"),
         )
 
-        body.addWidget(party_field(self.sup_search))
-
         self._received_date = date.today().isoformat()
         entry_no_preview = purchasing.next_number_preview(self.session.con)
         self.entry_no = chip(entry_no_preview)
         self.entry_no.setToolTip("رقم الإدخال")
         self.recv_date = chip(ltr(self._received_date))
         self.recv_date.setToolTip("تاريخ الاستلام")
-        head.addWidget(self.entry_no)
-        head.addWidget(self.recv_date)
-
         self.inv_no = ltr_edit("كما في فاتورته")
         self.inv_date = DateEdit()
         self.inv_date.setText(date.today().isoformat())
@@ -403,22 +398,20 @@ class PurchaseForm(QWidget):
             "تفاصيل الفاتورة والملاحظة", self._extra_summary_text, stretches=(2, 2, 3))
         self.extra_toggle = self.extra_box.toggle
         self.extra_summary = self.extra_box.summary
-        self.party_info = PartyInfoStrip(self.extra_box)
+        self.party_tabs = PartyTabs(head, "المورد والفاتورة", party_field(self.sup_search), self.extra_box)
+        head.addWidget(self.entry_no)
+        head.addWidget(self.recv_date)
+        self.counters = InvoiceCounters()
+        self.party_info = PartyInfoStrip(self.counters)
         self.party_info.set_info("اختر المورد")
-        body.addWidget(self.extra_box)
+        body.addWidget(self.party_tabs)
         body.addWidget(self.party_info)
         main_col.addWidget(box)
 
         # ---- Card 2: Invoice lines ----
-        ibox, ibody, ihead_w = section_card("الأصناف المستلمة", "purchases")
-
-        # Item count chip in card header (we'll update it)
-        self._line_count_lbl = muted("0 سطر")
-        ihead_w.addWidget(self._line_count_lbl)
-
-        # Item search — picking a result adds it straight to the lines below
-        item_search_row = QHBoxLayout()
-        item_search_row.setSpacing(8)
+        # Item search takes the place of a title; picking a result adds it straight to the lines below
+        ibox, ibody, ihead_w = section_card(None, None)
+        ihead_w.setSpacing(8)
         self.item_search = ItemSearch(self, lambda: item_kinds.STOCKED)
         self._item_popup = self.item_search.popup
         self._do_item_search = self.item_search.search
@@ -426,9 +419,8 @@ class PurchaseForm(QWidget):
 
         new_item_btn = QPushButton("صنف جديد")
         new_item_btn.clicked.connect(self.item_search.new_item)
-        item_search_row.addWidget(self.item_search, 1)
-        item_search_row.addWidget(new_item_btn)
-        ibody.addLayout(item_search_row)
+        ihead_w.addWidget(self.item_search, 1)
+        ihead_w.addWidget(new_item_btn)
 
         self._rows: list[dict] = []
         self._line_table = InvoiceLineTable(
@@ -756,7 +748,7 @@ class PurchaseForm(QWidget):
             if rate is None:
                 raise PurchaseError("نسبة الضريبة غير محددة في الإعدادات أو تفاصيل الفاتورة.")
             if eligible is None and not preview:
-                raise PurchaseError(f"السطر {i}: حدد قابلية خصم الضريبة في ملف المورد أو استثناءات الفاتورة.")
+                raise PurchaseError(f"الصنف {i}: حدد قابلية خصم الضريبة في ملف المورد أو استثناءات الفاتورة.")
             # Preview of supplier payable is independent of deduction eligibility.
             # Do not post or display book cost using this provisional choice.
             result.append(replace(line, input_tax_rate=rate, input_tax_deductible=bool(eligible)))
@@ -854,7 +846,7 @@ class PurchaseForm(QWidget):
         del_btn.setFlat(True)
         del_btn.setIcon(icons.icon("trash", ICON_MUTED, 16))
         del_btn.setFixedSize(30, 30)
-        del_btn.setToolTip("حذف السطر")
+        del_btn.setToolTip("حذف الصنف")
         h.addWidget(del_btn, 0, Qt.AlignmentFlag.AlignTop)
         self._line_table.register_purchase_row(row_w)
 
@@ -914,7 +906,7 @@ class PurchaseForm(QWidget):
             except MoneyError:
                 cost = 0
             self._update_cost_note(row, cost)
-        self._line_count_lbl.setText(f"{len(self._rows)} سطر")
+        self.counters.set_counts(len(self._rows), sum(row["qty_spin"].value() for row in self._rows))
         self._sync_vat_controls()
         self._refresh_summary()
 
@@ -995,16 +987,16 @@ class PurchaseForm(QWidget):
     def _validate_lines(self) -> tuple[list[PurchaseLine] | None, str | None]:
         """Parse and validate every row. Returns (lines, None) or (None, error)."""
         if not self._rows:
-            return None, "أضف سطرًا واحدًا على الأقل قبل الترحيل."
+            return None, "أضف صنفًا واحدًا على الأقل قبل الترحيل."
         manual = self._freight_basis() == "manual"
         lines = []
         for i, row in enumerate(self._rows, start=1):
             try:
                 cost = parse_money(row["cost_edit"].text())
             except MoneyError as e:
-                return None, f"السطر {i} ({row['name']}): تكلفة الوحدة: {e}"
+                return None, f"الصنف {i} ({row['name']}): تكلفة الوحدة: {e}"
             if cost <= 0:
-                return None, f"السطر {i} ({row['name']}): تكلفة الوحدة يجب أن تكون أكبر من صفر."
+                return None, f"الصنف {i} ({row['name']}): تكلفة الوحدة يجب أن تكون أكبر من صفر."
             qty = row["qty_spin"].value()
             dot_text = row["dot_edit"].text().strip()
             dot = None
@@ -1012,20 +1004,20 @@ class PurchaseForm(QWidget):
                 try:
                     dot = dotmod.parse_dot(dot_text)
                 except dotmod.DotError as e:
-                    return None, f"السطر {i} ({row['name']}): {e}"
+                    return None, f"الصنف {i} ({row['name']}): {e}"
             elif item_kinds.BY_KEY[row["kind"]].needs_dot:
                 return None, f"رمز DOT إلزامي للإطار «{row['name']}»."
             disc = _resolve_amount_or_percent(row["disc_edit"], row["disc_unit_btn"], qty * cost)
             if disc is None:
-                return None, f"السطر {i} ({row['name']}): خصم السطر: قيمة غير صحيحة."
+                return None, f"الصنف {i} ({row['name']}): خصم الصنف: قيمة غير صحيحة."
             freight_share = None
             if manual:
                 try:
                     freight_share = parse_money(row["freight_edit"].text().strip() or "0")
                 except MoneyError:
-                    return None, f"السطر {i} ({row['name']}): نصيب الشحن: قيمة غير صحيحة."
+                    return None, f"الصنف {i} ({row['name']}): نصيب الشحن: قيمة غير صحيحة."
                 if freight_share < 0:
-                    return None, f"السطر {i} ({row['name']}): نصيب الشحن لا يمكن أن يكون سالبًا."
+                    return None, f"الصنف {i} ({row['name']}): نصيب الشحن لا يمكن أن يكون سالبًا."
             lines.append(PurchaseLine(row["item_id"], qty, cost, dot,
                                        line_discount=disc, freight_share=freight_share))
         return lines, None

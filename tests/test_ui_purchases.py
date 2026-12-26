@@ -139,13 +139,13 @@ class PurchasesUiTest(unittest.TestCase):
         self.assertEqual(len(dlg._rows), 0)
         lines, err = dlg._validate_lines()
         self.assertIsNone(lines)
-        self.assertIn("سطرًا واحدًا", err)
+        self.assertIn("صنفًا واحدًا", err)
 
     def test_header_validation_before_posting(self):
         dlg = self.dialog()
         dlg.inv_no.setText("S-1")
         dlg.post()
-        self.assertIn("سطرًا واحدًا", dlg.notice.text())
+        self.assertIn("صنفًا واحدًا", dlg.notice.text())
         self.add_row(dlg, self.battery, 1, "10")
         dlg.inv_date.setText("2026-13-45")
         dlg.post()

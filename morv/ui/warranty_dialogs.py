@@ -215,7 +215,7 @@ def plan_for_post(con, rows, sale_day: str) -> tuple[list, str | None]:
         entries = row.get("warranty") or []
         if not entries:
             continue
-        label = f"السطر {line_no} ({row['name']})"
+        label = f"الصنف {line_no} ({row['name']})"
         if len(entries) > row["qty_spin"].value():
             return [], f"{label}: عدد الأرقام التسلسلية أكبر من الكمية؛ عدّل الضمان أو الكمية."
         try:

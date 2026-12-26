@@ -23,7 +23,7 @@ class AmountOrPercentRow(QWidget):
             unit_btn.setAccessibleName("الخصم بالنسبة المئوية")
             unit_btn.setToolTip("مفعّل: نسبة مئوية؛ غير مفعّل: مبلغ")
         else:
-            unit_btn.setToolTip("بالمبلغ أو كنسبة من قيمة السطر")
+            unit_btn.setToolTip("بالمبلغ أو كنسبة من قيمة الصنف")
             unit_btn.toggled.connect(lambda on, b=unit_btn: b.setText("%" if on else "ج.م"))
         h.addWidget(unit_btn)
 
