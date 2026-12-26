@@ -24,6 +24,7 @@ from morv.ui.adaptive_layout import HeaderPlacement, InvoiceWorkspace
 from morv.ui import dot_pick_dialog
 from morv.ui.invoice_lines import InvoiceLineTable, wrapping_line_label
 from morv.ui.guidance_dialog import refuse, show_guidance
+from morv.ui import item_quick_card
 from morv.ui.item_search import ItemSearch, KIND_ICON
 from morv.ui.party_search import (FoldableDetails, PartyInfoStrip, PartySearch,
                                   create_party_from_search, party_field)
@@ -205,6 +206,7 @@ class PosPage(QWidget):
             extra=self._old_goods_entry() if self._can_trade_in else None)
         self._item_popup = self.item_search.popup
         self._do_item_search = self.item_search.search
+        self.quick_card = item_quick_card.install(self, self.item_search, lambda: self._rows)
         top.addWidget(self.item_search, 1)
         top.addWidget(kbd("F2"))
         seg = QFrame()

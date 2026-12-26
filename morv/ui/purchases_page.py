@@ -27,6 +27,7 @@ from morv.ui.tokens import LAYOUT
 from morv.ui.adaptive_layout import HeaderPlacement, InvoiceWorkspace
 from morv.ui.invoice_lines import InvoiceLineTable, wrapping_line_label
 from morv.ui.discount_input import amount_or_percent_row as _amount_or_percent_row
+from morv.ui import item_quick_card
 from morv.ui.item_search import ItemSearch, KIND_ICON
 from morv.ui.party_search import (FoldableDetails, PartyInfoStrip, PartySearch,
                                   create_party_from_search, party_field)
@@ -403,6 +404,7 @@ class PurchaseForm(QWidget):
         self.item_search = ItemSearch(self, lambda: item_kinds.STOCKED)
         self._item_popup = self.item_search.popup
         self._do_item_search = self.item_search.search
+        self.quick_card = item_quick_card.install(self, self.item_search, lambda: self._rows)
 
         new_item_btn = QPushButton("صنف جديد")
         new_item_btn.clicked.connect(self.item_search.new_item)
