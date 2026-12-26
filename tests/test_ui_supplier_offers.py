@@ -27,6 +27,44 @@ class IncomingUiTest(unittest.TestCase):
         self.app.processEvents()
         return window
 
+    def review_click(self, dialog, col, row=None):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        if row is None:
+            row = dialog.table.currentIndex().row()
+        index = dialog.model.index(row, col)
+        dialog.table.scrollTo(index)
+        self.app.processEvents()
+        QTest.mouseClick(dialog.table.viewport(), Qt.MouseButton.LeftButton,
+                         pos=dialog.table.visualRect(index).center())
+        self.app.processEvents()
+
+    def review_edit(self, dialog, col, value, row=None):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        self.review_click(dialog, col, row)
+        editor = dialog.editor.active_editor
+        self.assertIsNotNone(editor)
+        editor.setText(value)
+        QTest.keyClick(editor, Qt.Key.Key_Return)
+        self.app.processEvents()
+
+    def review_pick(self, dialog, item_id, kind, name, row=None):
+        from morv.ui.item_search import ItemSearch
+        self.review_click(dialog, dialog.model.ITEM, row)
+        editor = dialog.editor.active_editor
+        self.assertIsInstance(editor, ItemSearch)
+        editor.pick(item_id, kind, name)
+        self.app.processEvents()
+
+    def assert_review_readonly(self, dialog):
+        from PySide6.QtCore import Qt
+        row = dialog.table.currentIndex().row()
+        for col in (dialog.model.CONFIRM, dialog.model.EXCLUDE):
+            self.assertIsNone(dialog.model.index(row, col).data(Qt.ItemDataRole.DecorationRole))
+        for col in (dialog.model.ITEM, dialog.model.PRICE, dialog.model.QTY, dialog.model.DOT):
+            self.assertFalse(dialog.model.flags(dialog.model.index(row, col)) & Qt.ItemFlag.ItemIsEditable)
+
     def test_pasted_supplier_text_reviews_unknown_and_real_modal_cancel(self):
         from PySide6.QtCore import Qt, QTimer
         from PySide6.QtTest import QTest
@@ -65,19 +103,19 @@ class IncomingUiTest(unittest.TestCase):
                 if repeat:
                     self.assertIn('مكرر', dialog.model.rows[0].status())
                     dialog.table.setCurrentIndex(dialog.model.index(0, 0))
-                    dialog.exclude_row()
+                    self.review_click(dialog, dialog.model.EXCLUDE)
                 self.assertTrue(dialog.model.rows[1].excluded)
                 self.assertEqual(dialog.model.rows[2].candidate_count, 2)
                 dialog.table.setCurrentIndex(dialog.model.index(2, 0))
-                dialog.item_search.pick(ambiguous, 'tire', 'Tire 1')
+                self.review_pick(dialog, ambiguous, 'tire', 'Tire 1')
                 self.assertFalse(dialog.apply_button.isEnabled())
                 if repeat:
                     self.assertIn('مكرر', dialog.model.rows[2].status())
-                    dialog.exclude_row()
+                    self.review_click(dialog, dialog.model.EXCLUDE)
                 else:
-                    dialog.confirm_button.click()
+                    self.review_click(dialog, dialog.model.CONFIRM)
                 dialog.table.setCurrentIndex(dialog.model.index(3, 0))
-                dialog.exclude_button.click()
+                self.review_click(dialog, dialog.model.EXCLUDE)
                 self.assertEqual(dialog.apply_button.isEnabled(), not repeat)
                 if cancel or repeat:
                     QTest.keyClick(dialog, Qt.Key.Key_Escape)
@@ -179,8 +217,7 @@ class IncomingUiTest(unittest.TestCase):
         self.assertIn("235/65R16", dlg.model.index(7, 1).data())
         self.assertEqual(dlg.model.rows[1].status(), "لا يوجد صنف مطابق")
         dlg.table.setCurrentIndex(dlg.model.index(0, 0))
-        self.assertFalse(dlg.confirm_button.isEnabled())
-        self.assertFalse(dlg.item_search.isEnabled())
+        self.assert_review_readonly(dlg)
         dlg.confirm_row()
         self.assertTrue(dlg.model.rows[0].excluded)
         self.assertFalse(dlg.model.rows[0].confirmed)
@@ -200,7 +237,7 @@ class IncomingUiTest(unittest.TestCase):
         self.assertFalse(dlg.apply_button.isEnabled())
         for i, _row in rows:
             dlg.table.setCurrentIndex(dlg.model.index(i, 0))
-            dlg.confirm_button.click()
+            self.review_click(dlg, dlg.model.CONFIRM)
         self.assertTrue(dlg.apply_button.isEnabled())
         self.assertIn("أصناف جاهزة: 9", dlg.summary.text())
         self.assertIn("بحاجة إلى مراجعة: 0", dlg.summary.text())
@@ -210,6 +247,89 @@ class IncomingUiTest(unittest.TestCase):
                          [270000, 350000, 350000, 460000, 450000, 440000, 545000, 570000, 740000])
         self.assertTrue(all(not x[3].quantity_known for x in dlg.result_items))
         self.assertFalse(self.f.con.execute("PRAGMA foreign_key_check").fetchall())
+
+    def test_inline_review_edits_and_actions_target_clicked_row(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from morv.ui.item_search import ItemSearch
+        from morv.ui.offer_text_dialog import OfferTextDialog
+        iid, other, third = self.f.f.items
+        for item, brand, size in ((iid, 'Atlas', '205/70R15'), (other, 'Dynamo', '235/65R16'),
+                                  (third, 'Michelin', '195/65R15')):
+            self.f.con.execute('UPDATE items SET brand=? WHERE id=?', (brand, item))
+            self.f.con.execute("INSERT INTO item_attrs(item_id,field_key,value) VALUES(?, 'size', ?)", (item, size))
+        dlg = own_widget(self, OfferTextDialog(self.session))
+        dlg.show()
+        dlg.source.setPlainText('205/70R15 Atlas 3500\n235/65R16 Dynamo 4500\n195/65R15 Michelin 3100')
+        dlg.analyze()
+        self.assertTrue(all(r.confirmed for r in dlg.model.rows))
+        self.review_click(dlg, dlg.model.PRICE, 1)
+        dlg.editor.active_editor.setText('4600')
+        self.review_click(dlg, dlg.model.CONFIRM, 0)
+        self.assertEqual(dlg.model.rows[1].price, '4600')
+        self.assertFalse(dlg.model.rows[1].confirmed)
+        self.assertTrue(dlg.model.rows[0].confirmed)
+        self.review_edit(dlg, dlg.model.DOT, '2425', 1)
+        self.review_edit(dlg, dlg.model.QTY, '3', 1)
+        self.review_edit(dlg, dlg.model.PRICE, 'invalid', 1)
+        self.review_click(dlg, dlg.model.CONFIRM, 1)
+        self.assertFalse(dlg.model.rows[1].confirmed)
+        self.assertEqual(dlg.model.rows[1].price, 'invalid')
+        self.assertFalse(dlg.apply_button.isEnabled())
+        self.review_edit(dlg, dlg.model.PRICE, '4600', 1)
+        self.review_click(dlg, dlg.model.PRICE, 0)
+        dlg.editor.active_editor.setText('-1')
+        dlg.apply()
+        self.assertEqual(dlg.result_items, ())
+        self.assertEqual(dlg.model.rows[0].price, '-1')
+        self.assertFalse(dlg.model.rows[0].confirmed)
+        self.review_edit(dlg, dlg.model.PRICE, '3500', 0)
+        self.review_click(dlg, dlg.model.CONFIRM, 0)
+
+        self.review_click(dlg, dlg.model.ITEM, 1)
+        search = dlg.editor.active_editor
+        self.assertIsInstance(search, ItemSearch)
+        search.setText('Tire 2')
+        search.search()
+        self.assertTrue(search.popup.isVisible())
+        result = search.popup._layout.itemAt(0).widget()
+        QTest.mouseClick(result, Qt.MouseButton.LeftButton)
+        self.app.processEvents()
+        self.assertEqual(dlg.model.rows[1].item.id, third)
+        self.assertEqual(dlg.model.rows[0].item.id, iid)
+        self.assertFalse(dlg.model.rows[1].confirmed)
+        self.review_click(dlg, dlg.model.ITEM, 1)
+        search = dlg.editor.active_editor
+        search.setText('Tire 1')
+        search.search()
+        QTest.keyClick(search, Qt.Key.Key_Down)
+        QTest.keyClick(search, Qt.Key.Key_Return)
+        self.app.processEvents()
+        self.assertEqual(dlg.model.rows[1].item.id, other)
+        self.review_click(dlg, dlg.model.ITEM, 1)
+        search = dlg.editor.active_editor
+        search.setText('not a catalogue item')
+        QTest.keyClick(search, Qt.Key.Key_Escape)
+        self.app.processEvents()
+        self.assertEqual(dlg.model.rows[1].item.id, other)
+        self.review_click(dlg, dlg.model.ITEM, 1)
+        search = dlg.editor.active_editor
+        search.setText('Tire 2')
+        search.search()
+        stale_pick = search.on_pick
+        self.review_click(dlg, dlg.model.STATUS, 0)
+        stale_pick(third, 'tire', 'Tire 2')
+        self.assertEqual(dlg.model.rows[1].item.id, other)
+
+        self.review_click(dlg, dlg.model.CONFIRM, 1)
+        self.assertTrue(dlg.model.rows[1].confirmed)
+        self.review_click(dlg, dlg.model.EXCLUDE, 2)
+        self.assertTrue(dlg.model.rows[2].excluded)
+        self.assertTrue(dlg.apply_button.isEnabled())
+        dlg.apply()
+        self.assertEqual([(x[0], x[3].unit_price, x[3].available_qty, x[3].dot)
+                          for x in dlg.result_items], [(iid, 350000, 0, None), (other, 460000, 3, '2425')])
+        self.assertFalse(dlg.result_items[0][3].quantity_known)
 
     def test_unknown_supplier_quantity_requires_revision_confirmation(self):
         from morv.core.rfq import QuoteLine
@@ -267,10 +387,10 @@ class IncomingUiTest(unittest.TestCase):
                     self.assertFalse(dlg.apply_button.isEnabled())
                     dlg.table.setCurrentIndex(dlg.model.index(0, 0))
                     if mode == 'repeat':
-                        dlg.confirm_row()
+                        self.review_click(dlg, dlg.model.CONFIRM)
                     else:
                         self.assertTrue(dlg.model.rows[1].confirmed)
-                        dlg.exclude_button.click()
+                        self.review_click(dlg, dlg.model.EXCLUDE)
                 self.assertTrue(dlg.apply_button.isEnabled())
                 dlg.apply()
             except BaseException as error:
@@ -333,13 +453,12 @@ class IncomingUiTest(unittest.TestCase):
                 self.assertEqual(dlg.model.rows[0].parsed.status, 'condition')
                 self.assertTrue(dlg.model.rows[0].excluded)
                 dlg.table.setCurrentIndex(dlg.model.index(0, 0))
-                self.assertFalse(dlg.exclude_button.isEnabled())
-                self.assertFalse(dlg.confirm_button.isEnabled())
+                self.assert_review_readonly(dlg)
                 dlg.table.setCurrentIndex(dlg.model.index(1, 0))
                 self.assertFalse(dlg.model.rows[1].confirmed)
-                dlg.item_search.pick(iid, 'tire', 'Tire 0')
-                dlg.price.setText('120000')
-                dlg.confirm_row()
+                self.review_pick(dlg, iid, 'tire', 'Tire 0')
+                self.review_edit(dlg, dlg.model.PRICE, '120000')
+                self.review_click(dlg, dlg.model.CONFIRM)
                 self.assertTrue(dlg.apply_button.isEnabled())
                 dlg.apply()
             except BaseException as error:
@@ -397,7 +516,7 @@ class IncomingUiTest(unittest.TestCase):
                 dialog.analyze()
                 condition_index = next(i for i, row in enumerate(dialog.model.rows) if row.parsed.status == 'condition')
                 dialog.table.setCurrentIndex(dialog.model.index(condition_index, 0))
-                self.assertFalse(dialog.exclude_button.isEnabled())
+                self.assert_review_readonly(dialog)
                 self.assertFalse(dialog.apply_button.isEnabled())
                 dialog.reject()
         dialog = own_widget(self, OfferTextDialog(self.session))
@@ -461,7 +580,7 @@ class IncomingUiTest(unittest.TestCase):
         self.assertFalse(row.confirmed)
         self.assertFalse(dialog.apply_button.isEnabled())
         dialog.table.setCurrentIndex(dialog.model.index(0, 0))
-        dialog.confirm_button.click()
+        self.review_click(dialog, dialog.model.CONFIRM)
         self.assertTrue(dialog.apply_button.isEnabled())
         dialog.apply()
         self.assertEqual(dialog.result_items[0][3].unit_price, 870700)
@@ -549,9 +668,9 @@ class IncomingUiTest(unittest.TestCase):
         dialog.show()
         dialog.source.setPlainText('غير واضح')
         dialog.analyze()
-        dialog.pick_item(iid, 'tire', 'Tire 0')
-        dialog.price.setText('100')
-        dialog.confirm_row()
+        self.review_pick(dialog, iid, 'tire', 'Tire 0')
+        self.review_edit(dialog, dialog.model.PRICE, '100')
+        self.review_click(dialog, dialog.model.CONFIRM)
         self.assertTrue(dialog.apply_button.isEnabled())
         users.set_permission(self.f.con, self.f.by, self.f.f.cashier.id, 'purchases.rfq.quotes', False)
         dialog.apply()
@@ -600,10 +719,10 @@ class IncomingUiTest(unittest.TestCase):
                 dlg.source.setPlainText('205/55R16 ميشلان 2500 كاش 2700 اجل عدد 3')
                 dlg.analyze()
                 self.assertFalse(dlg.model.rows[0].confirmed)
-                dlg.item_search.pick(iid, 'tire', 'Tire 0')
-                dlg.price.setText('2500')
-                self.assertEqual(dlg.quantity.text(), '3')
-                dlg.confirm_row()
+                self.review_pick(dlg, iid, 'tire', 'Tire 0')
+                self.review_edit(dlg, dlg.model.PRICE, '2500')
+                self.assertEqual(dlg.model.rows[0].qty, '3')
+                self.review_click(dlg, dlg.model.CONFIRM)
                 dlg.apply()
             except BaseException as error:
                 errors.append(error)
@@ -645,10 +764,10 @@ class IncomingUiTest(unittest.TestCase):
         self.assertIn('مكرر', dialog.model.rows[1].status())
         self.assertFalse(dialog.apply_button.isEnabled())
         dialog.table.setCurrentIndex(dialog.model.index(1, 0))
-        dialog.confirm_row()
+        self.review_click(dialog, dialog.model.CONFIRM)
         self.assertTrue(dialog.apply_button.isEnabled())
         self.assertIn('معتمد', dialog.model.rows[1].status())
-        dialog.exclude_row()
+        self.review_click(dialog, dialog.model.EXCLUDE)
         self.assertTrue(dialog.apply_button.isEnabled())
         dialog.apply()
         self.assertEqual(sum(line.available_qty for _, _, _, line in dialog.result_items), 3)
@@ -687,9 +806,9 @@ class IncomingUiTest(unittest.TestCase):
         self.assertIn('مكرر', dialog.model.rows[1].status())
         self.assertTrue(dialog.model.rows[2].confirmed)
         self.assertFalse(dialog.apply_button.isEnabled())
-        self.assertEqual(dialog.exclude_button.text(), '')
+        self.assertEqual(dialog.model.index(1, dialog.model.EXCLUDE).data(), '')
         dialog.table.setCurrentIndex(dialog.model.index(1, 0))
-        dialog.exclude_button.click()
+        self.review_click(dialog, dialog.model.EXCLUDE)
         self.assertTrue(dialog.apply_button.isEnabled())
         dialog.apply()
         self.assertEqual([(line.available_qty, line.dot) for _, _, _, line in dialog.result_items],
@@ -720,7 +839,7 @@ class IncomingUiTest(unittest.TestCase):
                 self.assertTrue(dlg.model.rows[1].confirmed)
                 self.assertFalse(dlg.apply_button.isEnabled())
                 dlg.table.setCurrentIndex(dlg.model.index(0, 0))
-                dlg.exclude_row()
+                self.review_click(dlg, dlg.model.EXCLUDE)
                 self.assertTrue(dlg.apply_button.isEnabled())
                 dlg.apply()
             except BaseException as error:

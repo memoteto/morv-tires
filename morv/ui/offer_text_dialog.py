@@ -3,9 +3,9 @@ from dataclasses import dataclass, replace
 import re
 from uuid import uuid4
 
-from PySide6.QtCore import QSignalBlocker, Qt
-from PySide6.QtGui import QTextCursor
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtCore import QEvent, QModelIndex, QPersistentModelIndex, Qt
+from PySide6.QtGui import QKeySequence, QShortcut, QTextCursor
+from PySide6.QtWidgets import QAbstractItemView, QApplication, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from morv.core import item_kinds
 from morv.core.money import fmt, parse_money, to_latin
@@ -13,14 +13,12 @@ from morv.core.offer_text import match_candidates, parse_offer_text
 from morv.core.rfq import QuoteLine, QuoteTerms, RfqError, offer_content_key
 from morv.core.text import ltr
 from morv.infra import items
-from morv.ui.adaptive_layout import AdaptiveFields
-from morv.ui.document_table import DocumentTableDialog
+from morv.ui.document_table import DocumentEditor, DocumentTableDialog
 from morv.ui.item_search import ItemSearch
 from morv.ui.modal import ask
 from morv.ui.table_model import TupleModel
 from morv.ui.tokens import LAYOUT
-from morv.ui.widgets import (action_row, field, icon_button, int_edit, ltr_edit, muted, rtl_message_edit,
-                             space_button_icon, whole_number)
+from morv.ui.widgets import action_row, icon_button, ltr_edit, muted, rtl_message_edit, space_button_icon, whole_number
 
 
 # Remove contact data without dropping the commercial wording that follows it.
@@ -106,6 +104,116 @@ class ReviewRow:
         return result
 
 
+class OfferReviewModel(TupleModel):
+    SOURCE, ITEM, PRICE, QTY, DOT, STATUS, CONFIRM, EXCLUDE = range(8)
+    FIELDS = {PRICE: 'price', QTY: 'qty', DOT: 'dot'}
+
+    def __init__(self, dialog):
+        self.dialog = dialog
+        center = Qt.AlignmentFlag.AlignCenter
+        leading = Qt.AlignmentFlag.AlignLeading | Qt.AlignmentFlag.AlignVCenter
+        super().__init__([
+            ('النص الأصلي', lambda r: r.parsed.source),
+            ('الصنف', lambda r: r.display_item()),
+            ('السعر', lambda r: ltr(r.price) if r.price else 'غير محدد'),
+            ('الكمية', lambda r: ltr(r.qty) if r.qty else 'غير محددة'),
+            ('DOT', lambda r: ltr(r.dot) if r.dot else '—'),
+            ('الحالة', lambda r: r.status()),
+            ('اعتماد', lambda r: ''),
+            ('', lambda r: ''),
+        ], column_alignments=(leading, leading, center, center, center, center, center, center))
+        self.cell_icons.update({self.CONFIRM: 'fa6-check', self.EXCLUDE: 'fa6-trash-can'})
+
+    def editable_row(self, index):
+        return index.isValid() and self.rows[index.row()].editable() and self.dialog.session.can('purchases.rfq.quotes')
+
+    def flags(self, index):
+        flags = super().flags(index)
+        if index.isValid() and index.column() in (self.ITEM, *self.FIELDS) and self.editable_row(index):
+            flags |= Qt.ItemFlag.ItemIsEditable
+        return flags
+
+    def data(self, index, role=Qt.ItemDataRole.DisplayRole):
+        if index.isValid():
+            row = self.rows[index.row()]
+            col = index.column()
+            if col in (self.CONFIRM, self.EXCLUDE):
+                if not row.editable():
+                    return None
+                if role == Qt.ItemDataRole.AccessibleTextRole:
+                    return 'اعتماد الصنف' if col == self.CONFIRM else 'استبعاد الصنف'
+            if role == Qt.ItemDataRole.ToolTipRole and col == self.STATUS:
+                return ' · '.join((row.status(), *row.parsed.issues))
+            if role == Qt.ItemDataRole.EditRole:
+                if col in self.FIELDS:
+                    return getattr(row, self.FIELDS[col])
+                if col == self.ITEM:
+                    return row.parsed.size or (str(row.parsed.ah) if row.parsed.ah is not None else '')
+        return super().data(index, role)
+
+    def setData(self, index, value, role=Qt.ItemDataRole.EditRole):
+        if role != Qt.ItemDataRole.EditRole or not self.flags(index) & Qt.ItemFlag.ItemIsEditable:
+            return False
+        row = self.rows[index.row()]
+        col = index.column()
+        if col == self.ITEM:
+            if type(value) is not int:
+                return False
+            self.dialog.pick_item(value, None, None, row=row)
+            return True
+        field = self.FIELDS.get(col)
+        if field is None:
+            return False
+        value = str(value)
+        if getattr(row, field) != value:
+            setattr(row, field, value)
+            row.confirmed = row.excluded = row.duplicate_confirmed = False
+            self.dialog.refresh_row()
+        return True
+
+
+class OfferReviewEditor(DocumentEditor):
+    def __init__(self, view, dialog):
+        super().__init__(view, consume_return=True, highlight_editable=True)
+        self.dialog = dialog
+
+    def createEditor(self, parent, option, index):
+        if index.column() == OfferReviewModel.ITEM:
+            persistent = QPersistentModelIndex(index)
+            editor = ItemSearch(self.dialog, lambda: item_kinds.STOCKED, allow_new=False,
+                                on_pick=lambda item_id, _kind, _name: self.pick(editor, persistent, item_id))
+            editor.setPlaceholderText('ابحث عن صنف بديل')
+        else:
+            editor = ltr_edit()
+        editor.setParent(parent)
+        self.active_editor = editor
+        return editor
+
+    def setEditorData(self, editor, index):
+        editor.setText(index.data(Qt.ItemDataRole.EditRole) or '')
+        editor.selectAll()
+
+    def setModelData(self, editor, model, index):
+        if not isinstance(editor, ItemSearch):
+            model.setData(index, editor.text(), Qt.ItemDataRole.EditRole)
+
+    def pick(self, editor, persistent, item_id):
+        if persistent.isValid() and self.active_editor is editor:
+            self.dialog.model.setData(QModelIndex(persistent), item_id)
+            self.finish()
+
+    def eventFilter(self, watched, event):
+        if isinstance(watched, ItemSearch):
+            if event.type() == QEvent.Type.KeyPress:
+                if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Up, Qt.Key.Key_Down):
+                    return False
+                if event.key() == Qt.Key.Key_Escape and watched.popup.isVisible():
+                    return False
+            if event.type() == QEvent.Type.FocusOut and watched.popup.isVisible():
+                return False
+        return super().eventFilter(watched, event)
+
+
 class OfferTextDialog(DocumentTableDialog):
     release_on_close = True
 
@@ -147,41 +255,28 @@ class OfferTextDialog(DocumentTableDialog):
         toolbar.addWidget(self.details, 1)
         toolbar.addWidget(self.edit_text_button)
         layout.addLayout(toolbar)
-        self.model = TupleModel([
-            ('النص الأصلي', lambda r: r.parsed.source),
-            ('الصنف', lambda r: r.display_item()),
-            ('السعر', lambda r: ltr(r.price) if r.price else 'غير محدد'),
-            ('الكمية', lambda r: ltr(r.qty) if r.qty else 'غير محددة'),
-            ('الحالة', lambda r: r.status()),
-        ])
-        self.table = self.read_only_table(self.model, layout, {0: 4, 1: 4, 2: 2, 3: 2, 4: 2}, multiline_rows=True)
-        self.quantity = int_edit('غير محددة')
-        self.price = ltr_edit('سعر الوحدة')
-        self.dot = ltr_edit('WWYY')
-        self.item_search = ItemSearch(self, lambda: item_kinds.STOCKED, on_pick=self.pick_item, allow_new=False)
-        self.item_search.setPlaceholderText('ابحث عن الصنف الصحيح')
-        self.confirm_button = icon_button('اعتماد الصنف', 'fa6-check')
-        self.exclude_button = icon_button('', 'trash')
-        self.exclude_button.setAccessibleName('استبعاد الصنف من العرض')
-        self.confirm_button.clicked.connect(self.confirm_row)
-        self.exclude_button.clicked.connect(self.exclude_row)
-        layout.addWidget(AdaptiveFields([field('الصنف', self.item_search), field('السعر', self.price),
-                                         field('الكمية (اختيارية)', self.quantity), field('DOT', self.dot),
-                                         field('', self.confirm_button), field('', self.exclude_button)],
-                                        minimum_width=0, max_columns=6, column_weights=(2, 1, 1, 1, 1, 1),
-                                        fit_individual_columns=True))
+        self.model = OfferReviewModel(self)
+        self.table = self.read_only_table(self.model, layout, {0: 5, 1: 5, 2: 2, 3: 2, 4: 1, 5: 2}, multiline_rows=True)
+        self.table.columns.compact_columns = {self.model.CONFIRM: None, self.model.EXCLUDE: lambda: max(
+            LAYOUT['adaptive_table_row_min'], self.table.sizeHintForColumn(self.model.EXCLUDE) + 1)}
+        self.editor = OfferReviewEditor(self.table, self)
+        self.table.setItemDelegate(self.editor)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectItems)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.EditKeyPressed |
+                                   QAbstractItemView.EditTrigger.AnyKeyPressed)
+        self.table.clicked.connect(self.row_action)
+        self.action_shortcut = QShortcut(QKeySequence('Space'), self.table)
+        self.action_shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
+        self.action_shortcut.activated.connect(lambda: self.row_action(self.table.currentIndex()))
         self.body.addWidget(self.review, 1)
         self.review.hide()
         self.apply_button = self.add_footer('إضافة إلى العرض', self.apply)
         self.apply_button.setAutoDefault(False)
         self.apply_button.setDefault(False)
         self.apply_button.setEnabled(False)
-        for button in (self.clipboard_button, self.analyze_button, self.edit_text_button,
-                       self.confirm_button, self.exclude_button):
+        for button in (self.clipboard_button, self.analyze_button, self.edit_text_button):
             space_button_icon(button)
         self.table.selectionModel().currentRowChanged.connect(self.select_row)
-        for control in (self.price, self.quantity, self.dot):
-            control.textChanged.connect(self.edit_row)
         self.source.textChanged.connect(lambda: self.analyze_button.setEnabled(bool(self.source.toPlainText().strip())))
         self.analyze_button.setEnabled(False)
 
@@ -255,6 +350,7 @@ class OfferTextDialog(DocumentTableDialog):
         self.notice.show_message('')
 
     def edit_text(self):
+        self.editor.finish()
         if self.model.rows and not ask(self, 'إعادة تحليل النص', 'ستُمسح تصحيحات المراجعة الحالية فقط. هل تريد تعديل النص؟'):
             return
         self.model.reset_rows([])
@@ -271,18 +367,23 @@ class OfferTextDialog(DocumentTableDialog):
         return self.model.rows[index.row()] if index.isValid() else None
 
     def select_row(self, *_):
-        self.item_search.close_results()
         row = self.current()
-        if row is None:
+        if row is not None:
+            self.show_details(row)
+
+    def row_action(self, index):
+        if not self.model.editable_row(index):
             return
-        self.show_details(row)
-        editable = row.editable()
-        for control in (self.item_search, self.price, self.quantity, self.dot, self.confirm_button, self.exclude_button):
-            control.setEnabled(editable)
-        self.item_search.clear()
-        for editor, value in ((self.price, row.price), (self.quantity, row.qty), (self.dot, row.dot)):
-            with QSignalBlocker(editor):
-                editor.setText(value)
+        if self.model.flags(index) & Qt.ItemFlag.ItemIsEditable:
+            self.editor.finish()
+            self.table.edit(index)
+        elif index.column() in (self.model.CONFIRM, self.model.EXCLUDE):
+            self.editor.finish()
+            row = self.model.rows[index.row()]
+            if index.column() == self.model.CONFIRM:
+                self.confirm_row(row)
+            else:
+                self.exclude_row(row)
 
     @staticmethod
     def overlap_key(line):
@@ -325,23 +426,16 @@ class OfferTextDialog(DocumentTableDialog):
                               row.status(), *extracted, *row.parsed.issues,
                               'صنف مكرر؛ اعتمد صراحة أو استبعد' if row.duplicate else ''] if v))
 
-    def pick_item(self, item_id, _kind, _name):
-        row = self.current()
-        if row and row.editable():
+    def pick_item(self, item_id, _kind, _name, *, row=None):
+        row = self.current() if row is None else row
+        if row and row.editable() and self.session.can('purchases.rfq.quotes'):
             row.item = items.get(self.session.con, item_id)
             row.confirmed = row.excluded = row.duplicate_confirmed = False
             self.refresh_row()
 
-    def edit_row(self, *_):
-        row = self.current()
-        if row and row.editable():
-            row.price, row.qty, row.dot = self.price.text(), self.quantity.text(), self.dot.text()
-            row.confirmed = row.excluded = row.duplicate_confirmed = False
-            self.refresh_row()
-
-    def confirm_row(self):
-        row = self.current()
-        if row and row.editable():
+    def confirm_row(self, row=None):
+        row = self.current() if row is None else row
+        if row and row.editable() and self.session.can('purchases.rfq.quotes'):
             try:
                 row.line()
             except ValueError as error:
@@ -352,17 +446,17 @@ class OfferTextDialog(DocumentTableDialog):
             self.refresh_row()
             self.notice.show_message('')
 
-    def exclude_row(self):
-        row = self.current()
-        if row and row.editable():
+    def exclude_row(self, row=None):
+        row = self.current() if row is None else row
+        if row and row.editable() and self.session.can('purchases.rfq.quotes'):
             row.confirmed, row.excluded = False, True
             row.duplicate_confirmed = False
             self.refresh_row()
 
     def refresh_row(self):
         self.review_duplicates(self.model.rows)
-        self.model.dataChanged.emit(self.model.index(0, 0), self.model.index(len(self.model.rows)-1, 4))
-        self.show_details(self.current())
+        self.model.dataChanged.emit(self.model.index(0, 0), self.model.index(len(self.model.rows)-1, self.model.columnCount()-1))
+        self.select_row()
         self.update_summary()
 
     def update_summary(self):
@@ -376,6 +470,7 @@ class OfferTextDialog(DocumentTableDialog):
         self.apply_button.setEnabled(bool(count and not pending) and self.session.can('purchases.rfq.quotes'))
 
     def apply(self):
+        self.editor.finish()
         if not self.session.can('purchases.rfq.quotes'):
             self.notice.show_message('لا توجد صلاحية لتسجيل عروض الموردين')
             return
