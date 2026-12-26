@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 from morv.core.sales_rules import PAYMENT_ACCOUNT
-from morv.infra import business_alerts, cash_closing, installment_view, ledger, old_goods, users
+from morv.infra import business_alerts, cash_closing, installment_view, inventory_report, ledger, old_goods, users
 from morv.infra.business_alerts import Alert as Alert
 from morv.infra.business_alerts import _old_dot_alert as _old_dot_alert
 
@@ -144,15 +144,10 @@ def get(con: sqlite3.Connection, period: str = "today", today: str | None = None
     top_month = ()
     if "coll" in allowed:
         month_start = today_d.replace(day=1).isoformat()
-        top_month = con.execute(
-            "WITH changes AS (SELECT sl.item_id, sum(sl.qty) qty FROM sale_lines sl "
-            "JOIN sales s ON s.id = sl.sale_id WHERE s.sale_date BETWEEN ? AND ? GROUP BY sl.item_id "
-            "UNION ALL SELECT sl.item_id, -sum(rl.qty) FROM sale_return_lines rl "
-            "JOIN sale_returns r ON r.id = rl.return_id JOIN sale_lines sl ON sl.id = rl.sale_line_id "
-            "WHERE r.return_date BETWEEN ? AND ? GROUP BY sl.item_id) "
-            "SELECT i.name, sum(changes.qty) q FROM changes JOIN items i ON i.id = changes.item_id "
-            "GROUP BY i.id HAVING sum(changes.qty) > 0 ORDER BY q DESC, i.id LIMIT 5",
-            (month_start, today_s, month_start, today_s)).fetchall()
+        ranked = sorted(((q, item_id) for item_id, q in inventory_report.net_sold(con, month_start, today_s).items()
+                         if q > 0), key=lambda pair: (-pair[0], pair[1]))[:5]
+        top_month = tuple((con.execute("SELECT name FROM items WHERE id=?", (item_id,)).fetchone()[0], q)
+                          for q, item_id in ranked)
 
     return DashboardView(period, sales_total, sales_count, collected_total, due_count, due_amount, cash_balance,
                          tuple(chart_days), tuple(alerts), tuple(recent), tuple(pay_today), tuple(top_month), account_balances,
