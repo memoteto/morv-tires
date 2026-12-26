@@ -911,6 +911,13 @@ class PosPage(QWidget):
                 moved = True
                 continue
             previous = row
+            shown = row.get("dot_shown")
+            if old_lot == lot and shown and shown != dots.get(lot):
+                text = f"رمز DOT لدفعة «{row['name']}» صُحّح من {ltr(shown)} إلى {ltr(dots.get(lot) or '—')}."
+                notes.append(text)
+                draft_ui.flag_row(row, text)
+                moved = True
+            row["dot_shown"] = dots.get(lot)
             self._show_dot(row, lot, has_dot, dots.get(lot))
         if refresh:
             self._renumber()
@@ -1289,7 +1296,7 @@ class PosPage(QWidget):
         if moved or quantity_changed:
             self._renumber()
             self._on_row_changed()
-            self._fail("تغيّر سعر أو كمية أو توزيع الدفعات على بعض الأصناف؛ راجع الأصناف ثم اعتمد مرة أخرى.")
+            self._fail("تغيّر سعر أو كمية أو DOT أو توزيع الدفعات على بعض الأصناف؛ راجع الأصناف ثم اعتمد مرة أخرى.")
             return
         lines, err = self._validate_lines()
         if err:

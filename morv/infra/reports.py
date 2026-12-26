@@ -19,7 +19,7 @@ from morv.core import dot as dot_rules
 from morv.infra import (installment_report, installment_view, inventory_report, profit_report, purchase_report, balance_sheet as balance_sheet_report, bank_report, cash_flow as cash_flow_report, customer_receipts,
                         deposit_report, distribution_report, income_statement, stock_asof, suspended_balances, users)
 from morv.infra.db.connection import read_snapshot
-from morv.infra import item_kind_sql, old_goods
+from morv.infra import item_kind_sql, lot_dot, old_goods
 
 TEXT, CODE, MONEY, DATE = "text", "code", "money", "date"
 # The catalogue in reading order, grouped: a flat list of twenty mixed reports is not scannable,
@@ -883,6 +883,7 @@ def dot_ages(con, end: str) -> Table:
     """Tire quantities by manufacturing age band with the items and lots in each, no book values."""
     _s, end = _range("0001-01-01", end)
     lots = inventory_report.dot_lots(con, end)
+    later = lot_dot.LaterCorrections(con)
     total = sum(q for *_x, q in lots)
     rows = []
     for band, label in enumerate(inventory_report.BANDS):
@@ -893,7 +894,8 @@ def dot_ages(con, end: str) -> Table:
         rows.append(("head", (label, "", "", "", "", str(qty), _bp_text(qty, total))))
         for _b, code, name, ref, dot, weeks, q in part:
             year = f"20{dot[2:]}" if weeks is not None else ""
-            rows.append(("line", (f"{code} · {name}", ref, dot, year, dot_rules.format_age(weeks), str(q), _bp_text(q, total))))
+            shown = dot + later.note(ref, f"{end} 23:59:59") if dot else dot
+            rows.append(("line", (f"{code} · {name}", ref, shown, year, dot_rules.format_age(weeks), str(q), _bp_text(q, total))))
     rows.append(("grand", ("الإجمالي", "", "", "", "", str(total), "100.0%" if total else "")))
     label = "الرصيد الحالي" if stock_asof.is_current(end) else f"الكميات في {end} من الحركات المسجلة"
     return Table("dot_ages", TITLES["dot_ages"],
@@ -1014,12 +1016,14 @@ def stock_valuation(con, end: str) -> Table:
     else:
         per_item = stock_asof.per_item(con, end)
     oldest = stock_asof.live_oldest_dot(con) if stock_asof.is_current(end) else stock_asof.lot_facts(con, end)[0]
+    later = lot_dot.LaterCorrections(con)
     for item_id, code, name in con.execute("SELECT id, code, name FROM items ORDER BY code"):
         if item_id not in per_item:
             continue
         qty, value = per_item[item_id]
         dot = oldest.get(item_id, "")
-        rows.append(("line", (code, name, str(qty), value, (value + qty // 2) // qty, dot,
+        shown = dot + later.note_for_item(item_id, dot, f"{end} 23:59:59") if dot else dot
+        rows.append(("line", (code, name, str(qty), value, (value + qty // 2) // qty, shown,
                               dot_rules.format_age(dot_rules.age_weeks(dot, on)))))
         qty_total, value_total = qty_total + qty, value_total + value
     rows.append(("grand", ("", "الإجمالي", str(qty_total), value_total, "", "", "")))
@@ -1345,6 +1349,7 @@ def item_card(con, item_id: str, start: str, end: str) -> Table:
                           (item[0], start)).fetchone()[0]
     rows = [("head", ("", "رصيد أول الفترة", "", "", str(opening), ""))]
     running = opening
+    later = lot_dot.LaterCorrections(con)
     for at, kind, qty, ref, dot, src_type, src_no, pr_no in con.execute(
             "SELECT m.at, m.kind, m.qty, l.ref_no, coalesce(l.dot, ''), si.source_type, "
             "coalesce(s.number, ''), coalesce(prt.number, '') FROM stock_movements m "
@@ -1358,7 +1363,7 @@ def item_card(con, item_id: str, start: str, end: str) -> Table:
             label = "مرتجع للمورد"
         else:
             label = ITEM_CARD_LABELS[kind]
-        rows.append(("line", (at[:10], label, f"{ref}" + (f" · DOT {dot}" if dot else ""), src_no or pr_no,
+        rows.append(("line", (at[:10], label, f"{ref}" + (f" · DOT {dot}{later.note(ref, at)}" if dot else ""), src_no or pr_no,
                               str(qty), str(running))))
     closing = running
     rows.append(("grand", ("", "رصيد آخر الفترة", "", "", str(closing), "")))

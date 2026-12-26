@@ -4,9 +4,10 @@ from PySide6.QtWidgets import QDialog, QPushButton
 
 from morv.core.money import fmt
 from morv.core.text import ltr
-from morv.infra import inventory, lot_prices, stock_view
+from morv.infra import inventory, lot_dot, lot_prices, stock_view
 from morv.ui.listpage import ListPage
 from morv.ui.notifications import notify
+from morv.ui.lot_dot_dialog import LotDotDialog
 from morv.ui.lot_price_dialog import LotPriceDialog
 from morv.ui.stock_adjustment_dialogs import AdjustmentsHistoryDialog, StockAdjustmentDialog
 from morv.ui.widgets import info
@@ -77,11 +78,18 @@ class LotsPage(_ListedRowsOnly, ListPage):
                         for name, price in zip(("القطاعي", "الجملة", "جملة الجملة"), own, strict=True) if price]
         else:
             details.append(("سعر البيع", "يتبع سعر الصنف"))
+        details += [("تصحيح DOT", ltr(f"{c.old_dot} → {c.new_dot} · {c.at[:10]}"))
+                    for c in lot_dot.history(self.session.con, row_id)]
         self.summary_details(details)
+        prices = [("inventory.lot_price.set", "أسعار بيع الدفعة", lambda: self.open_prices(row_id), "edit")]
+        correct = ("inventory.lot_dot.correct", "تصحيح DOT", lambda: self.open_dot_correction(row))
+        correctable = (self.session.user.is_manager and not self.session.readonly
+                       and lot_dot.correctable(self.session.con, row_id))
         if self.session.can("items.prices"):
-            self.record_feature_actions([
-                ("inventory.lot_price.set", "أسعار بيع الدفعة", lambda: self.open_prices(row_id), "edit"),
-            ], compact=True, spaced_icons=True)
+            self.record_feature_actions(prices, more=("المزيد", "fa6-chevron-left", [(*correct, True, "edit")]) if correctable
+                                        else None, compact=True, spaced_icons=True)
+        elif correctable:
+            self.record_feature_actions([(*correct, "edit")], compact=True, spaced_icons=True)
         self.summary_section("حركة الدفعة", "truck")
         moves = stock_view.lot_movements(self.session.con, row_id)
         if moves:
@@ -108,6 +116,12 @@ class LotsPage(_ListedRowsOnly, ListPage):
         if LotPriceDialog(self.session, lot_id, self).exec() == QDialog.DialogCode.Accepted:
             self.reload(keep_id=lot_id)
             notify(self, "تم حفظ أسعار الدفعة بنجاح")
+
+
+    def open_dot_correction(self, row) -> None:
+        if LotDotDialog(self.session, row[0], row[2], row[1], row[4], self).exec() == QDialog.DialogCode.Accepted:
+            self.reload(keep_id=row[0])
+            notify(self, "تم تصحيح رمز DOT")
 
 
 class StockPage(_ListedRowsOnly, ListPage):
