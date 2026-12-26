@@ -84,14 +84,46 @@ def suggest_lots(con, item_id: int, qty: int, day: str | None = None) -> dict:
 def dated_fifo(con, item_id: int, qty: int, day: str) -> tuple[list, list]:
     """(open layers, FIFO plan) of the day; a layer valued after it is refused, not skipped."""
     layers = open_layers(con, item_id)
-    free = stock_asof.free_on(con, item_id, day)
+    return layers, _plan_dated(con, item_id, layers, stock_asof.free_on(con, item_id, day), qty, day)
+
+
+def _plan_dated(con, item_id: int, layers, free: dict, qty: int, day: str) -> list:
+    """The FIFO plan over the given layers and the stock each held that day; the one place it is made."""
     try:
         alloc = costing.plan_fifo([(*row[:3], free.get(row[0], 0)) for row in layers], qty)
     except costing.InsufficientStock as e:
         raise _shortage(con, item_id, e, day) from e
     for layer_id, _q, _c in alloc:
         require_not_valued_after(con, layer_id, day)
-    return layers, alloc
+    return alloc
+
+
+def preview_net_costs(con, wanted, day: str) -> list:
+    """Read-only net cost of each (item, qty) if issued on day, None where the issue would fail.
+
+    Lines of one item take the layers one after another, as consecutive issues do.
+    """
+    state: dict = {}
+    out = []
+    for item_id, qty in wanted:
+        if item_id not in state:
+            state[item_id] = ([list(r) for r in open_layers(con, item_id)], dict(stock_asof.free_on(con, item_id, day)))
+        layers, free = state[item_id]
+        rows = [tuple(r) for r in layers]
+        try:
+            alloc = _plan_dated(con, item_id, rows, free, qty, day)
+        except StockError:
+            out.append(None)
+            continue
+        released = plan_release(rows, alloc)
+        out.append(sum(c for _, _, c in alloc) - sum(released))
+        by_layer = {r[0]: r for r in layers}
+        for (layer_id, q, c), w in zip(alloc, released, strict=True):
+            by_layer[layer_id][1] -= q
+            by_layer[layer_id][2] -= c
+            by_layer[layer_id][3] -= w
+            free[layer_id] = free.get(layer_id, 0) - q
+    return out
 
 
 def require_not_valued_after(con, layer_id: int, day: str) -> None:

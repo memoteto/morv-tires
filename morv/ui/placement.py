@@ -57,6 +57,7 @@ FEATURE_SLOT = {
     "inventory.adjust.history": "record_actions",
     "installment.collect": "record_actions",
     **{f"purchase.request.{name}": "record_actions" for name in ("edit", "print")},
+    "purchase.request.suggested": "page_actions",
     "home.search.open": "page_actions",
     **{f"purchase.rfq.{name}": "record_actions" for name in ("edit", "quote", "compare", "receive", "withdraw", "cancel", "history", "documents")},
     "purchase.rfq.prices": "page_actions",
@@ -68,6 +69,8 @@ FEATURE_SLOT = {
     "purchase.preview": "record_actions",
     "purchase.return.create": "record_actions",
     "sale.return.create": "record_actions",
+    "sale.warranty.search": "page_actions",
+    "sale.warranty.record": "record_actions",
     "sale.quote.edit": "record_actions",
     **{f"sale.quote.storage.{name}": "record_actions" for name in ("trash", "archive", "active")},
     **{f"sale.quote.{name}": "record_actions" for name in ("document", "history", "sent", "accepted", "rejected", "cancelled")},
@@ -139,6 +142,8 @@ LIST_HOSTS = {
 
 FEATURE_HOST = {
     "sale.preview": ("sales_page", "SalesPage"),
+    "sale.warranty.search": ("sales_page", "SalesPage"),
+    "sale.warranty.record": ("sales_page", "SalesPage"),
     "customer.edit": ("customers_page", "CustomersPage"),
     "customer.toggle": ("customers_page", "CustomersPage"),
     "customer.receipt.create": ("customers_page", "CustomersPage"),
@@ -155,7 +160,7 @@ FEATURE_HOST = {
     "inventory.adjust.history": ("stock_pages", "StockPage"),
     "installment.collect": ("installments_page", "ContractsPage"),
     **{f"purchase.request.{name}": ("purchase_requests_page", "PurchaseRequestsPage")
-       for name in ("edit", "print")},
+       for name in ("edit", "print", "suggested")},
     "purchase.preview": ("purchases_page", "PurchasesListPage"),
     "purchase.return.history": ("purchases_page", "PurchasesListPage"),
     "supplier.email.documents": ("suppliers_page", "SuppliersPage"),
@@ -187,6 +192,19 @@ FEATURE_HOST = {
     **{f"inventory.defective.{name}": ("defective_page", "DefectivePage")
        for name in ("history", "classify", "impair", "recover", "repair", "sell", "supplier_return")},
 }
+
+
+# Header actions of the invoice screens (not ListPages): feature -> the one form class allowed to host it.
+FORM_ACTION_HOST = {
+    "pos.draft.suspend": ("pos_page", "PosPage"), "pos.draft.list": ("pos_page", "PosPage"),
+    "purchase.draft.suspend": ("purchases_page", "PurchaseForm"),
+    "purchase.draft.list": ("purchases_page", "PurchaseForm"),
+}
+
+
+def validate_form_action(feature: str, module: str, page: str) -> None:
+    if FORM_ACTION_HOST.get(feature) != (module, page):
+        raise ValueError(f"Unapproved form action placement: {feature} at {module}.{page}")
 
 
 def list_action_host(cls) -> tuple[str, str]:

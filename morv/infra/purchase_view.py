@@ -103,6 +103,13 @@ def count(con) -> int:
     return con.execute("SELECT count(*) FROM purchase_invoices").fetchone()[0]
 
 
+def number_for_request_key(con, request_key: str) -> str | None:
+    """Number of the posted purchase invoice that this request key already created, if any."""
+    row = con.execute("SELECT number FROM purchase_invoices WHERE request_key=?",
+                      ((request_key or "").strip(),)).fetchone()
+    return row[0] if row else None
+
+
 def get_invoice(con, invoice_id: int) -> InvoiceView:
     h = con.execute(
         "SELECT p.id, p.number, p.supplier_id, s.name, p.supplier_invoice_no, p.invoice_date, p.received_date, "

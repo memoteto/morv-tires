@@ -27,6 +27,7 @@ from morv.ui.tokens import LAYOUT
 from morv.ui.adaptive_layout import HeaderPlacement, InvoiceWorkspace
 from morv.ui.invoice_lines import InvoiceLineTable, wrapping_line_label
 from morv.ui.discount_input import amount_or_percent_row as _amount_or_percent_row
+from morv.ui import draft_ui, item_quick_card, purchase_drafts
 from morv.ui.item_search import ItemSearch, KIND_ICON
 from morv.ui.party_search import (FoldableDetails, PartyInfoStrip, PartySearch,
                                   create_party_from_search, party_field)
@@ -109,15 +110,30 @@ class PurchasesPage(QWidget):
         if self.form_page is not None:
             old = self.form_page
             if not confirm_discard_invoice(
-                    old, dirty=old.has_draft(), busy=old._busy):
+                    old, dirty=old.has_draft(), busy=old._busy, suspend=old.drafts.suspender()):
                 if not old._busy:
                     self.setCurrentWidget(old)
                 return
+            old.drafts.drop()
             self.invoice_stack.removeWidget(old)
             old.deleteLater()
         self.form_page = PurchaseForm(self.session, self)
         self.invoice_stack.addWidget(self.form_page)
         self.setCurrentWidget(self.form_page)
+
+    def fresh_form(self, message: str = ""):
+        """Replace the open form by a new empty one without asking; the caller has saved or finished the old."""
+        old = self.form_page
+        form = self.form_page = PurchaseForm(self.session, self)
+        self.invoice_stack.addWidget(form)
+        self.setCurrentWidget(form)
+        if old is not None:
+            old.drafts.stop()
+            self.invoice_stack.removeWidget(old)
+            old.deleteLater()
+        if message:
+            form.notice.show_message(message, "success")
+        return form.drafts
 
     def back_to_list(self, keep_id: int | None = None) -> None:
         form = self.form_page
@@ -127,8 +143,9 @@ class PurchasesPage(QWidget):
         )
         if form is not None and not posted:
             if not confirm_discard_invoice(
-                    form, dirty=form.has_draft(), busy=form._busy):
+                    form, dirty=form.has_draft(), busy=form._busy, suspend=form.drafts.suspender()):
                 return
+            form.drafts.drop()
         self.setCurrentWidget(self.list_page)
         if form is not None and not posted:
             self.invoice_stack.removeWidget(form)
@@ -333,6 +350,7 @@ class PurchaseForm(QWidget):
         self._vat_freight = False
         self._vat_deductible: bool | None = None
         self._vat_details = None
+        self.drafts = draft_ui.DraftFlow(self, "purchase", purchase_drafts.hooks(self))
 
         root = QVBoxLayout(self)
         root.setContentsMargins(20, 14, 20, 14)
@@ -403,6 +421,7 @@ class PurchaseForm(QWidget):
         self.item_search = ItemSearch(self, lambda: item_kinds.STOCKED)
         self._item_popup = self.item_search.popup
         self._do_item_search = self.item_search.search
+        self.quick_card = item_quick_card.install(self, self.item_search, lambda: self._rows)
 
         new_item_btn = QPushButton("صنف جديد")
         new_item_btn.clicked.connect(self.item_search.new_item)
@@ -513,7 +532,6 @@ class PurchaseForm(QWidget):
         self.summary_footer.add_action(self.post_btn)
 
         # Deferred actions
-        self.summary_footer.add_action(deferred_button("حفظ كمسودة"))
         self.summary_footer.add_action(deferred_button("طباعة إذن الاستلام"))
 
         sbody.addStretch(1)
@@ -533,6 +551,7 @@ class PurchaseForm(QWidget):
         self._on_freight_basis_changed()
         if not suppliers.count(session.con):
             self.notice.show_message(NO_SUPPLIERS_NOTICE, "warn")
+        self.drafts.refresh_badge()
 
     # ---------- Header ----------
     def _header(self) -> QFrame:
@@ -551,6 +570,7 @@ class PurchaseForm(QWidget):
         h.addWidget(draft_badge)
         h.addStretch(1)
         h.addWidget(deferred_button("إرفاق صورة فاتورة المورد"))
+        self.drafts.add_header_actions(h)
         back = QPushButton("رجوع للقائمة")
         back.clicked.connect(lambda: self.stack.back_to_list())
         h.addWidget(back)
@@ -595,6 +615,12 @@ class PurchaseForm(QWidget):
         if self._vat_enabled:
             parts.append(VAT_MODES[self._vat_mode])
         return " · ".join(parts)
+
+    def restamp_received(self) -> None:
+        """Receive on the day the form is used again: a form left open overnight must not keep yesterday."""
+        self._received_date = date.today().isoformat()
+        self.recv_date.setText(ltr(self._received_date))
+        self.recv_date.setToolTip("تاريخ الاستلام")
 
     def _last_cost_for_mode(self, item_id):
         if not self._vat_enabled:
@@ -854,7 +880,8 @@ class PurchaseForm(QWidget):
               "num_lbl": num_lbl, "qty_spin": qty_spin, "cost_edit": cost_edit,
               "disc_edit": disc_edit, "disc_unit_btn": disc_unit_btn,
               "freight_row": freight_row, "freight_edit": freight_edit, "freight_value": freight_value,
-              "cost_note": cost_note, "dot_edit": dot_edit, "total_lbl": total_lbl}
+              "cost_note": cost_note, "dot_edit": dot_edit, "total_lbl": total_lbl,
+              "name_lbl": name_lbl}
         qty_spin.valueChanged.connect(self._on_row_changed)
         cost_edit.textChanged.connect(self._on_row_changed)
         disc_edit.textChanged.connect(self._on_row_changed)
@@ -1119,6 +1146,7 @@ class PurchaseForm(QWidget):
             or self.sup_search.text().strip()
             or self.inv_no.text().strip()
             or self.notes.text().strip()
+            or any(w.text().strip() for w in (self.ship, self.paid, self.disc_edit))
             or self.inv_date.text() != self._received_date
         )
 
@@ -1193,6 +1221,8 @@ class PurchaseForm(QWidget):
             if done is None:
                 return
             self.posted = done.invoice
+            self.drafts.drop()
+            self.drafts.stop()                      # a posted invoice must never be autosaved as a draft again
         except PurchaseFundingRequired as e:
             guidance_dialog.show_guidance(self, e.guidance)
         except PurchaseError as e:

@@ -159,6 +159,36 @@ def compute_sale_totals(con, lines: list, invoice_discount: int = 0, *,
                       enabled, inclusive, tuple(result))
 
 
+def is_below_cost(revenue: int, cost_total: int, released: int = 0) -> bool:
+    """The one test of a sale line priced under its cost, net of any writedown released."""
+    return revenue < cost_total - released
+
+
+@dataclass(frozen=True)
+class BelowCost:
+    line_no: int
+    revenue: int
+    cost: int
+
+
+def below_cost_lines(con, by, lines: list, invoice_discount: int = 0, *, sale_date: str | None = None,
+                     prices_tax_inclusive: bool | None = None) -> list[BelowCost]:
+    """Read-only: the stock lines post_sale would refuse today as below cost; none for a user allowed to."""
+    if has_permission(con, by, "sales.below_cost"):
+        return []
+    day = ledger.valid_date(sale_date or date.today().isoformat(), "تاريخ الفاتورة")
+    shaped = _shape(lines)
+    totals = compute_sale_totals(con, shaped, invoice_discount, prices_tax_inclusive=prices_tax_inclusive)
+    kinds = {r[0]: r[1] for r in con.execute(
+        "SELECT id, kind FROM items WHERE id IN (%s)" % ",".join("?" for _ in shaped),
+        [ln.item_id for ln in shaped])}
+    stock = [(no, ln, amounts) for no, (ln, amounts) in enumerate(zip(shaped, totals.lines, strict=True), start=1)
+             if not ln.defective and kinds.get(ln.item_id) in STOCK_KINDS]
+    costs = inventory.preview_net_costs(con, [(ln.item_id, ln.qty) for _, ln, _ in stock], day)
+    return [BelowCost(no, amounts.revenue, cost) for (no, _ln, amounts), cost in zip(stock, costs, strict=True)
+            if cost is not None and is_below_cost(amounts.revenue, cost)]
+
+
 def _check_pricing(con, by, lines: list, invoice_discount: int) -> list:
     """Enforce the price and discount rules; returns notes for the audit trail."""
     notes = []
@@ -360,9 +390,9 @@ def post_sale(con: sqlite3.Connection, by, *, request_key: str, customer_id: int
                     raise SaleError(f"السطر {no}: {e}") from e
                 cogs_acc = inventory.COGS_ACCOUNTS[kinds[ln.item_id]]
                 defect_cogs[cogs_acc] = defect_cogs.get(cogs_acc, 0) + carried_total
-                if amounts.revenue < carried_total and not has_permission(con, by, "sales.below_cost"):
+                if is_below_cost(amounts.revenue, carried_total) and not has_permission(con, by, "sales.below_cost"):
                     raise SaleError(f"السطر {no}: السعر أقل من التكلفة ولا تملك صلاحية ذلك")
-                if amounts.revenue < carried_total:
+                if is_below_cost(amounts.revenue, carried_total):
                     notes_audit.append(f"بأقل من التكلفة: السطر {no}")
             elif kinds[ln.item_id] in STOCK_KINDS:
                 try:
@@ -371,7 +401,7 @@ def post_sale(con: sqlite3.Connection, by, *, request_key: str, customer_id: int
                                           reason=ln.pick_reason, issue_date=day)
                 except inventory.StockError as e:
                     raise SaleError(f"السطر {no}: {e}", _for_sale_line(e.guidance, no)) from e
-                if amounts.revenue < issued.cost_total - issued.released:
+                if is_below_cost(amounts.revenue, issued.cost_total, issued.released):
                     if not has_permission(con, by, "sales.below_cost"):
                         raise SaleError(f"السطر {no}: السعر أقل من التكلفة ولا تملك صلاحية ذلك")
                     notes_audit.append(f"بأقل من التكلفة: السطر {no}")

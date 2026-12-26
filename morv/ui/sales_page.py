@@ -6,7 +6,7 @@ from morv.core.money import fmt
 from morv.core.text import ltr
 from morv.core.whatsapp import WhatsAppError
 from morv.core import old_goods as old_rules
-from morv.infra import old_goods, sale_view, whatsapp_returns
+from morv.infra import old_goods, sale_view, warranties, whatsapp_returns
 from morv.ui.listpage import ListPage
 from morv.ui.notifications import notify
 from morv.ui.sale_return_dialog import SaleReturnDialog
@@ -37,11 +37,27 @@ class SalesPage(ListPage):
         super().__init__(session)
 
     def sync_access(self):
+        self.warranty_btn.setEnabled(self.can_view())
         if self.add_btn is not None:
             self.add_btn.setEnabled(self.can_edit())
 
     def can_view(self, con=None) -> bool:
         return self.session.can_read("sales.post", con)
+
+    def extra_actions(self) -> list:
+        self.warranty_btn = self.header_feature_action("sale.warranty.search", "الضمان", self.open_warranties,
+                                                       "fa6-shield-halved")
+        return [self.warranty_btn]
+
+    def open_warranties(self) -> None:
+        from morv.ui.warranty_dialogs import WarrantySearchDialog
+        if self.can_view():
+            WarrantySearchDialog(self.session, self).exec()
+
+    def register_warranty(self, sale_id: int) -> None:
+        from morv.ui.warranty_dialogs import register_for_sale
+        if register_for_sale(self, self.session, sale_id):
+            notify(self, "تم تسجيل الضمان")
 
     def fetch(self, con, query, filter_key, offset):
         if not self.can_view(con):
@@ -115,6 +131,10 @@ class SalesPage(ListPage):
         if self.can_return():
             specs.append(("sale.return.create", "مرتجع من الفاتورة",
                           lambda: self.open_return(row_id), "fa6-boxes-stacked"))
+        if self.session.can("sales.post") and any(
+                ln.qty > ln.held for ln in warranties.battery_lines(self.session.con, row_id)):
+            specs.append(("sale.warranty.record", "تسجيل الضمان",
+                          lambda: self.register_warranty(row_id), "fa6-shield-halved"))
         if inv.returns and self.session.can_read("sales.return"):
             specs.append(("sale.whatsapp.returns", "مرتجعات الفاتورة",
                           lambda: self.preview_returns(row_id), "fa6-clock"))

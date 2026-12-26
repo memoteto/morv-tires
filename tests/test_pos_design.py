@@ -4,6 +4,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = (ROOT / "morv" / "ui" / "pos_page.py").read_text(encoding="utf-8")
+# Suspend lives in the shared drafts module (header action), not in the page file
+DRAFTS = (ROOT / "morv" / "ui" / "draft_ui.py").read_text(encoding="utf-8")
 
 # Each entry is a label the current approved point-of-sale screen shows.
 SECTIONS = ["بيانات الفاتورة والعميل", "الأصناف والخدمات", "ملخص الفاتورة", "الدفع"]
@@ -23,7 +25,7 @@ SUMMARY = ["الإجمالي قبل الخصم", "خصم على الفاتورة
 
 PAYMENT = ["طريقة الدفع", "نقدي", "بطاقة / ماكينة POS", "تحويل / محفظة", "آجل", "تقسيط",
            "المبلغ المستلم", "رقم الإيصال / المرجع", "الباقي للعميل",
-           "تقسيم الدفع على وسيلتين", "اعتماد وتحصيل", "اعتماد وطباعة", "حفظ كمسودة"]
+           "تقسيم الدفع على وسيلتين", "اعتماد وتحصيل", "اعتماد وطباعة"]
 
 
 class PosDesignV1Test(unittest.TestCase):
@@ -36,7 +38,8 @@ class PosDesignV1Test(unittest.TestCase):
         self.assert_present("أقسام الشاشة", SECTIONS)
 
     def test_header(self):
-        self.assert_present("ترويسة الشاشة", HEADER)
+        self.assert_present("ترويسة الشاشة", HEADER, [DRAFTS])
+        self.assertIn("self.drafts.add_header_actions(", SOURCE)
 
     def test_invoice_and_customer(self):
         from morv.ui.sales_presentation import TIER_LABELS, TIER_SHORT

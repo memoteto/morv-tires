@@ -11,7 +11,7 @@ from morv.core import return_rules as rules
 from morv.core.sales_rules import PAYMENT_ACCOUNT
 from morv.infra import (customer_receipts, customer_statement, installments, inventory, inventory_defective,
                         inventory_writedowns, ledger)
-from morv.infra import document_seals, items, old_goods
+from morv.infra import document_seals, items, old_goods, warranties
 from morv.infra.db.connection import transaction
 from morv.infra.inventory import COGS_ACCOUNTS
 from morv.infra.users import audit, has_permission
@@ -267,7 +267,8 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, 
                 refund_method: str | None = None, return_date: str | None = None,
                 notes: str | None = None,
                 expected_amounts: dict[int, tuple[int, int, int]] | None = None,
-                old_goods_handling: str | None = None) -> PostedReturn:
+                old_goods_handling: str | None = None, close_warranties: tuple = (),
+                unnumbered_warranty_units: dict | None = None) -> PostedReturn:
     if by is None or not has_permission(con, by, "sales.return"):
         raise ReturnError("لا تملك صلاحية ترحيل مرتجعات البيع")
     key = (request_key or "").strip()
@@ -304,6 +305,8 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, 
         if old:
             if old[3] != h:
                 raise ReturnError("مفتاح الطلب سبق استخدامه لمرتجع بمحتوى مختلف")
+            if not warranties.closing_matches(con, old[0], close_warranties):
+                raise ReturnError("مفتاح الطلب سبق استخدامه مع أرقام تسلسلية مختلفة")
             return PostedReturn(old[0], old[1], old[2], True)
         # Historical migration fixtures still post on pre-VAT schemas.
         vat_schema = any(row[1] == "tax_total" for row in con.execute("PRAGMA table_info(sale_returns)"))
@@ -506,4 +509,9 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, 
                 _open_request(con, cur.lastrowid, item_id, day, part)
         audit(con, by, "sale.return", "sale_return", return_id, f"{number} · {total} · {why}")
         document_seals.seal(con, "sale_return", return_id)
+        try:
+            warranties.settle_return(con, by, return_id=return_id, chosen=close_warranties,
+                                     unnumbered=unnumbered_warranty_units)
+        except warranties.WarrantyError as e:             # the return and its warranty closings stand or fall together
+            raise ReturnError(str(e)) from e
     return PostedReturn(return_id, number, total, False)

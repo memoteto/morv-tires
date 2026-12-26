@@ -72,6 +72,7 @@ class _ItemPopup(PressTracking, QFrame):
             btn.setFixedHeight(50)
             btn.setObjectName("itemResult")
             btn.setCheckable(True)
+            btn.setProperty("item_id", item_id)
             inner = QHBoxLayout(btn)
             inner.setContentsMargins(8, 4, 8, 4)
             ic = QLabel()
@@ -223,6 +224,11 @@ class _ItemPopup(PressTracking, QFrame):
             self._layout.itemAt(index).widget().setChecked(
                 index == self.selected)
         self._scroll.ensureWidgetVisible(self._layout.itemAt(self.selected).widget(), 0, 0)
+
+    def highlighted_item_id(self) -> int | None:
+        """The highlighted result's item, else the first result; None for a non-item entry."""
+        index = max(self.selected, 0)
+        return self._layout.itemAt(index).widget().property("item_id") if index < self._result_count else None
 
     def choose(self):
         if self.selected < 0:

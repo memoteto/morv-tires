@@ -18,6 +18,7 @@ from morv.ui.modal import info
 from morv.ui.installments_page import InstallmentsPage
 from morv.ui.inventory_page import InventoryPage
 from morv.ui.purchases_page import PurchasesPage
+from morv.ui.reorder_list_dialog import open_reorder_list
 from morv.ui.sales_page import SalesWorkspace
 from morv.ui.session_panel import SessionPanel
 from morv.ui.settings_page import SettingsPage
@@ -384,6 +385,7 @@ class MainWindow(QMainWindow):
             page.tabs.setCurrentIndex(1 if alert.kind == 'old_dot' else 2)
             if alert.kind == 'low_stock':
                 page.stock_tab.open_filter('low')
+                open_reorder_list(self.session, self)
             else:
                 page.lots_tab.open_filter('old_dot')
         elif alert.kind in ('supplier_due', 'credit_due'):
@@ -406,8 +408,26 @@ class MainWindow(QMainWindow):
         sales, purchases = self.pages.get("sales"), self.pages.get("purchases")
         forms = [page.form_page for page in (sales, purchases)
                  if isinstance(page, (SalesWorkspace, PurchasesPage)) and page.form_page is not None]
-        return confirm_discard_invoice(self, dirty=any(form.has_draft() for form in forms),
-                                       busy=any(form._busy for form in forms), restore=restore)
+        dirty = [form for form in forms if form.has_draft()]
+        suspended = []
+
+        def suspend() -> bool:
+            for form in dirty:
+                if form not in suspended and not form.drafts.suspend_for_cancel():
+                    return False                    # forms already suspended stay so; a retry never saves them twice
+                if form not in suspended:
+                    suspended.append(form)
+            return True
+
+        allowed = not restore and bool(dirty) and all(form.drafts.allowed() for form in dirty)
+        left = confirm_discard_invoice(self, dirty=bool(dirty), busy=any(form._busy for form in forms),
+                                       restore=restore, suspend=suspend if allowed else None)
+        if left and not restore:
+            for form in forms:
+                form.drafts.stop()
+                if form not in suspended:
+                    form.drafts.drop(parked=True)
+        return left
 
     def logout(self) -> None:
         # main.do_logout ignores a vetoed close, so the question must come before the callback.

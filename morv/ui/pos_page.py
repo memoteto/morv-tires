@@ -21,9 +21,10 @@ from morv.infra import (customer_receipts, customers, inventory, items, lot_pric
 from morv.infra.sales import SaleError, SaleLineIn
 from morv.ui import icons, tokens
 from morv.ui.adaptive_layout import HeaderPlacement, InvoiceWorkspace
-from morv.ui import dot_pick_dialog
+from morv.ui import dot_pick_dialog, draft_ui, pos_drafts, warranty_dialogs
 from morv.ui.invoice_lines import InvoiceLineTable, wrapping_line_label
 from morv.ui.guidance_dialog import refuse, show_guidance
+from morv.ui import item_quick_card
 from morv.ui.item_search import ItemSearch, KIND_ICON
 from morv.ui.party_search import (FoldableDetails, PartyInfoStrip, PartySearch,
                                   create_party_from_search, party_field)
@@ -70,6 +71,7 @@ class PosPage(QWidget):
         self._tax_enabled = settings.get(session.con, "tax.enabled", "0") == "1"
         self._tax_quote = None
         self._tax_error = None
+        self.drafts = draft_ui.DraftFlow(self, "sale", pos_drafts.hooks(self))
 
         root = QVBoxLayout(self)
         root.setContentsMargins(20, 14, 20, 8)
@@ -98,6 +100,7 @@ class PosPage(QWidget):
         self._on_row_changed()
         if not items.search(self.session.con, "", limit=1):
             self.notice.show_message("لا توجد أصناف نشطة؛ أضف أصنافًا من شاشة المخزون أولًا.", "warn")
+        self.drafts.refresh_badge()
 
     # ---------- Layout ----------
     def _build_header(self) -> QFrame:
@@ -115,7 +118,7 @@ class PosPage(QWidget):
         draft.setObjectName("pillWarn")
         h.addWidget(draft)
         h.addStretch(1)
-        h.addWidget(deferred_button("تعليق الفاتورة", "pause"))
+        self.drafts.add_header_actions(h)
         h.addWidget(deferred_button("معاينة الطباعة", "printer"))
         self.cancel_btn = QPushButton("إلغاء")
         self.cancel_btn.setObjectName("dangerLink")
@@ -205,6 +208,7 @@ class PosPage(QWidget):
             extra=self._old_goods_entry() if self._can_trade_in else None)
         self._item_popup = self.item_search.popup
         self._do_item_search = self.item_search.search
+        self.quick_card = item_quick_card.install(self, self.item_search, lambda: self._rows)
         top.addWidget(self.item_search, 1)
         top.addWidget(kbd("F2"))
         seg = QFrame()
@@ -412,7 +416,6 @@ class PosPage(QWidget):
         inner.addWidget(kbd("F9", on_primary=True))
         self.post_btn.clicked.connect(self.post)
         self.summary_footer.add_action(self.post_btn)
-        self.summary_footer.add_action(deferred_button("حفظ كمسودة"))
         self.post_print_btn = QPushButton("اعتماد وطباعة")
         self.post_print_btn.setAutoDefault(False)
         self.post_print_btn.setDefault(False)
@@ -840,8 +843,10 @@ class PosPage(QWidget):
         row = {"widget": row_w, "item_id": item_id, "kind": kind, "name": name,
               "num_lbl": num_lbl, "qty_spin": qty_spin, "price_edit": price_edit,
               "disc_edit": disc_edit, "total_lbl": total_lbl, "tax_lbl": tax_lbl,
-              "dot_btn": dot_btn, "lot": None, "lot_id": None, "reason": None,
-              "auto_price": price_edit.text()}
+              "dot_btn": dot_btn, "lot": None, "lot_id": None, "reason": None, "name_lbl": name_lbl,
+              "auto_price": price_edit.text(), "warranty": []}
+        if kind == "battery":
+            warranty_dialogs.attach_row_button(self, row, iv)
         dot_btn.clicked.connect(lambda _=False, rw=row: self._pick_lot(rw))
         # Settling on every keystroke would rewrite a number while it is still being typed.
         qty_spin.editingFinished.connect(lambda: self._settle(item_id))
@@ -865,6 +870,9 @@ class PosPage(QWidget):
         if settle:
             self._settle(item_id)
         return row
+
+    def set_row_warranty(self, row: dict, entries) -> None:
+        warranty_dialogs.set_row_entries(row, entries)
 
     def _lots_for(self, item_id: int) -> list:
         try:
@@ -1090,6 +1098,7 @@ class PosPage(QWidget):
         self._sync_trade_in_right()
         self._refresh_selected_customer()
         self._refresh_total()
+        self.drafts.refresh_badge()
 
     def _refresh_total(self, *_args) -> None:
         enabled = settings.get(self.session.con, "tax.enabled", "0") == "1"
@@ -1288,6 +1297,10 @@ class PosPage(QWidget):
         if err:
             self._fail(err)
             return
+        warranty_plan, err = warranty_dialogs.plan_for_post(self.session.con, self._rows, date.today().isoformat())
+        if err:
+            self._fail(err)
+            return
         # Asked before any payment or tax check so a refusal there can never hide the question.
         try:
             row_items = [item for row in self._old_rows() if (item := row.read())]
@@ -1343,7 +1356,10 @@ class PosPage(QWidget):
             on_instalments = self.pay1_method.currentData() == "installment"
             sale_id = self.posted.id
             received = self.trade_in.value()
+            warranty_failure = warranty_dialogs.record_posted(self.session, sale_id, warranty_plan)
             self._reset_after_post()
+            if warranty_failure:
+                self.notice.show_message(warranty_failure, "warn")
             if and_print:
                 self._print_posted(sale_id)
             else:
@@ -1426,6 +1442,7 @@ class PosPage(QWidget):
         self.number_edit.setText(sales.next_number_preview(self.session.con))
         self._stamp()
         self._on_row_changed()
+        self.drafts.drop()
         self.item_search.setFocus()
 
     def has_draft(self) -> bool:
@@ -1448,7 +1465,7 @@ class PosPage(QWidget):
 
     def cancel_invoice(self) -> None:
         if not confirm_discard_invoice(
-                self, dirty=self.has_draft(), busy=self._busy):
+                self, dirty=self.has_draft(), busy=self._busy, suspend=self.drafts.suspender()):
             return
         self._reset_after_post()
         self.notice.show_message("")

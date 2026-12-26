@@ -105,6 +105,12 @@ def count(con: sqlite3.Connection) -> int:
     return con.execute("SELECT count(*) FROM sales").fetchone()[0]
 
 
+def number_for_request_key(con: sqlite3.Connection, request_key: str) -> str | None:
+    """Number of the posted sale that this request key already created, if any."""
+    row = con.execute("SELECT number FROM sales WHERE request_key=?", ((request_key or "").strip(),)).fetchone()
+    return row[0] if row else None
+
+
 def customer_stats(con: sqlite3.Connection, customer_id: int) -> tuple[int, str | None]:
     r = con.execute("SELECT count(*), max(sale_date) FROM sales WHERE customer_id=?", (customer_id,)).fetchone()
     return r[0], r[1]
