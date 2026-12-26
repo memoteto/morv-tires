@@ -126,6 +126,91 @@ class IncomingUiTest(unittest.TestCase):
                           if t != 'supplier_quote_revisions'})
         self.app.processEvents()
 
+    def test_real_supplier_text_split_clipboard_and_size_headings(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QTextCursor
+        from PySide6.QtTest import QTest
+        from morv.infra.items import Item, create
+        from morv.ui.offer_text_dialog import OfferTextDialog
+        from tests.test_offer_text import EXAMPLE
+
+        first, second = EXAMPLE.split("\n16/235/65")
+        second = "16/235/65" + second
+        dlg = own_widget(self, OfferTextDialog(self.session))
+        dlg.show()
+        self.app.processEvents()
+        clipboard = self.app.clipboard()
+        previous = clipboard.text()
+        self.addCleanup(clipboard.setText, previous)
+        self.assertEqual(dlg.source.document().defaultTextOption().textDirection(), Qt.LayoutDirection.RightToLeft)
+        clipboard.setText(first)
+        dlg.clipboard_button.click()
+        cursor = dlg.source.textCursor()
+        cursor.movePosition(QTextCursor.MoveOperation.Start)
+        cursor.movePosition(QTextCursor.MoveOperation.Right, QTextCursor.MoveMode.KeepAnchor, 4)
+        dlg.source.setTextCursor(cursor)
+        clipboard.setText(second)
+        dlg.clipboard_button.click()
+        self.assertEqual(dlg.source.toPlainText(), EXAMPLE)
+        dlg.source.undo()
+        self.assertEqual(dlg.source.toPlainText(), first)
+        dlg.source.redo()
+        self.assertEqual(dlg.source.toPlainText(), EXAMPLE)
+        dlg.source.setPlainText(first + "\n")
+        dlg.clipboard_button.click()
+        self.assertEqual(dlg.source.toPlainText(), EXAMPLE)
+        dlg.source.setPlainText(first)
+        clipboard.setText("\n" + second)
+        dlg.clipboard_button.click()
+        self.assertEqual(dlg.source.toPlainText(), EXAMPLE)
+        dlg.source.setPlainText(first)
+        cursor = dlg.source.textCursor()
+        cursor.movePosition(QTextCursor.MoveOperation.Start)
+        dlg.source.setTextCursor(cursor)
+        clipboard.setText("X")
+        QTest.keyClick(dlg.source, Qt.Key.Key_V, Qt.KeyboardModifier.ControlModifier)
+        self.assertEqual(dlg.source.toPlainText(), "X" + first)
+        dlg.source.setPlainText(EXAMPLE)
+        dlg.analyze_button.click()
+        self.assertIn("بحاجة إلى مراجعة: 9", dlg.summary.text())
+        self.assertIn("مستبعد: 0", dlg.summary.text())
+        self.assertEqual(dlg.model.rows[0].status(), "عنوان المقاس")
+        self.assertIn("205/70R15", dlg.model.index(1, 1).data())
+        self.assertIn("235/65R16", dlg.model.index(7, 1).data())
+        self.assertEqual(dlg.model.rows[1].status(), "لا يوجد صنف مطابق")
+        dlg.table.setCurrentIndex(dlg.model.index(0, 0))
+        self.assertFalse(dlg.confirm_button.isEnabled())
+        self.assertFalse(dlg.item_search.isEnabled())
+        dlg.confirm_row()
+        self.assertTrue(dlg.model.rows[0].excluded)
+        self.assertFalse(dlg.model.rows[0].confirmed)
+        brands = ["دينامو", "أطلس", "ديستون", "لاسا", "ماكسيس", "فيتور", "ماكسيس", "لاسا", "ميشلان"]
+        origins = ["الصين", "تايلاند", "تايلاند", "تركيا", "تايلاند", "الصين", "تايلاند", "تركيا", "تايلاند"]
+        sizes = ["205/70R15"] * 5 + ["235/65R16"] * 4
+        ids = []
+        for i, (brand, size, origin) in enumerate(zip(brands, sizes, origins, strict=True), 1):
+            it = create(self.f.con, self.f.by, Item(None, "tire", f"PASTE-{i}", f"{brand} {size}", brand=brand,
+                price_retail=100000, attrs={"size": size, "origin": origin, "cat": "ملاكي",
+                                         "cons": "Radial", "li": "95", "si": "H"}))
+            ids.append(it.id)
+        dlg.analyze()
+        rows = [(i, row) for i, row in enumerate(dlg.model.rows) if row.parsed.status == "item"]
+        self.assertEqual([row.item.id for i, row in rows], ids)
+        self.assertTrue(all(not row.confirmed and row.candidate_count == 1 for i, row in rows))
+        self.assertFalse(dlg.apply_button.isEnabled())
+        for i, _row in rows:
+            dlg.table.setCurrentIndex(dlg.model.index(i, 0))
+            dlg.confirm_button.click()
+        self.assertTrue(dlg.apply_button.isEnabled())
+        self.assertIn("أصناف جاهزة: 9", dlg.summary.text())
+        self.assertIn("بحاجة إلى مراجعة: 0", dlg.summary.text())
+        dlg.apply()
+        self.assertEqual([x[0] for x in dlg.result_items], ids)
+        self.assertEqual([x[3].unit_price for x in dlg.result_items],
+                         [270000, 350000, 350000, 460000, 450000, 440000, 545000, 570000, 740000])
+        self.assertTrue(all(not x[3].quantity_known for x in dlg.result_items))
+        self.assertFalse(self.f.con.execute("PRAGMA foreign_key_check").fetchall())
+
     def test_unknown_supplier_quantity_requires_revision_confirmation(self):
         from morv.core.rfq import QuoteLine
         from morv.infra import rfq, supplier_offers, rfq_identity

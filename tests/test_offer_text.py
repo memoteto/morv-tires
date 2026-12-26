@@ -26,6 +26,10 @@ class OfferTextTest(unittest.TestCase):
         rows = parse_offer_text(EXAMPLE)
         self.assertEqual([row.source for row in rows], EXAMPLE.split("\n"))
         self.assertEqual([row.line_no for row in rows], list(range(1, 12)))
+        headers = [row for row in rows if row.status == "context"]
+        self.assertEqual([(r.line_no, r.size, r.issues) for r in headers],
+                         [(1, "205/70R15", ("ترتيب المقاس مفترض، راجع علامة R",)),
+                          (7, "235/65R16", ("ترتيب المقاس مفترض، راجع علامة R",))])
         lines = [row for row in rows if row.status == "item"]
         self.assertEqual(len(lines), 9)
         self.assertEqual([row.price for row in lines],
@@ -33,6 +37,35 @@ class OfferTextTest(unittest.TestCase):
         self.assertEqual([row.size for row in lines], ["205/70R15"] * 5 + ["235/65R16"] * 4)
         self.assertEqual([row.notes for row in lines if row.notes], ["خط", "خط", "خط"])
         self.assertTrue(all(row.qty is None and row.dot is None for row in lines))
+        self.assertTrue(all("ترتيب المقاس مفترض، راجع علامة R" in r.issues for r in lines))
+        brands = ["دينامو", "أطلس", "ديستون", "لاسا", "ماكسيس", "فيتور", "ماكسيس", "لاسا", "ميشلان"]
+        origins = ["الصين", "تايلاند", "تايلاند", "تركيا", "تايلاند", "الصين", "تايلاند", "تركيا", "تايلاند"]
+        sizes = ["205/70R15"] * 5 + ["235/65R16"] * 4
+        catalogue = [item(i, brand, size=size, origin=origin) for i, (brand, size, origin)
+                     in enumerate(zip(brands, sizes, origins, strict=True), 1)]
+        self.assertEqual([match_candidates(r, catalogue) for r in lines], [(i,) for i in range(1, 10)])
+        self.assertTrue(all(not match_candidates(r, ()) for r in lines))
+
+    def test_reversed_size_heading_context_and_guards(self):
+        for heading in ("15/205/70", "٢٠٥/٧٠/١٥"):
+            with self.subTest(heading=heading):
+                header, row = parse_offer_text(heading + "\nAtlas 3500")
+                self.assertEqual((header.status, header.size), ("context", "205/70R15"))
+                self.assertIn("ترتيب المقاس مفترض، راجع علامة R", header.issues)
+                self.assertEqual((row.size, row.price), ("205/70R15", 350000))
+                self.assertIn("ترتيب المقاس مفترض، راجع علامة R", row.issues)
+        for heading in ("15/205/70 عدد 3", "15/205/70 DOT 1425", "15/205/70 8PR", "15/205", "15/999/70"):
+            with self.subTest(heading=heading):
+                header, row = parse_offer_text(heading + "\nAtlas 3500")
+                self.assertEqual((header.status, row.status, row.size), ("unparsed", "unparsed", None))
+        for heading in ("15/205/70 USD", "15/205/70 EGP", "15/205/70 كمية 2-3"):
+            with self.subTest(heading=heading):
+                header, row = parse_offer_text(heading + "\nAtlas 3500")
+                self.assertEqual((header.status, row.status, row.size), ("unparsed", "unparsed", None))
+                self.assertTrue(header.issues)
+        rows = parse_offer_text("15/205/70\nAtlas 3500\n235/65R16\nAtlas 4500")
+        self.assertEqual(rows[-1].size, "235/65R16")
+        self.assertNotIn("ترتيب المقاس مفترض، راجع علامة R", rows[-1].issues)
 
     def test_synthetic_message_corpus(self):
         # These examples are fabricated; they are not a measured production-message corpus.
