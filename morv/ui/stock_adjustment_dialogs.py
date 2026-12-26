@@ -170,7 +170,8 @@ class StockAdjustmentDialog(DocumentDraftDialog):
                 self.session.con, self.session.user, request_key=self._key, adjust_date=self.date.text().strip(),
                 reason=self.reason.text(), lines=self.lines, expected=self.shown)
         except (StockAdjustError, ledger.LedgerError) as e:
-            self.notice.show_message(str(e))
+            figures = isinstance(e, stock_adjustments.StockChanged) and self.session.can_see_cost()
+            self.notice.show_message(e.detail if figures else str(e))
             return
         except DatabaseFailure:
             log.exception("Stock adjustment posting failed unexpectedly")

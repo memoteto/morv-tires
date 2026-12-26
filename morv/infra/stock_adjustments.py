@@ -22,6 +22,14 @@ class StockAdjustError(ValueError):
     """Adjustment refused, with a message fit to show."""
 
 
+class StockChanged(StockAdjustError):
+    """The stock moved since the preview; str() has no figures, detail names the old and new cost."""
+
+    def __init__(self, message: str, detail: str):
+        super().__init__(message)
+        self.detail = detail
+
+
 @dataclass(frozen=True)
 class AdjustLine:
     item_id: int
@@ -160,10 +168,10 @@ def _require_unchanged(expected: tuple, priced: list) -> None:
         return
     shown, found = (sum(x[2] for x in side if x[1] == "loss") for side in (expected, now))
     gains = (sum(x[2] for x in expected if x[1] == "gain"), sum(x[2] for x in now if x[1] == "gain"))
-    raise StockAdjustError(
-        f"تغيّر المخزون منذ المعاينة: تكلفة العجز كانت {fmt(shown)} وصارت {fmt(found)}"
-        + (f" وقيمة الزيادة كانت {fmt(gains[0])} وصارت {fmt(gains[1])}" if gains[0] != gains[1] else "")
-        + "؛ أعد المعاينة قبل الاعتماد")
+    detail = (f"تغيّر المخزون منذ المعاينة: تكلفة العجز كانت {fmt(shown)} وصارت {fmt(found)}"
+              + (f" وقيمة الزيادة كانت {fmt(gains[0])} وصارت {fmt(gains[1])}" if gains[0] != gains[1] else "")
+              + "؛ أعد المعاينة قبل الاعتماد")
+    raise StockChanged("تغيّر المخزون منذ المعاينة، أعد المعاينة", detail)
 
 
 def _digest(kind, day, reason, lines) -> str:

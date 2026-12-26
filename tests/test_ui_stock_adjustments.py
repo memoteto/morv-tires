@@ -163,6 +163,38 @@ class StockAdjustmentDialogsUiTest(unittest.TestCase):
         _dlg, cells = reviewed(Session(self.con, self.admin))
         self.assertTrue([c for c in cells if "1,000.00" in c], "a cost viewer lost the figures")
 
+    def test_a_stale_preview_names_the_costs_only_to_a_user_who_may_see_them(self):
+        from morv.core.sales_rules import Payment
+        from morv.infra import purchasing, sales, users
+        from morv.infra.purchasing import PurchaseLine
+        from morv.infra.sales import SaleLineIn
+        from morv.ui.session import Session
+        purchasing.post_invoice(self.con, self.admin, request_key="ui-buy-0002", supplier_id=1,
+                                supplier_invoice_no="S-2", invoice_date="2026-11-02",
+                                lines=[PurchaseLine(self.tire, 4, 150000, "2424")])
+        keeper = users.create_user(self.con, self.admin, "keeper", "أمين مخزن", "Keeper12345", "cashier")
+        users.set_permission(self.con, self.admin, keeper.id, "stock.adjust", True)
+        dialogs = {}
+        for name, user in (("hidden", keeper), ("shown", self.admin)):
+            self.session = Session(self.con, user)
+            dlg = self.dialog(self.tire)
+            dlg.date.setText("2026-11-10")
+            dlg.reason.setText("جرد شهري")
+            dlg.add_line()
+            dlg.review()
+            dialogs[name] = dlg
+        sales.post_sale(self.con, self.admin, request_key="ui-sale-0001", customer_id=None,
+                        lines=[SaleLineIn(self.tire, 4, 200000)],
+                        payments=[Payment("cash", 800000, received=800000)], sale_date="2026-11-05")
+        seen = {}
+        for name, dlg in dialogs.items():
+            dlg.save()
+            self.assertIsNone(dlg.saved)
+            seen[name] = dlg.notice.text()
+        self.assertEqual(seen["hidden"], "تغيّر المخزون منذ المعاينة، أعد المعاينة")
+        self.assertIn("1,000.00", seen["shown"])
+        self.assertIn("1,500.00", seen["shown"])
+
     def test_history_hides_the_cost_figures_from_a_user_without_the_cost_right(self):
         from morv.infra import users
         from morv.ui.session import Session

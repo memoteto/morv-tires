@@ -189,8 +189,9 @@ class BackdatedShortageAndReturnTest(_Stock):
         with self.assertRaisesRegex(StockAdjustError, "أعد المعاينة") as ctx:
             stock_adjustments.post_adjustment(self.con, self.admin, request_key=self.key("adj"), adjust_date="2026-11-10",
                                               reason="عجز وهمي", lines=lines, expected=shown)
-        self.assertIn("1,000.00", str(ctx.exception))
-        self.assertIn("1,500.00", str(ctx.exception))
+        self.assertEqual(str(ctx.exception), "تغيّر المخزون منذ المعاينة، أعد المعاينة")
+        self.assertIn("1,000.00", ctx.exception.detail)
+        self.assertIn("1,500.00", ctx.exception.detail)
         self.assertEqual(self.state(), before)
         fresh = stock_adjustments.fingerprint(stock_adjustments.preview(self.con, self.admin, lines, "2026-11-10"))
         stock_adjustments.post_adjustment(self.con, self.admin, request_key=self.key("adj"), adjust_date="2026-11-10",
