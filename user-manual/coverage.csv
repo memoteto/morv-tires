@@ -5,14 +5,14 @@ sales,المبيعات: فواتير ومرتجعات,العمليات,28a-sale-
 sale_quotes,المبيعات: عروض الأسعار,العمليات,28b-sale-quote,code_read,documented,no,yes,28b-sale-quote,1,not_independently_reviewed,shared_guide,none_added,not_rechecked,passed_local_preview
 purchases,المشتريات: فواتير,العمليات,25-purchase-invoice,code_read,documented,run,yes,purchase-invoice,1,qt_capture_b8439f4c_review_pending,shared_guide,guided_steps,numbered_qt,qt_webengine_offline_pass
 purchase_returns,مرتجع المورد,العمليات,26-purchase-return,code_read,documented,run,yes,purchase-return,1,qt_capture_b8439f4c_review_pending,shared_guide,guided_steps,numbered_qt,qt_webengine_offline_pass
-purchase_requests_rfq,طلبات الشراء وعروض الموردين,العمليات,27-rfq-requests,code_read,documented,no,yes,rfq-requests,3,not_independently_reviewed,shared_guide,none_added,not_rechecked,passed_local_preview
+purchase_requests_rfq,طلبات الشراء وعروض الموردين,العمليات,27-rfq-requests,mixed,documented,run,yes,rfq-requests,11,qt_b8439f4c_reviewed,shared_guide,none_added,not_applicable,qt_webengine_offline_pass
 inventory_items,المخزون: الأصناف,العمليات,22-items,code_read,documented,no,yes,items,1,not_independently_reviewed,shared_guide,guided_steps,not_rechecked,passed_local_preview
 inventory_lots,المخزون: الدفعات DOT,العمليات,23-dot-lots,code_read,documented,run,yes,dot-lots,2,qt_capture_b8439f4c,shared_guide,none_added,not_rechecked,qt_webengine_offline_pass
 inventory_stock,المخزون: الجرد والتسويات,العمليات,29f-stock-adjustment,code_read,documented,run,yes,29f-stock-adjustment,1,not_independently_reviewed,shared_guide,guided_steps,not_rechecked,passed_local_preview
 inventory_defective,المخزون المعيب,العمليات,29g-defective,code_read,documented,no,yes,29g-defective,1,not_independently_reviewed,shared_guide,none_added,not_rechecked,passed_local_preview
 customers,العملاء,العمليات,21-customers,code_read,documented,no,yes,customers,1,not_independently_reviewed,shared_guide,none_added,not_rechecked,passed_local_preview
 customer_receipts_deposits,سندات القبض والعربون,العمليات,28c-deposits,code_read,documented,run,yes,28c-deposits,1,not_independently_reviewed,shared_guide,guided_steps,not_rechecked,passed_local_preview
-suppliers,الموردون,العمليات,20-suppliers,code_read,documented,no,yes,suppliers,1,qt_capture_b8439f4c_review_pending,shared_guide,guided_steps,numbered_qt,qt_webengine_offline_pass
+suppliers,الموردون,العمليات,20-suppliers,mixed,documented,run,yes,suppliers,4,qt_b8439f4c_reviewed,shared_guide,guided_steps,not_applicable,qt_webengine_offline_pass
 installments_contract,التقسيط: العقد,العمليات,29-installment-contract,ui_run,documented,run,yes,installment-contract,1,not_independently_reviewed,shared_guide,guided_steps,not_rechecked,passed_local_preview
 installments_collect,التقسيط: التحصيل والفوائد,العمليات,29a-installment-collect,ui_run,documented,run,yes,29a-installment-collect,3,not_independently_reviewed,shared_guide,guided_steps,not_rechecked,passed_local_preview
 treasury_movements,الخزينة: الحركات,العمليات,29b-treasury-movements,code_read,documented,run,yes,29b-treasury-movements,2,not_independently_reviewed,shared_guide,guided_steps,not_rechecked,passed_local_preview

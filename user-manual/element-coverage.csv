@@ -445,24 +445,24 @@
 أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,deposit_balances,r-deposit_balances,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
 أداة تقرير,الفترة,morv/ui/reports_page.py,199,deposit_balances,r-deposit_balances,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
 تقرير,أرصدة الموردين,morv/infra/reports.py,30,suppliers,r-suppliers,تشغيل وصورة • 2 صفوف مع المجاميع,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,المورد,morv/infra/reports.py,1561,build(suppliers)[1],r-suppliers,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الفواتير,morv/infra/reports.py,1561,build(suppliers)[2],r-suppliers,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,المسدَّد,morv/infra/reports.py,1561,build(suppliers)[3],r-suppliers,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,المتبقي,morv/infra/reports.py,1561,build(suppliers)[4],r-suppliers,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عمود,المورد,morv/infra/reports.py,1561,build(suppliers)[1],supplier-net,شرح العمود ومطابقة أرقام التشغيل,b8439f4c11455887b6a49095eaa0bb466f618491
+عمود,الفواتير,morv/infra/reports.py,1561,build(suppliers)[2],supplier-net,شرح العمود ومطابقة أرقام التشغيل,b8439f4c11455887b6a49095eaa0bb466f618491
+عمود,المسدَّد,morv/infra/reports.py,1561,build(suppliers)[3],supplier-net,شرح العمود ومطابقة أرقام التشغيل,b8439f4c11455887b6a49095eaa0bb466f618491
+عمود,المتبقي,morv/infra/reports.py,1561,build(suppliers)[4],supplier-net,شرح العمود ومطابقة أرقام التشغيل,b8439f4c11455887b6a49095eaa0bb466f618491
 أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,suppliers,r-suppliers,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
 أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,suppliers,r-suppliers,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
 أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,suppliers,r-suppliers,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
 أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,suppliers,r-suppliers,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
 أداة تقرير,الفترة,morv/ui/reports_page.py,199,suppliers,r-suppliers,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
 تقرير,أعمار مستحقات الموردين,morv/infra/reports.py,30,supplier_aging,r-supplier_aging,تشغيل وصورة • 2 صفوف مع المجاميع,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,المورد,morv/infra/reports.py,1561,build(supplier_aging)[1],r-supplier_aging,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,لم يحل,morv/infra/reports.py,1561,build(supplier_aging)[2],r-supplier_aging,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,1-30 يومًا,morv/infra/reports.py,1561,build(supplier_aging)[3],r-supplier_aging,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,31-60 يومًا,morv/infra/reports.py,1561,build(supplier_aging)[4],r-supplier_aging,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,61-90 يومًا,morv/infra/reports.py,1561,build(supplier_aging)[5],r-supplier_aging,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,أكثر من 90,morv/infra/reports.py,1561,build(supplier_aging)[6],r-supplier_aging,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,رصيد لنا,morv/infra/reports.py,1561,build(supplier_aging)[7],r-supplier_aging,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الإجمالي,morv/infra/reports.py,1561,build(supplier_aging)[8],r-supplier_aging,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عمود,المورد,morv/infra/reports.py,1561,build(supplier_aging)[1],supplier-buckets,شرح العمود ومطابقة أرقام التشغيل,b8439f4c11455887b6a49095eaa0bb466f618491
+عمود,لم يحل,morv/infra/reports.py,1561,build(supplier_aging)[2],supplier-buckets,شرح العمود ومطابقة أرقام التشغيل,b8439f4c11455887b6a49095eaa0bb466f618491
+عمود,1-30 يومًا,morv/infra/reports.py,1561,build(supplier_aging)[3],supplier-buckets,شرح العمود ومطابقة أرقام التشغيل,b8439f4c11455887b6a49095eaa0bb466f618491
+عمود,31-60 يومًا,morv/infra/reports.py,1561,build(supplier_aging)[4],supplier-buckets,شرح العمود ومطابقة أرقام التشغيل,b8439f4c11455887b6a49095eaa0bb466f618491
+عمود,61-90 يومًا,morv/infra/reports.py,1561,build(supplier_aging)[5],supplier-buckets,شرح العمود ومطابقة أرقام التشغيل,b8439f4c11455887b6a49095eaa0bb466f618491
+عمود,أكثر من 90,morv/infra/reports.py,1561,build(supplier_aging)[6],supplier-buckets,شرح العمود ومطابقة أرقام التشغيل,b8439f4c11455887b6a49095eaa0bb466f618491
+عمود,رصيد لنا,morv/infra/reports.py,1561,build(supplier_aging)[7],supplier-buckets,شرح العمود ومطابقة أرقام التشغيل,b8439f4c11455887b6a49095eaa0bb466f618491
+عمود,الإجمالي,morv/infra/reports.py,1561,build(supplier_aging)[8],supplier-buckets,شرح العمود ومطابقة أرقام التشغيل,b8439f4c11455887b6a49095eaa0bb466f618491
 أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,supplier_aging,r-supplier_aging,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
 أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,supplier_aging,r-supplier_aging,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
 أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,supplier_aging,r-supplier_aging,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
@@ -914,11 +914,11 @@
 شرط أو قيد,button.setVisible(allowed),morv/ui/draft_ui.py,258,DraftFlow.refresh_badge,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,"ask(self.page, 'تعليق الفاتورة الحالية', 'في الشاشة فاتورة غير مرحّلة؛ ستُعلَّق تلقائيًا في «المسودات» ثم تُفتح المسودة المختارة. هل تريد المتابعة؟')",morv/ui/draft_ui.py,409,DraftFlow.resume,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,"ask(self.page, 'مسودة رُحِّلت سابقًا', text, danger=True)",morv/ui/draft_ui.py,446,DraftFlow._offer_removal_of_posted,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.address.setMaxLength(254),morv/ui/email_contact_field.py,12,EmailContactField.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QCheckBox('موافقة على إرسال المستندات بالبريد'),morv/ui/email_contact_field.py,14,EmailContactField.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.consent.setEnabled(bool(self.address.text().strip())),morv/ui/email_contact_field.py,16,EmailContactField.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"field('البريد الإلكتروني (اختياري)', self.address)",morv/ui/email_contact_field.py,20,EmailContactField.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.consent.setEnabled(bool(text.strip())),morv/ui/email_contact_field.py,25,EmailContactField._changed,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.address.setMaxLength(254),morv/ui/email_contact_field.py,12,EmailContactField.__init__,supplier-basic,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QCheckBox('موافقة على إرسال المستندات بالبريد'),morv/ui/email_contact_field.py,14,EmailContactField.__init__,supplier-basic,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.consent.setEnabled(bool(self.address.text().strip())),morv/ui/email_contact_field.py,16,EmailContactField.__init__,supplier-basic,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"field('البريد الإلكتروني (اختياري)', self.address)",morv/ui/email_contact_field.py,20,EmailContactField.__init__,supplier-basic,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.consent.setEnabled(bool(text.strip())),morv/ui/email_contact_field.py,25,EmailContactField._changed,supplier-basic,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
 نافذة محتملة,EmailComposeDialog,morv/ui/email_documents.py,78,EmailComposeDialog,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,"muted(f'{data.label} · {ltr(data.number)} · {data.name}', plain=True)",morv/ui/email_documents.py,88,EmailComposeDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 شرط أو قيد,self.recipient.setReadOnly(True),morv/ui/email_documents.py,90,EmailComposeDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
@@ -1451,38 +1451,38 @@
 شرط أو قيد,self.show(),morv/ui/notifications.py,103,Toast.present,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 شرط أو قيد,self.hide(),morv/ui/notifications.py,128,Toast.dismiss,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,"notice.show_message(text, level)",morv/ui/notifications.py,174,route_message,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"ItemSearch(self.dialog, lambda: item_kinds.STOCKED, allow_new=False, on_pick=lambda item_id, _kind, _name: self.pick(editor, persistent, item_id))",morv/ui/offer_text_dialog.py,210,OfferReviewEditor.createEditor,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,editor.setPlaceholderText('ابحث عن صنف بديل'),morv/ui/offer_text_dialog.py,212,OfferReviewEditor.createEditor,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-نافذة محتملة,OfferTextDialog,morv/ui/offer_text_dialog.py,244,OfferTextDialog,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,muted('الصق نص المورد كما هو. لن يُحفظ شيء قبل مراجعة العرض وحفظه.'),morv/ui/offer_text_dialog.py,256,OfferTextDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.source.setPlaceholderText('الصق رسالة عرض الأسعار هنا'),morv/ui/offer_text_dialog.py,259,OfferTextDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.clipboard_button.setToolTip('إضافة نص الحافظة في نهاية النص الحالي'),morv/ui/offer_text_dialog.py,263,OfferTextDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,muted(''),morv/ui/offer_text_dialog.py,276,OfferTextDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QLabel(),morv/ui/offer_text_dialog.py,277,OfferTextDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"QShortcut(QKeySequence('Space'), self.table)",morv/ui/offer_text_dialog.py,297,OfferTextDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.review.hide(),morv/ui/offer_text_dialog.py,301,OfferTextDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"self.add_footer('إضافة إلى العرض', self.apply)",morv/ui/offer_text_dialog.py,302,OfferTextDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.apply_button.setEnabled(False),morv/ui/offer_text_dialog.py,305,OfferTextDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.analyze_button.setEnabled(bool(self.source.toPlainText().strip())),morv/ui/offer_text_dialog.py,309,OfferTextDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.analyze_button.setEnabled(False),morv/ui/offer_text_dialog.py,310,OfferTextDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"ItemSearch(self.dialog, lambda: item_kinds.STOCKED, allow_new=False, on_pick=lambda item_id, _kind, _name: self.pick(editor, persistent, item_id))",morv/ui/offer_text_dialog.py,210,OfferReviewEditor.createEditor,paste-offer,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,editor.setPlaceholderText('ابحث عن صنف بديل'),morv/ui/offer_text_dialog.py,212,OfferReviewEditor.createEditor,paste-offer,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+نافذة محتملة,OfferTextDialog,morv/ui/offer_text_dialog.py,244,OfferTextDialog,paste-offer,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,muted('الصق نص المورد كما هو. لن يُحفظ شيء قبل مراجعة العرض وحفظه.'),morv/ui/offer_text_dialog.py,256,OfferTextDialog.__init__,paste-offer,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.source.setPlaceholderText('الصق رسالة عرض الأسعار هنا'),morv/ui/offer_text_dialog.py,259,OfferTextDialog.__init__,paste-offer,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.clipboard_button.setToolTip('إضافة نص الحافظة في نهاية النص الحالي'),morv/ui/offer_text_dialog.py,263,OfferTextDialog.__init__,paste-offer,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,muted(''),morv/ui/offer_text_dialog.py,276,OfferTextDialog.__init__,paste-offer,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QLabel(),morv/ui/offer_text_dialog.py,277,OfferTextDialog.__init__,paste-offer,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"QShortcut(QKeySequence('Space'), self.table)",morv/ui/offer_text_dialog.py,297,OfferTextDialog.__init__,paste-offer,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.review.hide(),morv/ui/offer_text_dialog.py,301,OfferTextDialog.__init__,paste-offer,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"self.add_footer('إضافة إلى العرض', self.apply)",morv/ui/offer_text_dialog.py,302,OfferTextDialog.__init__,paste-offer,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.apply_button.setEnabled(False),morv/ui/offer_text_dialog.py,305,OfferTextDialog.__init__,paste-offer,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.analyze_button.setEnabled(bool(self.source.toPlainText().strip())),morv/ui/offer_text_dialog.py,309,OfferTextDialog.__init__,paste-offer,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.analyze_button.setEnabled(False),morv/ui/offer_text_dialog.py,310,OfferTextDialog.__init__,paste-offer,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,self.notice.show_message('لا توجد صلاحية لتسجيل عروض الموردين'),morv/ui/offer_text_dialog.py,329,OfferTextDialog.analyze,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,self.notice.show_message(str(error)),morv/ui/offer_text_dialog.py,365,OfferTextDialog.analyze,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.source.hide(),morv/ui/offer_text_dialog.py,370,OfferTextDialog.analyze,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.hint.hide(),morv/ui/offer_text_dialog.py,371,OfferTextDialog.analyze,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.paste_actions.hide(),morv/ui/offer_text_dialog.py,372,OfferTextDialog.analyze,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.review.show(),morv/ui/offer_text_dialog.py,373,OfferTextDialog.analyze,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.notice.show_message(''),morv/ui/offer_text_dialog.py,379,OfferTextDialog.analyze,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"ask(self, 'إعادة تحليل النص', 'ستُمسح تصحيحات المراجعة الحالية فقط. هل تريد تعديل النص؟')",morv/ui/offer_text_dialog.py,383,OfferTextDialog.edit_text,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.review.hide(),morv/ui/offer_text_dialog.py,386,OfferTextDialog.edit_text,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.source.show(),morv/ui/offer_text_dialog.py,387,OfferTextDialog.edit_text,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.hint.show(),morv/ui/offer_text_dialog.py,388,OfferTextDialog.edit_text,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.paste_actions.show(),morv/ui/offer_text_dialog.py,389,OfferTextDialog.edit_text,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.apply_button.setEnabled(False),morv/ui/offer_text_dialog.py,391,OfferTextDialog.edit_text,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.source.hide(),morv/ui/offer_text_dialog.py,370,OfferTextDialog.analyze,paste-offer,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.hint.hide(),morv/ui/offer_text_dialog.py,371,OfferTextDialog.analyze,paste-offer,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.paste_actions.hide(),morv/ui/offer_text_dialog.py,372,OfferTextDialog.analyze,paste-offer,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.review.show(),morv/ui/offer_text_dialog.py,373,OfferTextDialog.analyze,paste-offer,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.notice.show_message(''),morv/ui/offer_text_dialog.py,379,OfferTextDialog.analyze,paste-offer,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"ask(self, 'إعادة تحليل النص', 'ستُمسح تصحيحات المراجعة الحالية فقط. هل تريد تعديل النص؟')",morv/ui/offer_text_dialog.py,383,OfferTextDialog.edit_text,paste-offer,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.review.hide(),morv/ui/offer_text_dialog.py,386,OfferTextDialog.edit_text,paste-offer,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.source.show(),morv/ui/offer_text_dialog.py,387,OfferTextDialog.edit_text,paste-offer,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.hint.show(),morv/ui/offer_text_dialog.py,388,OfferTextDialog.edit_text,paste-offer,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.paste_actions.show(),morv/ui/offer_text_dialog.py,389,OfferTextDialog.edit_text,paste-offer,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.apply_button.setEnabled(False),morv/ui/offer_text_dialog.py,391,OfferTextDialog.edit_text,paste-offer,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,self.notice.show_message(str(error)),morv/ui/offer_text_dialog.py,471,OfferTextDialog.confirm_row,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,self.notice.show_message(''),morv/ui/offer_text_dialog.py,476,OfferTextDialog.confirm_row,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.apply_button.setEnabled(bool(count and (not pending)) and self.session.can('purchases.rfq.quotes')),morv/ui/offer_text_dialog.py,499,OfferTextDialog.update_summary,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.notice.show_message('لا توجد صلاحية لتسجيل عروض الموردين'),morv/ui/offer_text_dialog.py,504,OfferTextDialog.apply,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.notice.show_message('اعتمد أو استبعد كل صنف قبل الإضافة'),morv/ui/offer_text_dialog.py,509,OfferTextDialog.apply,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.apply_button.setEnabled(bool(count and (not pending)) and self.session.can('purchases.rfq.quotes')),morv/ui/offer_text_dialog.py,499,OfferTextDialog.update_summary,paste-offer,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.notice.show_message('لا توجد صلاحية لتسجيل عروض الموردين'),morv/ui/offer_text_dialog.py,504,OfferTextDialog.apply,paste-offer,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.notice.show_message('اعتمد أو استبعد كل صنف قبل الإضافة'),morv/ui/offer_text_dialog.py,509,OfferTextDialog.apply,paste-offer,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,self.notice.show_message(str(error)),morv/ui/offer_text_dialog.py,528,OfferTextDialog.apply,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 نافذة محتملة,OldGoodsPage,morv/ui/old_goods_page.py,21,OldGoodsPage,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 شرط أو قيد,self._cards_box.hide(),morv/ui/old_goods_page.py,79,OldGoodsPage.show_preview_id,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
@@ -1548,36 +1548,36 @@
 عنصر محتمل,"self.add_footer('إضافة الشريك', self.save)",morv/ui/partners_tab.py,224,NewPartnerDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,self.notice.show_message(str(e)),morv/ui/partners_tab.py,230,NewPartnerDialog.save,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 نافذة محتملة,PartyStatementDialog,morv/ui/party_account_dialog.py,43,PartyStatementDialog,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-نافذة محتملة,PartyAccountDialog,morv/ui/party_account_dialog.py,56,PartyAccountDialog,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,muted(''),morv/ui/party_account_dialog.py,69,PartyAccountDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.phone_label.hide(),morv/ui/party_account_dialog.py,72,PartyAccountDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,label.parentWidget().setToolTip('الرصيد الحالي لا يتغير بتصفية المستندات'),morv/ui/party_account_dialog.py,82,PartyAccountDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QComboBox(),morv/ui/party_account_dialog.py,86,PartyAccountDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"self.mode_filter.addItem(party_ledger.MODES[default_mode], default_mode)",morv/ui/party_account_dialog.py,88,PartyAccountDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QComboBox(),morv/ui/party_account_dialog.py,89,PartyAccountDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"self.kind_filter.addItem('جميع العمليات', '')",morv/ui/party_account_dialog.py,90,PartyAccountDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"field('نوع الحساب', self.mode_filter)",morv/ui/party_account_dialog.py,92,PartyAccountDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"field('نوع العملية', self.kind_filter)",morv/ui/party_account_dialog.py,92,PartyAccountDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"field('البحث', self.search)",morv/ui/party_account_dialog.py,93,PartyAccountDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"field('الفترة الزمنية', self.period_filter)",morv/ui/party_account_dialog.py,93,PartyAccountDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,muted(''),morv/ui/party_account_dialog.py,102,PartyAccountDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
+نافذة محتملة,PartyAccountDialog,morv/ui/party_account_dialog.py,56,PartyAccountDialog,supplier-book,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,muted(''),morv/ui/party_account_dialog.py,69,PartyAccountDialog.__init__,supplier-book,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.phone_label.hide(),morv/ui/party_account_dialog.py,72,PartyAccountDialog.__init__,supplier-book,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,label.parentWidget().setToolTip('الرصيد الحالي لا يتغير بتصفية المستندات'),morv/ui/party_account_dialog.py,82,PartyAccountDialog.__init__,supplier-book,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QComboBox(),morv/ui/party_account_dialog.py,86,PartyAccountDialog.__init__,supplier-book,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"self.mode_filter.addItem(party_ledger.MODES[default_mode], default_mode)",morv/ui/party_account_dialog.py,88,PartyAccountDialog.__init__,supplier-book,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QComboBox(),morv/ui/party_account_dialog.py,89,PartyAccountDialog.__init__,supplier-book,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"self.kind_filter.addItem('جميع العمليات', '')",morv/ui/party_account_dialog.py,90,PartyAccountDialog.__init__,supplier-book,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"field('نوع الحساب', self.mode_filter)",morv/ui/party_account_dialog.py,92,PartyAccountDialog.__init__,supplier-book,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"field('نوع العملية', self.kind_filter)",morv/ui/party_account_dialog.py,92,PartyAccountDialog.__init__,supplier-book,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"field('البحث', self.search)",morv/ui/party_account_dialog.py,93,PartyAccountDialog.__init__,supplier-book,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"field('الفترة الزمنية', self.period_filter)",morv/ui/party_account_dialog.py,93,PartyAccountDialog.__init__,supplier-book,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,muted(''),morv/ui/party_account_dialog.py,102,PartyAccountDialog.__init__,supplier-book,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
 شرط أو قيد,self.contract_button.hide(),morv/ui/party_account_dialog.py,121,PartyAccountDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,label.setToolTip(value),morv/ui/party_account_dialog.py,140,PartyAccountDialog._show_period,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,label.parentWidget().setVisible(period is not None),morv/ui/party_account_dialog.py,141,PartyAccountDialog._show_period,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,group.setVisible(period is not None),morv/ui/party_account_dialog.py,144,PartyAccountDialog._show_period,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,label.setToolTip(value),morv/ui/party_account_dialog.py,140,PartyAccountDialog._show_period,supplier-book,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,label.parentWidget().setVisible(period is not None),morv/ui/party_account_dialog.py,141,PartyAccountDialog._show_period,supplier-book,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,group.setVisible(period is not None),morv/ui/party_account_dialog.py,144,PartyAccountDialog._show_period,supplier-book,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
 شرط أو قيد,self.dates.setVisible(self.period_filter.currentData() == 'custom'),morv/ui/party_account_dialog.py,182,PartyAccountDialog.reset_filter,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 شرط أو قيد,self.previous.setEnabled(False),morv/ui/party_account_dialog.py,196,PartyAccountDialog.reload,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 شرط أو قيد,self.next.setEnabled(False),morv/ui/party_account_dialog.py,197,PartyAccountDialog.reload,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,self.notice.show_message(''),morv/ui/party_account_dialog.py,198,PartyAccountDialog.reload,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,self.notice.show_message('تعذّر تحميل الحساب: ' + error),morv/ui/party_account_dialog.py,219,PartyAccountDialog.reload.loaded,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.title_label.setToolTip(title),morv/ui/party_account_dialog.py,225,PartyAccountDialog.reload.loaded,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.phone_label.setVisible(bool(self.mobile)),morv/ui/party_account_dialog.py,227,PartyAccountDialog.reload.loaded,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"self.mode_filter.addItem(party_ledger.MODES[key], key)",morv/ui/party_account_dialog.py,231,PartyAccountDialog.reload.loaded,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"self.kind_filter.addItem('جميع العمليات', '')",morv/ui/party_account_dialog.py,235,PartyAccountDialog.reload.loaded,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"self.kind_filter.addItem(party_account.LABELS[key], key)",morv/ui/party_account_dialog.py,237,PartyAccountDialog.reload.loaded,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"self.kind_filter.addItem('الحركات المدينة', 'debit')",morv/ui/party_account_dialog.py,239,PartyAccountDialog.reload.loaded,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"self.kind_filter.addItem('الحركات الدائنة', 'credit')",morv/ui/party_account_dialog.py,240,PartyAccountDialog.reload.loaded,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,label.setToolTip(text),morv/ui/party_account_dialog.py,247,PartyAccountDialog.reload.loaded,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.title_label.setToolTip(title),morv/ui/party_account_dialog.py,225,PartyAccountDialog.reload.loaded,supplier-book,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.phone_label.setVisible(bool(self.mobile)),morv/ui/party_account_dialog.py,227,PartyAccountDialog.reload.loaded,supplier-book,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"self.mode_filter.addItem(party_ledger.MODES[key], key)",morv/ui/party_account_dialog.py,231,PartyAccountDialog.reload.loaded,supplier-book,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"self.kind_filter.addItem('جميع العمليات', '')",morv/ui/party_account_dialog.py,235,PartyAccountDialog.reload.loaded,supplier-book,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"self.kind_filter.addItem(party_account.LABELS[key], key)",morv/ui/party_account_dialog.py,237,PartyAccountDialog.reload.loaded,supplier-book,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"self.kind_filter.addItem('الحركات المدينة', 'debit')",morv/ui/party_account_dialog.py,239,PartyAccountDialog.reload.loaded,supplier-book,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"self.kind_filter.addItem('الحركات الدائنة', 'credit')",morv/ui/party_account_dialog.py,240,PartyAccountDialog.reload.loaded,supplier-book,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,label.setToolTip(text),morv/ui/party_account_dialog.py,247,PartyAccountDialog.reload.loaded,supplier-book,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,self.search.setToolTip('رقم المستند أو مرجعه أو ملاحظاته' if mode == 'all' else 'رقم المستند أو العملية'),morv/ui/party_account_dialog.py,253,PartyAccountDialog.reload.loaded,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,self.print_button.setToolTip(scope),morv/ui/party_account_dialog.py,257,PartyAccountDialog.reload.loaded,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,self.download_button.setToolTip(scope),morv/ui/party_account_dialog.py,258,PartyAccountDialog.reload.loaded,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
@@ -1588,8 +1588,8 @@
 شرط أو قيد,self.previous.setVisible(multiple),morv/ui/party_account_dialog.py,275,PartyAccountDialog.reload.loaded,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 شرط أو قيد,self.contract_button.setVisible(contract),morv/ui/party_account_dialog.py,290,PartyAccountDialog.update_selection,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 شرط أو قيد,self.contract_button.setEnabled(contract),morv/ui/party_account_dialog.py,291,PartyAccountDialog.update_selection,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.reverse_btn.setVisible(reversible),morv/ui/party_account_dialog.py,293,PartyAccountDialog.update_selection,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,"self.reverse_btn.setEnabled(bool(enabled and row.reversible and self.session.can(REVERSE_RIGHT.get(row.kind, ''))))",morv/ui/party_account_dialog.py,294,PartyAccountDialog.update_selection,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.reverse_btn.setVisible(reversible),morv/ui/party_account_dialog.py,293,PartyAccountDialog.update_selection,supplier-book,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,"self.reverse_btn.setEnabled(bool(enabled and row.reversible and self.session.can(REVERSE_RIGHT.get(row.kind, ''))))",morv/ui/party_account_dialog.py,294,PartyAccountDialog.update_selection,supplier-book,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,self.notice.show_message(str(error)),morv/ui/party_account_dialog.py,304,PartyAccountDialog.preview_selected,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,self.notice.show_message(str(error)),morv/ui/party_account_dialog.py,346,PartyAccountDialog.reverse_selected,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,notice.show_message(str(error)),morv/ui/party_account_documents.py,108,_open_reversal,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
@@ -1923,22 +1923,22 @@
 عنصر محتمل,"self.add_footer('عكس التوزيع', self.save)",morv/ui/profit_dialogs.py,246,ReverseDistributionDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,self.notice.show_message(str(e)),morv/ui/profit_dialogs.py,253,ReverseDistributionDialog.save,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,"form.recv_date.setToolTip(f""تاريخ الاستلام اليوم؛ كان {ltr(state['received_date'])} عند تعليق المسودة"")",morv/ui/purchase_drafts.py,196,restore,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-نافذة محتملة,PurchaseRequestDialog,morv/ui/purchase_request_dialog.py,106,PurchaseRequestDialog,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"PartySearch(self, label='المورد (اختياري)', lookup=lambda query, limit: suppliers.search(session.con, query, limit=limit), pick=self.pick_supplier, ne",morv/ui/purchase_request_dialog.py,113,PurchaseRequestDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.party.setPlaceholderText('اختر المورد أو اكتب اسمه'),morv/ui/purchase_request_dialog.py,116,PurchaseRequestDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.party.setMaxLength(200),morv/ui/purchase_request_dialog.py,117,PurchaseRequestDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QLineEdit(),morv/ui/purchase_request_dialog.py,118,PurchaseRequestDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.notes.setMaxLength(2000),morv/ui/purchase_request_dialog.py,119,PurchaseRequestDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.notes.setPlaceholderText('ملاحظات'),morv/ui/purchase_request_dialog.py,120,PurchaseRequestDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"ItemSearch(self, lambda: item_kinds.STOCKED, on_pick=self.add_item, allow_new=False)",morv/ui/purchase_request_dialog.py,121,PurchaseRequestDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.search.setPlaceholderText('اسم الصنف أو الكود أو المقاس'),morv/ui/purchase_request_dialog.py,122,PurchaseRequestDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"field('إضافة صنف', self.search)",morv/ui/purchase_request_dialog.py,124,PurchaseRequestDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"field('المورد (اختياري)', self.party)",morv/ui/purchase_request_dialog.py,124,PurchaseRequestDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.notes.hide(),morv/ui/purchase_request_dialog.py,155,PurchaseRequestDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"self.add_footer('حفظ الطلب', self.save)",morv/ui/purchase_request_dialog.py,160,PurchaseRequestDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.notice.show_message(str(error)),morv/ui/purchase_request_dialog.py,191,PurchaseRequestDialog.add_item,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.save_btn.setEnabled(bool(self.model.checked_ids)),morv/ui/purchase_request_dialog.py,215,PurchaseRequestDialog.refresh_save,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.notice.show_message(str(error)),morv/ui/purchase_request_dialog.py,230,PurchaseRequestDialog.save,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
+نافذة محتملة,PurchaseRequestDialog,morv/ui/purchase_request_dialog.py,106,PurchaseRequestDialog,request-form,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"PartySearch(self, label='المورد (اختياري)', lookup=lambda query, limit: suppliers.search(session.con, query, limit=limit), pick=self.pick_supplier, ne",morv/ui/purchase_request_dialog.py,113,PurchaseRequestDialog.__init__,request-form,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.party.setPlaceholderText('اختر المورد أو اكتب اسمه'),morv/ui/purchase_request_dialog.py,116,PurchaseRequestDialog.__init__,request-form,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.party.setMaxLength(200),morv/ui/purchase_request_dialog.py,117,PurchaseRequestDialog.__init__,request-form,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QLineEdit(),morv/ui/purchase_request_dialog.py,118,PurchaseRequestDialog.__init__,request-form,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.notes.setMaxLength(2000),morv/ui/purchase_request_dialog.py,119,PurchaseRequestDialog.__init__,request-form,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.notes.setPlaceholderText('ملاحظات'),morv/ui/purchase_request_dialog.py,120,PurchaseRequestDialog.__init__,request-form,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"ItemSearch(self, lambda: item_kinds.STOCKED, on_pick=self.add_item, allow_new=False)",morv/ui/purchase_request_dialog.py,121,PurchaseRequestDialog.__init__,request-form,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.search.setPlaceholderText('اسم الصنف أو الكود أو المقاس'),morv/ui/purchase_request_dialog.py,122,PurchaseRequestDialog.__init__,request-form,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"field('إضافة صنف', self.search)",morv/ui/purchase_request_dialog.py,124,PurchaseRequestDialog.__init__,request-form,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"field('المورد (اختياري)', self.party)",morv/ui/purchase_request_dialog.py,124,PurchaseRequestDialog.__init__,request-form,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.notes.hide(),morv/ui/purchase_request_dialog.py,155,PurchaseRequestDialog.__init__,request-form,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"self.add_footer('حفظ الطلب', self.save)",morv/ui/purchase_request_dialog.py,160,PurchaseRequestDialog.__init__,request-form,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.notice.show_message(str(error)),morv/ui/purchase_request_dialog.py,191,PurchaseRequestDialog.add_item,request-form,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.save_btn.setEnabled(bool(self.model.checked_ids)),morv/ui/purchase_request_dialog.py,215,PurchaseRequestDialog.refresh_save,request-form,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.notice.show_message(str(error)),morv/ui/purchase_request_dialog.py,230,PurchaseRequestDialog.save,request-form,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,self.notice.show_message(str(error)),morv/ui/purchase_request_documents.py,67,RequestPrintPreview._download,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,self.notice.show_message(str(error)),morv/ui/purchase_request_documents.py,73,RequestPrintPreview._whatsapp,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,self.notice.show_message(str(error)),morv/ui/purchase_request_documents.py,84,RequestPrintPreview._email,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
@@ -1952,8 +1952,8 @@
 شرط أو قيد,button.setEnabled(False),morv/ui/purchase_request_documents.py,143,_RecipientPicker.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 شرط أو قيد,button.setEnabled(self.combo.currentData() is not None),morv/ui/purchase_request_documents.py,144,_RecipientPicker.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 شرط أو قيد,dialog.print_btn.hide(),morv/ui/purchase_request_documents.py,168,RequestShareDialog._render_preview,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-نافذة محتملة,PurchaseRequestsPage,morv/ui/purchase_requests_page.py,13,PurchaseRequestsPage,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.add_btn.setEnabled(self.can_edit()),morv/ui/purchase_requests_page.py,47,PurchaseRequestsPage.refresh,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
+نافذة محتملة,PurchaseRequestsPage,morv/ui/purchase_requests_page.py,13,PurchaseRequestsPage,request-list,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.add_btn.setEnabled(self.can_edit()),morv/ui/purchase_requests_page.py,47,PurchaseRequestsPage.refresh,request-list,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
 نافذة محتملة,PurchaseReturnModel,morv/ui/purchase_return_dialogs.py,18,PurchaseReturnModel,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 نافذة محتملة,PurchaseReturnDialog,morv/ui/purchase_return_dialogs.py,167,PurchaseReturnDialog,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,QLineEdit(),morv/ui/purchase_return_dialogs.py,191,PurchaseReturnDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
@@ -1999,11 +1999,11 @@
 عنصر محتمل,control.setToolTip('هل تشمل أسعار فاتورة المورد ضريبة القيمة المضافة؟'),morv/ui/purchase_vat.py,21,invoice_vat_control,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,QComboBox(),morv/ui/purchase_vat.py,26,_combo,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,"combo.addItem(label, key)",morv/ui/purchase_vat.py,28,_combo,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"field('قابلية الخصم الافتراضية', self.deduction)",morv/ui/purchase_vat.py,47,SupplierVatFields.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"field('القيمة المضافة', self.status)",morv/ui/purchase_vat.py,48,SupplierVatFields.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"field('أساس السعر', self.prices)",morv/ui/purchase_vat.py,49,SupplierVatFields.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.prices_field.setVisible(visible),morv/ui/purchase_vat.py,69,SupplierVatFields._refresh,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.deduction_field.setVisible(visible),morv/ui/purchase_vat.py,70,SupplierVatFields._refresh,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"field('قابلية الخصم الافتراضية', self.deduction)",morv/ui/purchase_vat.py,47,SupplierVatFields.__init__,supplier-extra,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"field('القيمة المضافة', self.status)",morv/ui/purchase_vat.py,48,SupplierVatFields.__init__,supplier-extra,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"field('أساس السعر', self.prices)",morv/ui/purchase_vat.py,49,SupplierVatFields.__init__,supplier-extra,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.prices_field.setVisible(visible),morv/ui/purchase_vat.py,69,SupplierVatFields._refresh,supplier-extra,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.deduction_field.setVisible(visible),morv/ui/purchase_vat.py,70,SupplierVatFields._refresh,supplier-extra,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,QCheckBox('الشحن خاضع للضريبة حسب الفاتورة'),morv/ui/purchase_vat.py,87,PurchaseVatDetails.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,muted('حدد قابلية الخصم حسب الفاتورة. لا يكفي تسجيل المورد وحده.'),morv/ui/purchase_vat.py,99,PurchaseVatDetails.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,QPushButton('تطبيق على الكل'),morv/ui/purchase_vat.py,108,PurchaseVatDetails.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
@@ -2172,26 +2172,26 @@
 عنصر محتمل,QLineEdit(),morv/ui/reconciliation_dialogs.py,170,CancelReconciliationDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,"self.add_footer('إلغاء المحضر', self.save)",morv/ui/reconciliation_dialogs.py,173,CancelReconciliationDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,self.notice.show_message(str(e)),morv/ui/reconciliation_dialogs.py,180,CancelReconciliationDialog.save,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-نافذة محتملة,ReorderListDialog,morv/ui/reorder_list_dialog.py,143,ReorderListDialog,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QComboBox(),morv/ui/reorder_list_dialog.py,152,ReorderListDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"self.period.addItem(f'آخر {days} يومًا', days)",morv/ui/reorder_list_dialog.py,154,ReorderListDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"self.period.addItem('مدة مخصصة', CUSTOM)",morv/ui/reorder_list_dialog.py,155,ReorderListDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QSpinBox(),morv/ui/reorder_list_dialog.py,156,ReorderListDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,"self.custom.setRange(1, reorder_plan.MAX_DAYS)",morv/ui/reorder_list_dialog.py,157,ReorderListDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.custom.hide(),morv/ui/reorder_list_dialog.py,161,ReorderListDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QComboBox(),morv/ui/reorder_list_dialog.py,167,ReorderListDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"self.cover.addItem(f'{days} يومًا', days)",morv/ui/reorder_list_dialog.py,169,ReorderListDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"field('فترة قياس سرعة البيع', holder)",morv/ui/reorder_list_dialog.py,171,ReorderListDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"field('تغطية الشراء المطلوبة', self.cover)",morv/ui/reorder_list_dialog.py,172,ReorderListDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,muted(''),morv/ui/reorder_list_dialog.py,173,ReorderListDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,muted(''),morv/ui/reorder_list_dialog.py,180,ReorderListDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"self.add_footer('إنشاء طلب شراء', self.create_request, 'إغلاق')",morv/ui/reorder_list_dialog.py,185,ReorderListDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.custom.setVisible(self.period.currentData() == CUSTOM),morv/ui/reorder_list_dialog.py,200,ReorderListDialog._period_changed,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.custom.setVisible(self.period.currentData() == CUSTOM),morv/ui/reorder_list_dialog.py,221,ReorderListDialog._recalculate,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
+نافذة محتملة,ReorderListDialog,morv/ui/reorder_list_dialog.py,143,ReorderListDialog,suggested,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QComboBox(),morv/ui/reorder_list_dialog.py,152,ReorderListDialog.__init__,suggested,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"self.period.addItem(f'آخر {days} يومًا', days)",morv/ui/reorder_list_dialog.py,154,ReorderListDialog.__init__,suggested,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"self.period.addItem('مدة مخصصة', CUSTOM)",morv/ui/reorder_list_dialog.py,155,ReorderListDialog.__init__,suggested,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QSpinBox(),morv/ui/reorder_list_dialog.py,156,ReorderListDialog.__init__,suggested,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,"self.custom.setRange(1, reorder_plan.MAX_DAYS)",morv/ui/reorder_list_dialog.py,157,ReorderListDialog.__init__,suggested,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.custom.hide(),morv/ui/reorder_list_dialog.py,161,ReorderListDialog.__init__,suggested,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QComboBox(),morv/ui/reorder_list_dialog.py,167,ReorderListDialog.__init__,suggested,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"self.cover.addItem(f'{days} يومًا', days)",morv/ui/reorder_list_dialog.py,169,ReorderListDialog.__init__,suggested,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"field('فترة قياس سرعة البيع', holder)",morv/ui/reorder_list_dialog.py,171,ReorderListDialog.__init__,suggested,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"field('تغطية الشراء المطلوبة', self.cover)",morv/ui/reorder_list_dialog.py,172,ReorderListDialog.__init__,suggested,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,muted(''),morv/ui/reorder_list_dialog.py,173,ReorderListDialog.__init__,suggested,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,muted(''),morv/ui/reorder_list_dialog.py,180,ReorderListDialog.__init__,suggested,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"self.add_footer('إنشاء طلب شراء', self.create_request, 'إغلاق')",morv/ui/reorder_list_dialog.py,185,ReorderListDialog.__init__,suggested,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.custom.setVisible(self.period.currentData() == CUSTOM),morv/ui/reorder_list_dialog.py,200,ReorderListDialog._period_changed,suggested,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.custom.setVisible(self.period.currentData() == CUSTOM),morv/ui/reorder_list_dialog.py,221,ReorderListDialog._recalculate,suggested,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,self.notice.show_message(str(error)),morv/ui/reorder_list_dialog.py,237,ReorderListDialog.reload,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,self.notice.show_message(''),morv/ui/reorder_list_dialog.py,239,ReorderListDialog.reload,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.create_btn.setEnabled(bool(self.model.selected_lines()) and self.saved is None),morv/ui/reorder_list_dialog.py,263,ReorderListDialog.refresh_create,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.notice.show_message('حدد صنفًا واحدًا على الأقل بكمية مطلوبة'),morv/ui/reorder_list_dialog.py,284,ReorderListDialog.create_request,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.create_btn.setEnabled(bool(self.model.selected_lines()) and self.saved is None),morv/ui/reorder_list_dialog.py,263,ReorderListDialog.refresh_create,suggested,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.notice.show_message('حدد صنفًا واحدًا على الأقل بكمية مطلوبة'),morv/ui/reorder_list_dialog.py,284,ReorderListDialog.create_request,suggested,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,self.notice.show_message(str(error)),morv/ui/reorder_list_dialog.py,295,ReorderListDialog.create_request,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 نافذة محتملة,ReportsPage,morv/ui/reports_page.py,72,ReportsPage,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,QComboBox(),morv/ui/reports_page.py,134,ReportsPage.extra_header,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
@@ -2277,16 +2277,16 @@
 عنصر محتمل,self.suggest_button.setToolTip('اقتراح توزيع الشراء بين الموردين'),morv/ui/rfq_decision.py,75,DecisionDialog._build_actions,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,self.details_button.setToolTip('إظهار الأصناف والكميات المختارة وإجمالياتها المالية'),morv/ui/rfq_decision.py,80,DecisionDialog._build_actions,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 شرط أو قيد,self.financial_button.setEnabled(False),morv/ui/rfq_decision.py,82,DecisionDialog._build_actions,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.reload_button.setToolTip('تحديث المقارنة'),morv/ui/rfq_decision.py,111,DecisionDialog._build_actions,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.suggest_button.hide(),morv/ui/rfq_decision.py,119,DecisionDialog._build_actions,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.search_button.hide(),morv/ui/rfq_decision.py,121,DecisionDialog._build_actions,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.details_button.hide(),morv/ui/rfq_decision.py,122,DecisionDialog._build_actions,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.best_button.hide(),morv/ui/rfq_decision.py,123,DecisionDialog._build_actions,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.suggest_button.hide(),morv/ui/rfq_decision.py,124,DecisionDialog._build_actions,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.financial_button.setToolTip('عرض الموردين والكميات والأسعار المختارة والشروط المالية'),morv/ui/rfq_decision.py,126,DecisionDialog._build_actions,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"ItemSearch(self, lambda: item_kinds.STOCKED, on_pick=self.add_need)",morv/ui/rfq_decision.py,129,DecisionDialog._build_table,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"field('بحث الصنف لإضافته إلى الاحتياج', self.item_search)",morv/ui/rfq_decision.py,130,DecisionDialog._build_table,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.search_field.hide(),morv/ui/rfq_decision.py,131,DecisionDialog._build_table,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.reload_button.setToolTip('تحديث المقارنة'),morv/ui/rfq_decision.py,111,DecisionDialog._build_actions,offer-options,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.suggest_button.hide(),morv/ui/rfq_decision.py,119,DecisionDialog._build_actions,offer-options,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.search_button.hide(),morv/ui/rfq_decision.py,121,DecisionDialog._build_actions,offer-options,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.details_button.hide(),morv/ui/rfq_decision.py,122,DecisionDialog._build_actions,offer-options,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.best_button.hide(),morv/ui/rfq_decision.py,123,DecisionDialog._build_actions,offer-options,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.suggest_button.hide(),morv/ui/rfq_decision.py,124,DecisionDialog._build_actions,offer-options,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.financial_button.setToolTip('عرض الموردين والكميات والأسعار المختارة والشروط المالية'),morv/ui/rfq_decision.py,126,DecisionDialog._build_actions,offer-options,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"ItemSearch(self, lambda: item_kinds.STOCKED, on_pick=self.add_need)",morv/ui/rfq_decision.py,129,DecisionDialog._build_table,offer-options,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"field('بحث الصنف لإضافته إلى الاحتياج', self.item_search)",morv/ui/rfq_decision.py,130,DecisionDialog._build_table,offer-options,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.search_field.hide(),morv/ui/rfq_decision.py,131,DecisionDialog._build_table,offer-options,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,QLineEdit(),morv/ui/rfq_decision.py,175,DecisionDialog._build_fields,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,self.reason.setPlaceholderText('سبب الاختيار اليدوي أو النقص أو التنبيهات'),morv/ui/rfq_decision.py,176,DecisionDialog._build_fields,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,"field('سبب القرار', self.reason)",morv/ui/rfq_decision.py,177,DecisionDialog._build_fields,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
@@ -2318,15 +2318,15 @@
 شرط أو قيد,self.reason_field.setVisible(bool(plan) and (self.method == 'manual' or bool(plan.warnings) or (not plan.complete))),morv/ui/rfq_decision.py,398,DecisionDialog._show_message,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 شرط أو قيد,self.shortfall_field.setVisible(bool(plan) and (not plan.complete or bool(plan.warnings))),morv/ui/rfq_decision.py,399,DecisionDialog._show_message,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 شرط أو قيد,self.conditions.setVisible(not self.advisory and (self.reason_field.isVisibleTo(self.conditions) or self.shortfall_field.isVisibleTo(self.conditions))),morv/ui/rfq_decision.py,402,DecisionDialog._show_message,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.notice.show_message('حدد خلية في عرض المورد أولًا'),morv/ui/rfq_decision.py,459,DecisionDialog.show_offer_terms,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.notice.show_message('حدد خلية عرض مورد بعد اكتمال تحديث المقارنة'),morv/ui/rfq_decision.py,465,DecisionDialog.edit_supplier_offer,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.notice.show_message('لا تملك صلاحية تعديل عروض الموردين'),morv/ui/rfq_decision.py,468,DecisionDialog.edit_supplier_offer,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.notice.show_message('عرض مرتبط بطلب سابق؛ محفوظ للرجوع إليه فقط'),morv/ui/rfq_decision.py,479,DecisionDialog.edit_supplier_offer,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.notice.show_message('حدد خلية في عرض المورد أولًا'),morv/ui/rfq_decision.py,459,DecisionDialog.show_offer_terms,offer-options,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.notice.show_message('حدد خلية عرض مورد بعد اكتمال تحديث المقارنة'),morv/ui/rfq_decision.py,465,DecisionDialog.edit_supplier_offer,offer-options,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.notice.show_message('لا تملك صلاحية تعديل عروض الموردين'),morv/ui/rfq_decision.py,468,DecisionDialog.edit_supplier_offer,offer-options,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.notice.show_message('عرض مرتبط بطلب سابق؛ محفوظ للرجوع إليه فقط'),morv/ui/rfq_decision.py,479,DecisionDialog.edit_supplier_offer,offer-options,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,self.notice.show_message('تم تحديث المقارنة حسب الإصدار الجديد' if self.advisory else 'تغير إصدار العرض؛ أعد اختيار كميات الشراء والبدائل'),morv/ui/rfq_decision.py,492,DecisionDialog.edit_supplier_offer,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,self.notice.show_message(str(error)),morv/ui/rfq_decision.py,495,DecisionDialog.edit_supplier_offer,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,self.notice.show_message(text),morv/ui/rfq_decision.py,508,DecisionDialog.set_feedback,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.status.setToolTip(text),morv/ui/rfq_decision.py,510,DecisionDialog.set_feedback,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.status.show(),morv/ui/rfq_decision.py,515,DecisionDialog.set_feedback,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.status.setToolTip(text),morv/ui/rfq_decision.py,510,DecisionDialog.set_feedback,offer-options,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.status.show(),morv/ui/rfq_decision.py,515,DecisionDialog.set_feedback,offer-options,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
 شرط أو قيد,widget.hide(),morv/ui/rfq_decision_advisory.py,36,AdvisoryMixin.build_advisory_result,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 شرط أو قيد,self.result_card.hide(),morv/ui/rfq_decision_advisory.py,41,AdvisoryMixin.build_advisory_result,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 شرط أو قيد,self.advisory_actions[label].setVisible(visible),morv/ui/rfq_decision_advisory.py,145,AdvisoryMixin.update_advisory_options,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
@@ -2521,26 +2521,26 @@
 عنصر محتمل,QComboBox(),morv/ui/rfq_fields.py,51,combo,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,"widget.addItem(label, value)",morv/ui/rfq_fields.py,53,combo,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,QLineEdit(),morv/ui/rfq_fields.py,69,term_fields,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-نافذة محتملة,FinancialDetailsDialog,morv/ui/rfq_financial_details.py,16,FinancialDetailsDialog,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,muted(hint_text),morv/ui/rfq_financial_details.py,31,FinancialDetailsDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,muted(''),morv/ui/rfq_financial_details.py,40,FinancialDetailsDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.details.hide(),morv/ui/rfq_financial_details.py,44,FinancialDetailsDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QLabel('—'),morv/ui/rfq_financial_details.py,51,FinancialDetailsDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"kv_row(label, value)",morv/ui/rfq_financial_details.py,52,FinancialDetailsDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
+نافذة محتملة,FinancialDetailsDialog,morv/ui/rfq_financial_details.py,16,FinancialDetailsDialog,offer-finance,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,muted(hint_text),morv/ui/rfq_financial_details.py,31,FinancialDetailsDialog.__init__,offer-finance,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,muted(''),morv/ui/rfq_financial_details.py,40,FinancialDetailsDialog.__init__,offer-finance,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.details.hide(),morv/ui/rfq_financial_details.py,44,FinancialDetailsDialog.__init__,offer-finance,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QLabel('—'),morv/ui/rfq_financial_details.py,51,FinancialDetailsDialog.__init__,offer-finance,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"kv_row(label, value)",morv/ui/rfq_financial_details.py,52,FinancialDetailsDialog.__init__,offer-finance,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,"kv_row('إجمالي التكلفة الاقتصادية', QLabel(_amount(economic)))",morv/ui/rfq_financial_details.py,60,FinancialDetailsDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,QLabel(_amount(economic)),morv/ui/rfq_financial_details.py,60,FinancialDetailsDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,muted(f'إجمالي التكلفة الاقتصادية: {_amount(economic)} · إجمالي المستحق: {_amount(payable)}'),morv/ui/rfq_financial_details.py,62,FinancialDetailsDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,row.hide(),morv/ui/rfq_financial_details.py,77,FinancialDetailsDialog.show_row,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,"row.setVisible(bool(amount) and (key != 'economic' or line.economic != line.payable) and (not (self.payable_only and key in ('deductible_tax', 'economic'))",morv/ui/rfq_financial_details.py,84,FinancialDetailsDialog.show_row,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,row.hide(),morv/ui/rfq_financial_details.py,77,FinancialDetailsDialog.show_row,offer-finance,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,"row.setVisible(bool(amount) and (key != 'economic' or line.economic != line.payable) and (not (self.payable_only and key in ('deductible_tax', 'economic'))",morv/ui/rfq_financial_details.py,84,FinancialDetailsDialog.show_row,offer-finance,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,self.window.notice.show_message('قيمة غير صالحة؛ صحح الخلية قبل الحفظ: ' + str(error)),morv/ui/rfq_line_model.py,50,QuoteDraftModel.setData,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,self.window.notice.show_message(''),morv/ui/rfq_line_model.py,60,QuoteDraftModel.setData,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-نافذة محتملة,RfqPage,morv/ui/rfq_page.py,45,RfqPage,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.add_btn.setVisible(not self._history_open),morv/ui/rfq_page.py,112,RfqPage.toggle_prices,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.compare_button.setVisible(not self.requests_mode and (not self._history_open)),morv/ui/rfq_page.py,142,RfqPage.sync_selection,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.compare_button.setEnabled(not self.requests_mode and (not self._history_open) and (count > 0) and self.session.can('purchases.rfq.view')),morv/ui/rfq_page.py,143,RfqPage.sync_selection,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.compare_button.setToolTip('حدد عرضًا للحساب أو عدة عروض للمقارنة؛ دون اعتماد أو حجز'),morv/ui/rfq_page.py,145,RfqPage.sync_selection,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.clear_hidden_button.setVisible(not self.requests_mode and (not self._history_open) and bool(hidden)),morv/ui/rfq_page.py,148,RfqPage.sync_selection,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.clear_hidden_button.setToolTip(f'إلغاء تحديد {len(hidden)} عروض خارج النتائج الحالية فقط'),morv/ui/rfq_page.py,149,RfqPage.sync_selection,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
+نافذة محتملة,RfqPage,morv/ui/rfq_page.py,45,RfqPage,offer-list,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.add_btn.setVisible(not self._history_open),morv/ui/rfq_page.py,112,RfqPage.toggle_prices,offer-history,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.compare_button.setVisible(not self.requests_mode and (not self._history_open)),morv/ui/rfq_page.py,142,RfqPage.sync_selection,offer-compare,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.compare_button.setEnabled(not self.requests_mode and (not self._history_open) and (count > 0) and self.session.can('purchases.rfq.view')),morv/ui/rfq_page.py,143,RfqPage.sync_selection,offer-compare,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.compare_button.setToolTip('حدد عرضًا للحساب أو عدة عروض للمقارنة؛ دون اعتماد أو حجز'),morv/ui/rfq_page.py,145,RfqPage.sync_selection,offer-compare,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.clear_hidden_button.setVisible(not self.requests_mode and (not self._history_open) and bool(hidden)),morv/ui/rfq_page.py,148,RfqPage.sync_selection,offer-compare,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.clear_hidden_button.setToolTip(f'إلغاء تحديد {len(hidden)} عروض خارج النتائج الحالية فقط'),morv/ui/rfq_page.py,149,RfqPage.sync_selection,offer-compare,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,"muted(f""تاريخ الطلب: {ltr(request['issued'])} · الصلاحية: {ltr(request['expires'])}"")",morv/ui/rfq_page.py,348,RfqPage.build_preview,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,muted(f'الموردون المدعوون: {len(responses)} · العروض المستلمة: {received} · القائمة: {active}'),morv/ui/rfq_page.py,352,RfqPage.build_preview,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,muted(name + ' — ' + ('لم يقدم عرضًا بعد' if quote_id is None else 'سحب عرضه' if state == 'withdrawn' else 'قدم عرضًا')),morv/ui/rfq_page.py,354,RfqPage.build_preview,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
@@ -2559,26 +2559,26 @@
 عنصر محتمل,"dialog.add_footer('إلغاء العرض' if independent else 'تأكيد', save, secondary_text='رجوع' if independent else 'إلغاء', danger=True)",morv/ui/rfq_page.py,616,RfqPage.change_state,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 شرط أو قيد,button.setEnabled(False),morv/ui/rfq_page.py,619,RfqPage.change_state,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 شرط أو قيد,button.setEnabled(len(value.strip()) >= 3),morv/ui/rfq_page.py,620,RfqPage.change_state,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QLineEdit(),morv/ui/rfq_price_dialog.py,24,_PriceHistoryContent._build_history,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.item.setPlaceholderText('اسم الصنف أو كوده'),morv/ui/rfq_price_dialog.py,25,_PriceHistoryContent._build_history,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"self.item.addAction(muted_icon('search'), QLineEdit.ActionPosition.LeadingPosition)",morv/ui/rfq_price_dialog.py,27,_PriceHistoryContent._build_history,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.item.setReadOnly(True),morv/ui/rfq_price_dialog.py,32,_PriceHistoryContent._build_history,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QComboBox(),morv/ui/rfq_price_dialog.py,33,_PriceHistoryContent._build_history,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"self.supplier.addItem('كل الموردين', None)",morv/ui/rfq_price_dialog.py,34,_PriceHistoryContent._build_history,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"self.supplier.addItem(row[1], row[0])",morv/ui/rfq_price_dialog.py,36,_PriceHistoryContent._build_history,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QComboBox(),morv/ui/rfq_price_dialog.py,37,_PriceHistoryContent._build_history,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"self.source.addItem(label, value)",morv/ui/rfq_price_dialog.py,39,_PriceHistoryContent._build_history,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,DateEdit(optional=True),morv/ui/rfq_price_dialog.py,41,_PriceHistoryContent._build_history,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,DateEdit(optional=True),morv/ui/rfq_price_dialog.py,41,_PriceHistoryContent._build_history,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,muted(''),morv/ui/rfq_price_dialog.py,49,_PriceHistoryContent._build_history,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QPushButton('السابق'),morv/ui/rfq_price_dialog.py,63,_PriceHistoryContent._build_history,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QPushButton('التالي'),morv/ui/rfq_price_dialog.py,63,_PriceHistoryContent._build_history,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,muted(''),morv/ui/rfq_price_dialog.py,64,_PriceHistoryContent._build_history,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QLineEdit(),morv/ui/rfq_price_dialog.py,24,_PriceHistoryContent._build_history,offer-history,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.item.setPlaceholderText('اسم الصنف أو كوده'),morv/ui/rfq_price_dialog.py,25,_PriceHistoryContent._build_history,offer-history,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"self.item.addAction(muted_icon('search'), QLineEdit.ActionPosition.LeadingPosition)",morv/ui/rfq_price_dialog.py,27,_PriceHistoryContent._build_history,offer-history,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.item.setReadOnly(True),morv/ui/rfq_price_dialog.py,32,_PriceHistoryContent._build_history,offer-history,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QComboBox(),morv/ui/rfq_price_dialog.py,33,_PriceHistoryContent._build_history,offer-history,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"self.supplier.addItem('كل الموردين', None)",morv/ui/rfq_price_dialog.py,34,_PriceHistoryContent._build_history,offer-history,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"self.supplier.addItem(row[1], row[0])",morv/ui/rfq_price_dialog.py,36,_PriceHistoryContent._build_history,offer-history,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QComboBox(),morv/ui/rfq_price_dialog.py,37,_PriceHistoryContent._build_history,offer-history,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"self.source.addItem(label, value)",morv/ui/rfq_price_dialog.py,39,_PriceHistoryContent._build_history,offer-history,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,DateEdit(optional=True),morv/ui/rfq_price_dialog.py,41,_PriceHistoryContent._build_history,offer-history,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,DateEdit(optional=True),morv/ui/rfq_price_dialog.py,41,_PriceHistoryContent._build_history,offer-history,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,muted(''),morv/ui/rfq_price_dialog.py,49,_PriceHistoryContent._build_history,offer-history,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QPushButton('السابق'),morv/ui/rfq_price_dialog.py,63,_PriceHistoryContent._build_history,offer-history,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QPushButton('التالي'),morv/ui/rfq_price_dialog.py,63,_PriceHistoryContent._build_history,offer-history,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,muted(''),morv/ui/rfq_price_dialog.py,64,_PriceHistoryContent._build_history,offer-history,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
 شرط أو قيد,self.previous.setEnabled(False),morv/ui/rfq_price_dialog.py,87,_PriceHistoryContent.load,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 شرط أو قيد,self.next.setEnabled(False),morv/ui/rfq_price_dialog.py,88,_PriceHistoryContent.load,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.previous.setEnabled(self.page > 0),morv/ui/rfq_price_dialog.py,105,_PriceHistoryContent._loaded,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.next.setEnabled(more),morv/ui/rfq_price_dialog.py,106,_PriceHistoryContent._loaded,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,widget.setVisible(paged),morv/ui/rfq_price_dialog.py,109,_PriceHistoryContent._loaded,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.previous.setEnabled(self.page > 0),morv/ui/rfq_price_dialog.py,105,_PriceHistoryContent._loaded,offer-history,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.next.setEnabled(more),morv/ui/rfq_price_dialog.py,106,_PriceHistoryContent._loaded,offer-history,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,widget.setVisible(paged),morv/ui/rfq_price_dialog.py,109,_PriceHistoryContent._loaded,offer-history,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
 نافذة محتملة,PriceHistoryDialog,morv/ui/rfq_price_dialog.py,146,PriceHistoryDialog,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 نافذة محتملة,ReceiveModel,morv/ui/rfq_receive_dialog.py,20,ReceiveModel,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 نافذة محتملة,ReceiveDialog,morv/ui/rfq_receive_dialog.py,118,ReceiveDialog,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
@@ -3276,95 +3276,95 @@
 شرط أو قيد,self.save_button.setEnabled(known and self.session.can('purchases.rfq.quotes') and (self.source['state'] == 'offered')),morv/ui/supplier_availability.py,79,AvailabilityDialog.show_balance,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 شرط أو قيد,widget.setEnabled(known),morv/ui/supplier_availability.py,82,AvailabilityDialog.show_balance,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,self.notice.show_message(str(error)),morv/ui/supplier_availability.py,109,AvailabilityDialog.save,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-نافذة محتملة,SupplierQuoteDialog,morv/ui/supplier_quote_dialog.py,32,SupplierQuoteDialog,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QLabel(self.quote['supplier_name']),morv/ui/supplier_quote_dialog.py,80,SupplierQuoteDialog._supplier_card,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"field('المورد', self.supplier_name)",morv/ui/supplier_quote_dialog.py,83,SupplierQuoteDialog._supplier_card,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"PartySearch(self, label='المورد', lookup=lambda q, limit: suppliers.search(self.session.con, q, limit=limit), pick=self._pick_supplier, new=self._new_",morv/ui/supplier_quote_dialog.py,85,SupplierQuoteDialog._supplier_card,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,DateEdit(),morv/ui/supplier_quote_dialog.py,90,SupplierQuoteDialog._supplier_card,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,DateEdit(allow_future=True),morv/ui/supplier_quote_dialog.py,91,SupplierQuoteDialog._supplier_card,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QLineEdit(self.quote['reference'] if self.quote else ''),morv/ui/supplier_quote_dialog.py,94,SupplierQuoteDialog._supplier_card,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.reference.setPlaceholderText('اختياري'),morv/ui/supplier_quote_dialog.py,95,SupplierQuoteDialog._supplier_card,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"field('تاريخ العرض', self.issued)",morv/ui/supplier_quote_dialog.py,98,SupplierQuoteDialog._supplier_card,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"field('صالح حتى', self.expires)",morv/ui/supplier_quote_dialog.py,99,SupplierQuoteDialog._supplier_card,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"field('أساس الضريبة', self.mode)",morv/ui/supplier_quote_dialog.py,99,SupplierQuoteDialog._supplier_card,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
+نافذة محتملة,SupplierQuoteDialog,morv/ui/supplier_quote_dialog.py,32,SupplierQuoteDialog,quote-entry,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QLabel(self.quote['supplier_name']),morv/ui/supplier_quote_dialog.py,80,SupplierQuoteDialog._supplier_card,quote-entry,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"field('المورد', self.supplier_name)",morv/ui/supplier_quote_dialog.py,83,SupplierQuoteDialog._supplier_card,quote-entry,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"PartySearch(self, label='المورد', lookup=lambda q, limit: suppliers.search(self.session.con, q, limit=limit), pick=self._pick_supplier, new=self._new_",morv/ui/supplier_quote_dialog.py,85,SupplierQuoteDialog._supplier_card,quote-entry,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,DateEdit(),morv/ui/supplier_quote_dialog.py,90,SupplierQuoteDialog._supplier_card,quote-entry,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,DateEdit(allow_future=True),morv/ui/supplier_quote_dialog.py,91,SupplierQuoteDialog._supplier_card,quote-entry,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QLineEdit(self.quote['reference'] if self.quote else ''),morv/ui/supplier_quote_dialog.py,94,SupplierQuoteDialog._supplier_card,quote-entry,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.reference.setPlaceholderText('اختياري'),morv/ui/supplier_quote_dialog.py,95,SupplierQuoteDialog._supplier_card,quote-entry,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"field('تاريخ العرض', self.issued)",morv/ui/supplier_quote_dialog.py,98,SupplierQuoteDialog._supplier_card,quote-entry,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"field('صالح حتى', self.expires)",morv/ui/supplier_quote_dialog.py,99,SupplierQuoteDialog._supplier_card,quote-entry,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"field('أساس الضريبة', self.mode)",morv/ui/supplier_quote_dialog.py,99,SupplierQuoteDialog._supplier_card,quote-entry,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,"ask(self, 'تغيير المورد', 'هل تنقل الأصناف المستوردة إلى المورد الذي اخترته الآن؟')",morv/ui/supplier_quote_dialog.py,113,SupplierQuoteDialog._pick_supplier,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"ItemSearch(self, lambda: item_kinds.STOCKED, on_pick=self._add_row)",morv/ui/supplier_quote_dialog.py,128,SupplierQuoteDialog._items_card,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.paste_button.setEnabled(self.session.can('purchases.rfq.quotes')),morv/ui/supplier_quote_dialog.py,136,SupplierQuoteDialog._items_card,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,muted('ابحث عن صنف.'),morv/ui/supplier_quote_dialog.py,146,SupplierQuoteDialog._items_card,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QLabel('—'),morv/ui/supplier_quote_dialog.py,165,SupplierQuoteDialog._summary_card,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QLabel('—'),morv/ui/supplier_quote_dialog.py,166,SupplierQuoteDialog._summary_card,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"kv_row('الإجمالي قبل الخصم', self.subtotal, pad=0)",morv/ui/supplier_quote_dialog.py,167,SupplierQuoteDialog._summary_card,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"kv_row('إجمالي الخصم', self.discount_total, pad=0)",morv/ui/supplier_quote_dialog.py,168,SupplierQuoteDialog._summary_card,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"kv_row('الإجمالي قبل الضريبة', self.before_tax, pad=0)",morv/ui/supplier_quote_dialog.py,169,SupplierQuoteDialog._summary_card,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"kv_row('الضريبة', self.tax_value, pad=0)",morv/ui/supplier_quote_dialog.py,170,SupplierQuoteDialog._summary_card,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"kv_row('التكلفة بعد خصم الضريبة', self.economic, pad=0)",morv/ui/supplier_quote_dialog.py,171,SupplierQuoteDialog._summary_card,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,muted(''),morv/ui/supplier_quote_dialog.py,175,SupplierQuoteDialog._summary_card,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,muted(''),morv/ui/supplier_quote_dialog.py,178,SupplierQuoteDialog._summary_card,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"QLabel('\n'.join((f'{caption}: {value}' for caption, value in order_tier_rows(self.terms))))",morv/ui/supplier_quote_dialog.py,187,SupplierQuoteDialog._summary_card,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,muted(str(len(self._rows) + 1)),morv/ui/supplier_quote_dialog.py,218,SupplierQuoteDialog._add_row,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"QLabel('—', widget)",morv/ui/supplier_quote_dialog.py,235,SupplierQuoteDialog._add_row,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,tax.hide(),morv/ui/supplier_quote_dialog.py,236,SupplierQuoteDialog._add_row,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QLabel('—'),morv/ui/supplier_quote_dialog.py,237,SupplierQuoteDialog._add_row,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"ItemSearch(self, lambda: item_kinds.STOCKED, on_pick=self._add_row)",morv/ui/supplier_quote_dialog.py,128,SupplierQuoteDialog._items_card,quote-entry,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.paste_button.setEnabled(self.session.can('purchases.rfq.quotes')),morv/ui/supplier_quote_dialog.py,136,SupplierQuoteDialog._items_card,quote-entry,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,muted('ابحث عن صنف.'),morv/ui/supplier_quote_dialog.py,146,SupplierQuoteDialog._items_card,quote-entry,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QLabel('—'),morv/ui/supplier_quote_dialog.py,165,SupplierQuoteDialog._summary_card,quote-terms,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QLabel('—'),morv/ui/supplier_quote_dialog.py,166,SupplierQuoteDialog._summary_card,quote-terms,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"kv_row('الإجمالي قبل الخصم', self.subtotal, pad=0)",morv/ui/supplier_quote_dialog.py,167,SupplierQuoteDialog._summary_card,quote-terms,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"kv_row('إجمالي الخصم', self.discount_total, pad=0)",morv/ui/supplier_quote_dialog.py,168,SupplierQuoteDialog._summary_card,quote-terms,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"kv_row('الإجمالي قبل الضريبة', self.before_tax, pad=0)",morv/ui/supplier_quote_dialog.py,169,SupplierQuoteDialog._summary_card,quote-terms,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"kv_row('الضريبة', self.tax_value, pad=0)",morv/ui/supplier_quote_dialog.py,170,SupplierQuoteDialog._summary_card,quote-terms,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"kv_row('التكلفة بعد خصم الضريبة', self.economic, pad=0)",morv/ui/supplier_quote_dialog.py,171,SupplierQuoteDialog._summary_card,quote-terms,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,muted(''),morv/ui/supplier_quote_dialog.py,175,SupplierQuoteDialog._summary_card,quote-terms,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,muted(''),morv/ui/supplier_quote_dialog.py,178,SupplierQuoteDialog._summary_card,quote-terms,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"QLabel('\n'.join((f'{caption}: {value}' for caption, value in order_tier_rows(self.terms))))",morv/ui/supplier_quote_dialog.py,187,SupplierQuoteDialog._summary_card,quote-terms,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,muted(str(len(self._rows) + 1)),morv/ui/supplier_quote_dialog.py,218,SupplierQuoteDialog._add_row,quote-entry,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"QLabel('—', widget)",morv/ui/supplier_quote_dialog.py,235,SupplierQuoteDialog._add_row,quote-entry,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,tax.hide(),morv/ui/supplier_quote_dialog.py,236,SupplierQuoteDialog._add_row,quote-entry,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QLabel('—'),morv/ui/supplier_quote_dialog.py,237,SupplierQuoteDialog._add_row,quote-entry,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
 شرط أو قيد,row['widget'].hide(),morv/ui/supplier_quote_dialog.py,273,SupplierQuoteDialog.remove_row,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.notice.show_message('لا توجد صلاحية لتسجيل عروض الموردين'),morv/ui/supplier_quote_dialog.py,289,SupplierQuoteDialog.paste_offer,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.notice.show_message('اختر المورد قبل لصق عرضه'),morv/ui/supplier_quote_dialog.py,292,SupplierQuoteDialog.paste_offer,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.notice.show_message('راجع الأصناف الموجودة قبل إضافة عرض آخر'),morv/ui/supplier_quote_dialog.py,298,SupplierQuoteDialog.paste_offer,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.notice.show_message('لا توجد صلاحية لتسجيل عروض الموردين'),morv/ui/supplier_quote_dialog.py,306,SupplierQuoteDialog.paste_offer,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"ask(self, 'عرض مكرر في المسودة', 'سبق لصق هذا النص في المسودة. هل تريد إضافة الأصناف المعتمدة مرة أخرى؟')",morv/ui/supplier_quote_dialog.py,309,SupplierQuoteDialog.paste_offer,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.notice.show_message('شروط العرض أطول من الحد المسموح؛ عدّل الشروط أو قسّم عرض المورد'),morv/ui/supplier_quote_dialog.py,316,SupplierQuoteDialog.paste_offer,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"self.notice.show_message(message, 'warn' if dialog.result_conditions else 'success')",morv/ui/supplier_quote_dialog.py,326,SupplierQuoteDialog.paste_offer,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.term_editors[key][0].parentWidget().setVisible(shown),morv/ui/supplier_quote_dialog.py,348,SupplierQuoteDialog.update_term_visibility,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.notice.show_message('لا توجد صلاحية لتسجيل عروض الموردين'),morv/ui/supplier_quote_dialog.py,289,SupplierQuoteDialog.paste_offer,paste-offer,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.notice.show_message('اختر المورد قبل لصق عرضه'),morv/ui/supplier_quote_dialog.py,292,SupplierQuoteDialog.paste_offer,paste-offer,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.notice.show_message('راجع الأصناف الموجودة قبل إضافة عرض آخر'),morv/ui/supplier_quote_dialog.py,298,SupplierQuoteDialog.paste_offer,paste-offer,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.notice.show_message('لا توجد صلاحية لتسجيل عروض الموردين'),morv/ui/supplier_quote_dialog.py,306,SupplierQuoteDialog.paste_offer,paste-offer,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"ask(self, 'عرض مكرر في المسودة', 'سبق لصق هذا النص في المسودة. هل تريد إضافة الأصناف المعتمدة مرة أخرى؟')",morv/ui/supplier_quote_dialog.py,309,SupplierQuoteDialog.paste_offer,paste-offer,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.notice.show_message('شروط العرض أطول من الحد المسموح؛ عدّل الشروط أو قسّم عرض المورد'),morv/ui/supplier_quote_dialog.py,316,SupplierQuoteDialog.paste_offer,paste-offer,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"self.notice.show_message(message, 'warn' if dialog.result_conditions else 'success')",morv/ui/supplier_quote_dialog.py,326,SupplierQuoteDialog.paste_offer,paste-offer,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.term_editors[key][0].parentWidget().setVisible(shown),morv/ui/supplier_quote_dialog.py,348,SupplierQuoteDialog.update_term_visibility,quote-terms,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
 شرط أو قيد,self.empty.setVisible(not self._rows),morv/ui/supplier_quote_dialog.py,382,SupplierQuoteDialog.refresh,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.extra_hint.setVisible(bool(self.extra_hint.text())),morv/ui/supplier_quote_dialog.py,401,SupplierQuoteDialog.refresh,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.before_tax_row.setVisible(taxable),morv/ui/supplier_quote_dialog.py,405,SupplierQuoteDialog.refresh,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.tax_row.setVisible(taxable),morv/ui/supplier_quote_dialog.py,406,SupplierQuoteDialog.refresh,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.subtotal_row.hide(),morv/ui/supplier_quote_dialog.py,407,SupplierQuoteDialog.refresh,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.discount_total_row.hide(),morv/ui/supplier_quote_dialog.py,408,SupplierQuoteDialog.refresh,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.economic_row.hide(),morv/ui/supplier_quote_dialog.py,409,SupplierQuoteDialog.refresh,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.subtotal_row.setVisible(result.gross != result.payable and (not taxable or result.gross != result.before_tax)),morv/ui/supplier_quote_dialog.py,427,SupplierQuoteDialog.refresh,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.discount_total_row.setVisible(bool(result.discounts)),morv/ui/supplier_quote_dialog.py,429,SupplierQuoteDialog.refresh,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.economic_row.show(),morv/ui/supplier_quote_dialog.py,434,SupplierQuoteDialog.refresh,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.extra_hint.setVisible(bool(self.extra_hint.text())),morv/ui/supplier_quote_dialog.py,401,SupplierQuoteDialog.refresh,quote-terms,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.before_tax_row.setVisible(taxable),morv/ui/supplier_quote_dialog.py,405,SupplierQuoteDialog.refresh,quote-terms,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.tax_row.setVisible(taxable),morv/ui/supplier_quote_dialog.py,406,SupplierQuoteDialog.refresh,quote-terms,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.subtotal_row.hide(),morv/ui/supplier_quote_dialog.py,407,SupplierQuoteDialog.refresh,quote-terms,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.discount_total_row.hide(),morv/ui/supplier_quote_dialog.py,408,SupplierQuoteDialog.refresh,quote-terms,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.economic_row.hide(),morv/ui/supplier_quote_dialog.py,409,SupplierQuoteDialog.refresh,quote-terms,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.subtotal_row.setVisible(result.gross != result.payable and (not taxable or result.gross != result.before_tax)),morv/ui/supplier_quote_dialog.py,427,SupplierQuoteDialog.refresh,quote-terms,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.discount_total_row.setVisible(bool(result.discounts)),morv/ui/supplier_quote_dialog.py,429,SupplierQuoteDialog.refresh,quote-terms,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.economic_row.show(),morv/ui/supplier_quote_dialog.py,434,SupplierQuoteDialog.refresh,quote-terms,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
 شرط أو قيد,self.terms_hint.setVisible(bool(self.terms_hint.text())),morv/ui/supplier_quote_dialog.py,441,SupplierQuoteDialog.refresh,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.save_btn.setEnabled(bool(self._rows) and (not self._busy) and self.session.can('purchases.rfq.quotes')),morv/ui/supplier_quote_dialog.py,443,SupplierQuoteDialog.refresh,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.notice.show_message('اختر المورد أو سجله قبل الحفظ'),morv/ui/supplier_quote_dialog.py,449,SupplierQuoteDialog.save,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"ask(self, 'تأكيد الكمية', 'هل أكد المورد أن الكمية المدخلة متاحة الآن؟')",morv/ui/supplier_quote_dialog.py,464,SupplierQuoteDialog.save,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"ask(self, 'عرض مشابه محفوظ', f'يوجد {len(duplicate)} عرض سابق لنفس المورد بنفس البيانات. هل تريد حفظ عرض مستقل؟')",morv/ui/supplier_quote_dialog.py,472,SupplierQuoteDialog.save,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.save_btn.setEnabled(bool(self._rows) and (not self._busy) and self.session.can('purchases.rfq.quotes')),morv/ui/supplier_quote_dialog.py,443,SupplierQuoteDialog.refresh,quote-entry,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.notice.show_message('اختر المورد أو سجله قبل الحفظ'),morv/ui/supplier_quote_dialog.py,449,SupplierQuoteDialog.save,quote-entry,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"ask(self, 'تأكيد الكمية', 'هل أكد المورد أن الكمية المدخلة متاحة الآن؟')",morv/ui/supplier_quote_dialog.py,464,SupplierQuoteDialog.save,quote-unknown,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"ask(self, 'عرض مشابه محفوظ', f'يوجد {len(duplicate)} عرض سابق لنفس المورد بنفس البيانات. هل تريد حفظ عرض مستقل؟')",morv/ui/supplier_quote_dialog.py,472,SupplierQuoteDialog.save,paste-offer,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,self.notice.show_message(str(error)),morv/ui/supplier_quote_dialog.py,490,SupplierQuoteDialog.save,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-نافذة محتملة,SuppliersPage,morv/ui/suppliers_page.py,23,SuppliersPage,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"ask(self, verb, f'{verb} المورد «{s.name}»؟', danger=s.active)",morv/ui/suppliers_page.py,163,SuppliersPage.toggle_active,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-نافذة محتملة,SupplierDialog,morv/ui/suppliers_page.py,177,SupplierDialog,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QLineEdit(s.name if s else ''),morv/ui/suppliers_page.py,181,SupplierDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.name.setPlaceholderText('مثال: الشركة المتحدة لتجارة الإطارات'),morv/ui/suppliers_page.py,182,SupplierDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QLineEdit(s.address if s else ''),morv/ui/suppliers_page.py,187,SupplierDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.address.setPlaceholderText('المدينة — المنطقة'),morv/ui/suppliers_page.py,188,SupplierDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QPlainTextEdit(s.notes if s else ''),morv/ui/suppliers_page.py,189,SupplierDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.notes.setPlaceholderText('أي معلومة تفيد عند التعامل مع المورد'),morv/ui/suppliers_page.py,190,SupplierDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"field('اسم المورد *', self.name)",morv/ui/suppliers_page.py,192,SupplierDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"field('رقم الموبايل *', self.mobile)",morv/ui/suppliers_page.py,193,SupplierDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"ConsentCheckBox(session, 'supplier', s, self.mobile, self.phone2)",morv/ui/suppliers_page.py,194,SupplierDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"field('العنوان', self.address)",morv/ui/suppliers_page.py,198,SupplierDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"field('ملاحظات', self.notes)",morv/ui/suppliers_page.py,199,SupplierDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QLineEdit(s.contact_person if s else ''),morv/ui/suppliers_page.py,202,SupplierDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.contact.setPlaceholderText('مثال: أ/ مصطفى'),morv/ui/suppliers_page.py,203,SupplierDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QSpinBox(),morv/ui/suppliers_page.py,204,SupplierDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,"self.days.setRange(0, 365)",morv/ui/suppliers_page.py,205,SupplierDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QComboBox(),morv/ui/suppliers_page.py,209,SupplierDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"self.supplies.addItem(v, k)",morv/ui/suppliers_page.py,211,SupplierDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QComboBox(),morv/ui/suppliers_page.py,212,SupplierDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"self.pay.addItem(v, k)",morv/ui/suppliers_page.py,214,SupplierDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"field('اسم المسؤول / المندوب', self.contact)",morv/ui/suppliers_page.py,225,SupplierDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"field('هاتف إضافي', self.phone2)",morv/ui/suppliers_page.py,225,SupplierDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"field('مدة السداد (أيام)', self.days)",morv/ui/suppliers_page.py,226,SupplierDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"field('حد الائتمان الممنوح لنا', self.limit)",morv/ui/suppliers_page.py,227,SupplierDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"field('نوع التوريد', self.supplies)",morv/ui/suppliers_page.py,228,SupplierDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"field('طريقة السداد المفضلة', self.pay)",morv/ui/suppliers_page.py,228,SupplierDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"field('السجل التجاري', self.creg)",morv/ui/suppliers_page.py,229,SupplierDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"field('رقم التسجيل الضريبي', self.tax)",morv/ui/suppliers_page.py,229,SupplierDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,muted('تُستخدم مدة السداد في تقرير أعمار ديون الموردين.'),morv/ui/suppliers_page.py,231,SupplierDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"field('بيانات التحويل', self.bank)",morv/ui/suppliers_page.py,235,SupplierDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"self.add_footer('حفظ', self.save)",morv/ui/suppliers_page.py,240,SupplierDialog.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.notice.show_message(f'حد الائتمان: {e}'),morv/ui/suppliers_page.py,247,SupplierDialog.save,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.notice.show_message(str(e)),morv/ui/suppliers_page.py,259,SupplierDialog.save,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
+نافذة محتملة,SuppliersPage,morv/ui/suppliers_page.py,23,SuppliersPage,supplier-find,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"ask(self, verb, f'{verb} المورد «{s.name}»؟', danger=s.active)",morv/ui/suppliers_page.py,163,SuppliersPage.toggle_active,supplier-actions,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+نافذة محتملة,SupplierDialog,morv/ui/suppliers_page.py,177,SupplierDialog,supplier-basic,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QLineEdit(s.name if s else ''),morv/ui/suppliers_page.py,181,SupplierDialog.__init__,supplier-basic,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.name.setPlaceholderText('مثال: الشركة المتحدة لتجارة الإطارات'),morv/ui/suppliers_page.py,182,SupplierDialog.__init__,supplier-basic,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QLineEdit(s.address if s else ''),morv/ui/suppliers_page.py,187,SupplierDialog.__init__,supplier-basic,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.address.setPlaceholderText('المدينة — المنطقة'),morv/ui/suppliers_page.py,188,SupplierDialog.__init__,supplier-basic,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QPlainTextEdit(s.notes if s else ''),morv/ui/suppliers_page.py,189,SupplierDialog.__init__,supplier-basic,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.notes.setPlaceholderText('أي معلومة تفيد عند التعامل مع المورد'),morv/ui/suppliers_page.py,190,SupplierDialog.__init__,supplier-basic,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"field('اسم المورد *', self.name)",morv/ui/suppliers_page.py,192,SupplierDialog.__init__,supplier-basic,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"field('رقم الموبايل *', self.mobile)",morv/ui/suppliers_page.py,193,SupplierDialog.__init__,supplier-basic,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"ConsentCheckBox(session, 'supplier', s, self.mobile, self.phone2)",morv/ui/suppliers_page.py,194,SupplierDialog.__init__,supplier-basic,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"field('العنوان', self.address)",morv/ui/suppliers_page.py,198,SupplierDialog.__init__,supplier-basic,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"field('ملاحظات', self.notes)",morv/ui/suppliers_page.py,199,SupplierDialog.__init__,supplier-basic,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QLineEdit(s.contact_person if s else ''),morv/ui/suppliers_page.py,202,SupplierDialog.__init__,supplier-extra,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.contact.setPlaceholderText('مثال: أ/ مصطفى'),morv/ui/suppliers_page.py,203,SupplierDialog.__init__,supplier-extra,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QSpinBox(),morv/ui/suppliers_page.py,204,SupplierDialog.__init__,supplier-extra,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,"self.days.setRange(0, 365)",morv/ui/suppliers_page.py,205,SupplierDialog.__init__,supplier-extra,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QComboBox(),morv/ui/suppliers_page.py,209,SupplierDialog.__init__,supplier-extra,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"self.supplies.addItem(v, k)",morv/ui/suppliers_page.py,211,SupplierDialog.__init__,supplier-extra,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QComboBox(),morv/ui/suppliers_page.py,212,SupplierDialog.__init__,supplier-extra,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"self.pay.addItem(v, k)",morv/ui/suppliers_page.py,214,SupplierDialog.__init__,supplier-extra,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"field('اسم المسؤول / المندوب', self.contact)",morv/ui/suppliers_page.py,225,SupplierDialog.__init__,supplier-extra,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"field('هاتف إضافي', self.phone2)",morv/ui/suppliers_page.py,225,SupplierDialog.__init__,supplier-extra,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"field('مدة السداد (أيام)', self.days)",morv/ui/suppliers_page.py,226,SupplierDialog.__init__,supplier-extra,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"field('حد الائتمان الممنوح لنا', self.limit)",morv/ui/suppliers_page.py,227,SupplierDialog.__init__,supplier-extra,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"field('نوع التوريد', self.supplies)",morv/ui/suppliers_page.py,228,SupplierDialog.__init__,supplier-extra,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"field('طريقة السداد المفضلة', self.pay)",morv/ui/suppliers_page.py,228,SupplierDialog.__init__,supplier-extra,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"field('السجل التجاري', self.creg)",morv/ui/suppliers_page.py,229,SupplierDialog.__init__,supplier-extra,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"field('رقم التسجيل الضريبي', self.tax)",morv/ui/suppliers_page.py,229,SupplierDialog.__init__,supplier-extra,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,muted('تُستخدم مدة السداد في تقرير أعمار ديون الموردين.'),morv/ui/suppliers_page.py,231,SupplierDialog.__init__,supplier-extra,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"field('بيانات التحويل', self.bank)",morv/ui/suppliers_page.py,235,SupplierDialog.__init__,supplier-extra,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"self.add_footer('حفظ', self.save)",morv/ui/suppliers_page.py,240,SupplierDialog.__init__,supplier-extra,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.notice.show_message(f'حد الائتمان: {e}'),morv/ui/suppliers_page.py,247,SupplierDialog.save,supplier-extra,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.notice.show_message(str(e)),morv/ui/suppliers_page.py,259,SupplierDialog.save,supplier-extra,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
 نافذة محتملة,TupleModel,morv/ui/table_model.py,7,TupleModel,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,QCheckBox('تفعيل ضريبة القيمة المضافة'),morv/ui/tax_settings.py,22,TaxTab.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,"field('النسبة %', self.vat_rate)",morv/ui/tax_settings.py,27,TaxTab.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
@@ -3589,9 +3589,9 @@
 شرط أو قيد,self.setVisible(False),morv/ui/warranty_dialogs.py,388,ReturnWarranties.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 شرط أو قيد,self.setVisible(bool(shown)),morv/ui/warranty_dialogs.py,403,ReturnWarranties.refresh,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 شرط أو قيد,box.setVisible(owed > 0),morv/ui/warranty_dialogs.py,421,ReturnWarranties._sync,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.setToolTip(f'{scope}، دون رسائل تسويقية.'),morv/ui/whatsapp_consent_field.py,16,ConsentCheckBox.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.setToolTip(f'موافقات سابقة جزئية. تحديد المربع يؤكد الموافقة على {scope} لجميع الأرقام.'),morv/ui/whatsapp_consent_field.py,20,ConsentCheckBox.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.setEnabled(party is None or party.active),morv/ui/whatsapp_consent_field.py,23,ConsentCheckBox.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.setToolTip(f'{scope}، دون رسائل تسويقية.'),morv/ui/whatsapp_consent_field.py,16,ConsentCheckBox.__init__,supplier-basic,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.setToolTip(f'موافقات سابقة جزئية. تحديد المربع يؤكد الموافقة على {scope} لجميع الأرقام.'),morv/ui/whatsapp_consent_field.py,20,ConsentCheckBox.__init__,supplier-basic,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.setEnabled(party is None or party.active),morv/ui/whatsapp_consent_field.py,23,ConsentCheckBox.__init__,supplier-basic,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
 نافذة محتملة,_AttachmentWhatsAppPreview,morv/ui/whatsapp_documents.py,39,_AttachmentWhatsAppPreview,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,QComboBox(),morv/ui/whatsapp_documents.py,44,_AttachmentWhatsAppPreview.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,"self.phone.addItem('اختر رقم المستلم', None)",morv/ui/whatsapp_documents.py,45,_AttachmentWhatsAppPreview.__init__,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
@@ -3798,3 +3798,81 @@
 عنصر محتمل,"ask(parent, 'إلغاء الفاتورة', 'توجد بيانات غير مرحلة. هل تريد إلغاء الفاتورة والتخلص من مدخلاتها؟', danger=True, **{} if suspend is None else {'altern",morv/ui/widgets.py,921,confirm_discard_invoice,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,QPlainTextEdit(),morv/ui/widgets.py,937,document_detail,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 شرط أو قيد,edit.setReadOnly(True),morv/ui/widgets.py,938,document_detail,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,المورد,morv/ui/suppliers_page.py,27,suppliers_page,supplier-find,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,الموبايل,morv/ui/suppliers_page.py,27,suppliers_page,supplier-find,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,العنوان,morv/ui/suppliers_page.py,33,suppliers_page,supplier-find,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,السداد,morv/ui/suppliers_page.py,34,suppliers_page,supplier-find,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,يورّد,morv/ui/suppliers_page.py,35,suppliers_page,supplier-find,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,الحالة,morv/ui/suppliers_page.py,36,suppliers_page,supplier-find,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,تعديل,morv/ui/suppliers_page.py,88,suppliers_page,supplier-actions,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,إيقاف,morv/ui/suppliers_page.py,89,suppliers_page,supplier-actions,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,تفعيل,morv/ui/suppliers_page.py,89,suppliers_page,supplier-actions,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,إنشاء مرتجع شراء,morv/ui/suppliers_page.py,93,suppliers_page,supplier-actions,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,سجل مرتجعات الشراء,morv/ui/suppliers_page.py,96,suppliers_page,supplier-actions,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,حساب المورد,morv/ui/suppliers_page.py,99,suppliers_page,supplier-actions,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,إرسال سند سداد,morv/ui/suppliers_page.py,110,suppliers_page,supplier-actions,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,رصيد المورد الحالي,morv/ui/party_account_dialog.py,75,party_account_dialog,supplier-book,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,رصيد أول المدة,morv/ui/party_account_dialog.py,73,party_account_dialog,supplier-book,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,مدين الفترة,morv/ui/party_account_dialog.py,73,party_account_dialog,supplier-book,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,دائن الفترة,morv/ui/party_account_dialog.py,73,party_account_dialog,supplier-book,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,الرصيد الختامي,morv/ui/party_account_dialog.py,73,party_account_dialog,supplier-book,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,التاريخ,morv/ui/party_account_dialog.py,154,party_account_dialog,supplier-book,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,رقم المستند,morv/ui/party_account_dialog.py,155,party_account_dialog,supplier-book,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,العملية,morv/ui/party_account_dialog.py,157,party_account_dialog,supplier-book,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,مدين,morv/ui/party_account_dialog.py,161,party_account_dialog,supplier-book,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,دائن,morv/ui/party_account_dialog.py,162,party_account_dialog,supplier-book,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,الرصيد,morv/ui/party_account_dialog.py,163,party_account_dialog,supplier-book,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,قيمة المستند,morv/ui/party_account_dialog.py,157,party_account_dialog,supplier-book,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,نوع الحساب,morv/ui/party_account_dialog.py,158,party_account_dialog,supplier-book,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,الحالة,morv/ui/party_account_dialog.py,159,party_account_dialog,supplier-book,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,الصنف,morv/ui/purchase_request_dialog.py,30,purchase_request_dialog,request-form,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,الرصيد,morv/ui/purchase_request_dialog.py,31,purchase_request_dialog,request-form,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,حد الطلب,morv/ui/purchase_request_dialog.py,31,purchase_request_dialog,request-form,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,المطلوب,morv/ui/purchase_request_dialog.py,32,purchase_request_dialog,request-form,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,الصنف,morv/ui/reorder_list_dialog.py,58,reorder_list_dialog,suggested,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,الرصيد,morv/ui/reorder_list_dialog.py,59,reorder_list_dialog,suggested,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,حد الطلب,morv/ui/reorder_list_dialog.py,60,reorder_list_dialog,suggested,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,البيع في الفترة,morv/ui/reorder_list_dialog.py,60,reorder_list_dialog,suggested,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,المقترح,morv/ui/reorder_list_dialog.py,61,reorder_list_dialog,suggested,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,سبب الاقتراح,morv/ui/reorder_list_dialog.py,61,reorder_list_dialog,suggested,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,عروض سارية,morv/ui/reorder_list_dialog.py,65,reorder_list_dialog,suggested,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,النص الأصلي,morv/ui/offer_text_dialog.py,127,offer_text_dialog,paste-offer,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,الصنف,morv/ui/offer_text_dialog.py,128,offer_text_dialog,paste-offer,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,بلد الصنع,morv/ui/offer_text_dialog.py,129,offer_text_dialog,paste-offer,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,السعر,morv/ui/offer_text_dialog.py,130,offer_text_dialog,paste-offer,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,الكمية,morv/ui/offer_text_dialog.py,131,offer_text_dialog,paste-offer,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,DOT,morv/ui/offer_text_dialog.py,120,offer_text_dialog,paste-offer,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,الحالة,morv/ui/offer_text_dialog.py,133,offer_text_dialog,paste-offer,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,اعتماد,morv/ui/offer_text_dialog.py,134,offer_text_dialog,paste-offer,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,المورد,morv/ui/rfq_page.py,57,rfq_page,offer-list,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,رقم العرض,morv/ui/rfq_page.py,57,rfq_page,offer-list,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,التاريخ,morv/ui/rfq_page.py,58,rfq_page,offer-list,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,عدد الأصناف,morv/ui/rfq_page.py,58,rfq_page,offer-list,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,إجمالي العرض (ج.م),morv/ui/rfq_page.py,59,rfq_page,offer-list,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,الحالة,morv/ui/rfq_page.py,60,rfq_page,offer-list,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,التاريخ,morv/ui/rfq_price_dialog.py,52,rfq_price_dialog,offer-history,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,المصدر,morv/ui/rfq_price_dialog.py,52,rfq_price_dialog,offer-history,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,المورد,morv/ui/rfq_price_dialog.py,53,rfq_price_dialog,offer-history,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,الصنف,morv/ui/rfq_price_dialog.py,53,rfq_price_dialog,offer-history,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,الكمية,morv/ui/rfq_price_dialog.py,53,rfq_price_dialog,offer-history,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,سعر الوحدة,morv/ui/rfq_price_dialog.py,54,rfq_price_dialog,offer-history,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,أساس السعر,morv/ui/rfq_price_dialog.py,55,rfq_price_dialog,offer-history,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,DOT,morv/ui/rfq_price_dialog.py,55,rfq_price_dialog,offer-history,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,الحالة,morv/ui/rfq_price_dialog.py,56,rfq_price_dialog,offer-history,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,المرجع,morv/ui/rfq_price_dialog.py,56,rfq_price_dialog,offer-history,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,الشحن,morv/ui/rfq_fields.py,14,rfq_fields,quote-terms,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,خصم إجمالي,morv/ui/rfq_fields.py,14,rfq_fields,quote-terms,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,طريقة الدفع,morv/ui/rfq_fields.py,15,rfq_fields,quote-terms,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,مدة السداد (أيام),morv/ui/rfq_fields.py,15,rfq_fields,quote-terms,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,أيام التوريد,morv/ui/rfq_fields.py,16,rfq_fields,quote-terms,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,الضمان,morv/ui/rfq_fields.py,16,rfq_fields,quote-terms,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,ملاحظات العرض,morv/ui/rfq_fields.py,17,rfq_fields,quote-terms,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,شروط تحتاج مراجعة منفصلة,morv/ui/rfq_fields.py,18,rfq_fields,quote-terms,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,الحد الأدنى للطلب,morv/ui/rfq_fields.py,19,rfq_fields,quote-terms,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,حد الشحن المجاني,morv/ui/rfq_fields.py,20,rfq_fields,quote-terms,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,الأصناف المشتركة والمطلوبة,morv/ui/rfq_decision.py,99,rfq_decision,offer-options,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,كل الأصناف المعروضة,morv/ui/rfq_decision.py,100,rfq_decision,offer-options,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,إضافة صنف,morv/ui/rfq_decision.py,101,rfq_decision,offer-options,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,ربط البدائل,morv/ui/rfq_decision.py,102,rfq_decision,offer-options,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,اشتراطات الصنف المحدد,morv/ui/rfq_decision.py,103,rfq_decision,offer-options,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر مفصل,تفاصيل التنبيهات,morv/ui/rfq_decision.py,93,rfq_decision,offer-options,مصدر وتفسير • لم يختبر كل اختيار مستقلًا,b8439f4c11455887b6a49095eaa0bb466f618491
