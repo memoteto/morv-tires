@@ -349,7 +349,8 @@ class SectionedFormModal(Modal):
 
 
 class Confirm(Modal):
-    def __init__(self, title: str, text: str, parent=None, danger: bool = False, yes_text: str = "نعم"):
+    def __init__(self, title: str, text: str, parent=None, danger: bool = False, yes_text: str = "نعم",
+                 alternative=None):
         super().__init__(title, parent, size="small")
         lbl = QLabel(text)
         lbl.setTextFormat(Qt.TextFormat.PlainText)
@@ -358,6 +359,12 @@ class Confirm(Modal):
         lbl.setMinimumHeight(lbl.heightForWidth(self.width() - 44))
         self.body.addWidget(lbl)
         yes = self.add_footer(yes_text, self.accept, "لا", danger=danger)
+        if alternative is not None:
+            label, action = alternative
+            other = QPushButton(label)
+            other.setAutoDefault(False)
+            other.clicked.connect(lambda: self.accept() if action() else None)
+            self.add_footer_widget(other)
         if danger:
             yes.setAutoDefault(False)
             self.cancel_btn.setAutoDefault(True)
@@ -382,8 +389,9 @@ class Message(Modal):
         self.add_close_footer(text="حسنًا")
 
 
-def ask(parent, title: str, text: str, danger: bool = False) -> bool:
-    dialog = Confirm(title, text, parent, danger)
+def ask(parent, title: str, text: str, danger: bool = False, alternative=None) -> bool:
+    """True for yes; an optional alternative (label, action) also answers True once its action succeeds."""
+    dialog = Confirm(title, text, parent, danger, alternative=alternative)
     try:
         return dialog.exec() == QDialog.DialogCode.Accepted
     finally:

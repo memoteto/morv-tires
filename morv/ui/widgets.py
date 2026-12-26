@@ -889,13 +889,15 @@ def action_row(*buttons: QPushButton) -> QHBoxLayout:
     return row
 
 
-def ask(parent, title: str, text: str, danger: bool = False) -> bool:
+def ask(parent, title: str, text: str, danger: bool = False, alternative=None) -> bool:
     from morv.ui.modal import ask as _ask
-    return _ask(parent, title, text, danger)
+    if alternative is None:
+        return _ask(parent, title, text, danger)
+    return _ask(parent, title, text, danger, alternative=alternative)
 
 
-def confirm_discard_invoice(parent, *, dirty: bool, busy: bool, restore: bool = False) -> bool:
-    """Protect unposted invoice data using the shared confirmation dialog."""
+def confirm_discard_invoice(parent, *, dirty: bool, busy: bool, restore: bool = False, suspend=None) -> bool:
+    """Protect unposted invoice data; `suspend` adds the choice to keep it as a draft instead."""
     if busy:
         if restore:
             info(parent, "استعادة نسخة", "هناك فاتورة قيد الترحيل الآن؛ انتظر حتى تكتمل ثم أعد المحاولة.", error=True)
@@ -915,6 +917,7 @@ def confirm_discard_invoice(parent, *, dirty: bool, busy: bool, restore: bool = 
         "إلغاء الفاتورة",
         "توجد بيانات غير مرحلة. هل تريد إلغاء الفاتورة والتخلص من مدخلاتها؟",
         danger=True,
+        **({} if suspend is None else {"alternative": ("تعليق بدل الإلغاء", suspend)}),
     )
 
 

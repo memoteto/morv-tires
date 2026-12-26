@@ -408,8 +408,24 @@ class MainWindow(QMainWindow):
         sales, purchases = self.pages.get("sales"), self.pages.get("purchases")
         forms = [page.form_page for page in (sales, purchases)
                  if isinstance(page, (SalesWorkspace, PurchasesPage)) and page.form_page is not None]
-        return confirm_discard_invoice(self, dirty=any(form.has_draft() for form in forms),
-                                       busy=any(form._busy for form in forms), restore=restore)
+        dirty = [form for form in forms if form.has_draft()]
+        suspended = []
+
+        def suspend() -> bool:
+            if not all(form.drafts.suspend_for_cancel() for form in dirty):
+                return False
+            suspended.append(True)
+            return True
+
+        allowed = not restore and bool(dirty) and all(form.drafts.allowed() for form in dirty)
+        left = confirm_discard_invoice(self, dirty=bool(dirty), busy=any(form._busy for form in forms),
+                                       restore=restore, suspend=suspend if allowed else None)
+        if left and not restore:
+            for form in forms:
+                form.drafts.stop()
+                if not suspended:
+                    form.drafts.drop()
+        return left
 
     def logout(self) -> None:
         # main.do_logout ignores a vetoed close, so the question must come before the callback.
