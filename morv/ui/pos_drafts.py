@@ -34,7 +34,7 @@ def capture(page) -> dict:
                      "pending": page.customer.text().strip() if page.customer.pending else ""},
         "rows": [{"item_id": r["item_id"], "kind": r["kind"], "name": r["name"], "qty": r["qty_spin"].value(),
                   "price": r["price_edit"].text(), "auto_price": r["auto_price"], "disc": r["disc_edit"].text(),
-                  "lot": r["lot"], "lot_id": r["lot_id"], "reason": r["reason"],
+                  "lot": r["lot"], "lot_id": r["lot_id"], "reason": r["reason"], "dot": r.get("dot_shown"),
                   "warranty": [dict(e) for e in r.get("warranty", [])]} for r in page._rows],
         "invoice_discount": page.invoice_disc.text(),
         "tax": {"enabled": page._tax_enabled, "inclusive": page.tax_inclusive.isChecked(),
@@ -68,7 +68,8 @@ def _parse_row(raw) -> dict:
             "auto_price": as_text(raw.get("auto_price"), 30), "disc": as_text(raw.get("disc"), 30),
             "lot": optional(as_whole, raw.get("lot"), 1, ID_LIMIT),
             "lot_id": optional(as_whole, raw.get("lot_id"), 1, ID_LIMIT),
-            "reason": optional(as_text, raw.get("reason"), 300), "warranty": entries}
+            "reason": optional(as_text, raw.get("reason"), 300), "dot": optional(as_text, raw.get("dot"), 4),
+            "warranty": entries}
 
 
 def _parse_old(raw) -> dict:
@@ -255,6 +256,12 @@ def _review_after_settle(page, item_id: int, group: list, notes: list) -> None:
             continue
         notes.append(text)
         flag_row(row, text)
+    for saved, row in zip(group, now, strict=False):
+        if saved["dot"] and saved["lot"] == row["lot"] and row.get("dot_shown") not in (None, saved["dot"]):
+            text = (f"رمز DOT للدفعة المختارة لـ«{name}» صُحّح من {ltr(saved['dot'])} إلى {ltr(row['dot_shown'])}؛ "
+                    "راجع الصنف قبل الاعتماد.")
+            notes.append(text)
+            flag_row(row, text)
     if len(now) != len(group) or [r["lot"] for r in now] != [s["lot"] for s in group]:
         covered = (f"الدفعة التي اخترتها للصنف «{name}»", f"رصيد الصنف «{name}»")
         if not any(n.startswith(covered) for n in notes):
