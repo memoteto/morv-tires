@@ -157,8 +157,9 @@ def preview(con: sqlite3.Connection, by, lines: list, adjust_date: str | None = 
 
 
 def fingerprint(priced: list) -> tuple:
-    """What a preview showed per line (value, layers, lots); a post must still match it."""
-    return tuple((x.line.item_id, x.line.direction, x.value, tuple(x.alloc), tuple(sorted(x.lots.items())))
+    """What a preview showed per line, incl. the released write-down; a post must still match it."""
+    return tuple((x.line.item_id, x.line.direction, x.value, tuple(x.alloc), tuple(sorted(x.lots.items())),
+                  tuple(x.released), x.cost_source, x.source_lot_id, x.unit_cost, x.dot)
                  for x in priced)
 
 
@@ -168,8 +169,11 @@ def _require_unchanged(expected: tuple, priced: list) -> None:
         return
     shown, found = (sum(x[2] for x in side if x[1] == "loss") for side in (expected, now))
     gains = (sum(x[2] for x in expected if x[1] == "gain"), sum(x[2] for x in now if x[1] == "gain"))
+    split = tuple(sum(sum(x[5]) for x in side if x[1] == "loss") for side in (expected, now))
     detail = (f"تغيّر المخزون منذ المعاينة: تكلفة العجز كانت {fmt(shown)} وصارت {fmt(found)}"
               + (f" وقيمة الزيادة كانت {fmt(gains[0])} وصارت {fmt(gains[1])}" if gains[0] != gains[1] else "")
+              + (f"؛ ومخصص انخفاض المخزون المحرَّر كان {fmt(split[0])} وصار {fmt(split[1])} فتغيّر توزيع القيد"
+                 if split[0] != split[1] else "")
               + "؛ أعد المعاينة قبل الاعتماد")
     raise StockChanged("تغيّر المخزون منذ المعاينة، أعد المعاينة", detail)
 

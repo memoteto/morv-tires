@@ -2,7 +2,7 @@
 from morv.core.sales_rules import Payment
 from morv.core.text import ltr
 from morv.infra import defective_disposals as dd
-from morv.infra import (inventory, ledger, period_lock, purchase_returns, purchasing, sale_returns, sales,
+from morv.infra import (inventory, ledger, period_lock, purchase_returns, purchasing, sale_returns, sales, settings,
                         stock_adjustments, stock_asof)
 from morv.infra import inventory_writedowns as writedowns
 from morv.infra.defective_disposals import DefectiveError
@@ -197,6 +197,37 @@ class BackdatedShortageAndReturnTest(_Stock):
         stock_adjustments.post_adjustment(self.con, self.admin, request_key=self.key("adj"), adjust_date="2026-11-10",
                                           reason="عجز وهمي", lines=lines, expected=fresh)
         self.assertEqual(self.con.execute("SELECT value FROM stock_adjustment_lines").fetchone()[0], 150000)
+
+    def test_a_writedown_approved_after_the_preview_changes_the_entry_split_and_refuses_the_old_preview(self):
+        settings.put(self.con, "inventory.nrv_enabled", "1")
+        self.buy(1, "2026-11-01", 120000)                            # one unit costing 1,200.00
+        lines = [AdjustLine(self.tire, "loss", 1)]
+        shown_priced = stock_adjustments.preview(self.con, self.admin, lines, "2026-11-10")
+        shown = stock_adjustments.fingerprint(shown_priced)
+        self.assertEqual((shown_priced[0].value, shown_priced[0].released), (120000, (0,)))
+        layer = self.con.execute("SELECT id FROM cost_layers").fetchone()[0]
+        doc = writedowns.prepare(self.con, self.admin, request_key="wd-after-preview", valuation_date="2026-11-10",
+                                 reason="انخفاض وهمي", basis="عرض وهمي", lines=[writedowns.LineIn(layer, 100000, 0)])
+        writedowns.approve(self.con, self.admin, writedown_id=doc.id)   # 1,200.00 becomes 1,000.00 + 200.00 in 1490
+        before = self.state()
+        with self.assertRaisesRegex(StockAdjustError, "أعد المعاينة") as ctx:
+            stock_adjustments.post_adjustment(self.con, self.admin, request_key=self.key("adj"), adjust_date="2026-11-10",
+                                              reason="عجز وهمي", lines=lines, expected=shown)
+        self.assertEqual(str(ctx.exception), "تغيّر المخزون منذ المعاينة، أعد المعاينة")
+        self.assertIn("200.00", ctx.exception.detail)                 # the released share moved
+        self.assertIn("فتغيّر توزيع القيد", ctx.exception.detail)
+        self.assertEqual(self.state(), before)
+        fresh_priced = stock_adjustments.preview(self.con, self.admin, lines, "2026-11-10")
+        self.assertEqual((fresh_priced[0].value, fresh_priced[0].released), (120000, (20000,)))
+        stock_adjustments.post_adjustment(self.con, self.admin, request_key=self.key("adj"), adjust_date="2026-11-10",
+                                          reason="عجز وهمي", lines=lines,
+                                          expected=stock_adjustments.fingerprint(fresh_priced))
+        posted = {row[0]: (row[1], row[2]) for row in self.con.execute(
+            "SELECT l.account_code, l.debit, l.credit FROM journal_lines l "
+            "JOIN stock_adjustments s ON s.journal_entry_id = l.entry_id")}
+        self.assertEqual(posted["5270"], (100000, 0))                 # exactly what the fresh preview showed
+        self.assertEqual(posted["1490"], (20000, 0))
+        self.assertEqual(posted["1410"], (0, 120000))
 
     def test_a_shortage_larger_than_what_had_arrived_is_refused(self):
         self.buy(5, "2026-11-01")
