@@ -8,7 +8,8 @@ SOURCE = (ROOT / "morv" / "ui" / "pos_page.py").read_text(encoding="utf-8")
 DRAFTS = (ROOT / "morv" / "ui" / "draft_ui.py").read_text(encoding="utf-8")
 
 # Each entry is a label the current approved point-of-sale screen shows.
-SECTIONS = ["بيانات الفاتورة والعميل", "الأصناف والخدمات", "ملخص الفاتورة", "الدفع"]
+# Owner decision 26 Dec 2026: the items card has no title and the quick-add row is gone
+SECTIONS = ["بيانات الفاتورة والعميل", "ملخص الفاتورة", "الدفع"]
 
 HEADER = ["فاتورة بيع جديدة", "مسودة", "المخزن الرئيسي",
           "تعليق الفاتورة", "معاينة الطباعة", "إلغاء"]
@@ -17,7 +18,7 @@ INVOICE = ["رقم الفاتورة", "التاريخ والوقت", "فئة ا�
            "قطاعي", "جملة", "جملة الجملة", "عداد الكيلومترات", "المركبة / اللوحة",
            "ملاحظة على الفاتورة", "رقم الموبايل", "عميل مسجّل", "تغيير العميل"]
 
-ITEMS = ["الكل", "إطارات", "بطاريات", "إكسسوارات", "خدمات", "إضافة سريعة:",
+ITEMS = ["الكل", "إطارات", "بطاريات", "إكسسوارات", "خدمات",
          "الكمية", "السعر", "الخصم", "الإجمالي", "الفاتورة فارغة"]
 
 SUMMARY = ["الإجمالي قبل الخصم", "خصم على الفاتورة", "الضريبة",
@@ -50,7 +51,7 @@ class PosDesignV1Test(unittest.TestCase):
 
     def test_items(self):
         from morv.core import item_kinds
-        self.assert_present("الأصناف والخدمات", ITEMS, item_kinds.PLURALS.values())
+        self.assert_present("أصناف الفاتورة", ITEMS, item_kinds.PLURALS.values())
 
     def test_summary(self):
         self.assert_present("ملخص الفاتورة", SUMMARY)
