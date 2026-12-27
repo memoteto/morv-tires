@@ -386,7 +386,7 @@ QFrame#invoiceSummaryPane QFrame#card, QFrame#invoiceSummaryPane QFrame#invoiceF
     background:transparent; border:0;
 }}
 QFrame#invoiceFooter QPushButton[invoiceAction="true"] {{ min-height:34px; padding:0 10px; }}
-QFrame#invoiceFooter QPushButton#primary[shortcutBadge="true"] {{ padding-left:48px; }}
+QFrame#invoiceFooter QPushButton#primary[shortcutBadge="true"] {{ padding-right:48px; }}
 QWidget#invoiceSummaryBody QLineEdit:disabled {{
     color:{t['muted']}; placeholder-text-color:{t['muted']};
 }}

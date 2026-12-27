@@ -485,7 +485,7 @@ class PurchaseForm(QWidget):
         self.freight_basis_field.hide()
         sbody.addWidget(self.freight_basis_field)
 
-        self.summary_footer = InvoiceFooter()
+        self.summary_footer = InvoiceFooter(pair_actions=True)
         footer = self.summary_footer.layout()
         self._preview_payable: int | None = None
         self.total_box = InvoiceTotal("إجمالي الفاتورة", self._fill_exact_payment, compact=True)

@@ -291,11 +291,11 @@ class PosPage(QWidget):
         body.addWidget(self.before_tax_row)
         self.before_tax_row.setVisible(self._tax_enabled)
         self.tax_value = QLabel()
-        self.tax_row = kv_row("منها ضريبة القيمة المضافة", self.tax_value)
+        self.tax_row = kv_row("ضريبة القيمة المضافة", self.tax_value)
         self.tax_caption = self.tax_row.layout().itemAt(0).widget()
         body.addWidget(self.tax_row)
         self.tax_row.setVisible(self._tax_enabled)
-        self.summary_footer = InvoiceFooter()
+        self.summary_footer = InvoiceFooter(pair_actions=True)
         footer = self.summary_footer.layout()
         self.total_box = InvoiceTotal(
             "الإجمالي النهائي", self._fill_exact_cash, compact=True)
@@ -402,9 +402,13 @@ class PosPage(QWidget):
         self.post_btn.setIcon(icons.icon("check", tokens.ICON_ON_PRIMARY, 18))
         self.post_btn.setProperty("shortcutBadge", True)
         inner = QHBoxLayout(self.post_btn)
-        inner.setContentsMargins(16, 0, 16, 0)
+        inner.setContentsMargins(8, 0, 8, 0)
         inner.addStretch(1)
-        inner.addWidget(kbd("F9", on_primary=True))
+        badge = kbd("F9", on_primary=True)
+        inner.addWidget(badge)
+        # The centred label must never run under the shortcut badge, which sits on the button's edge.
+        self.post_btn.setMinimumWidth(self.post_btn.fontMetrics().horizontalAdvance(self.post_btn.text()) + 24
+                                      + 2 * (badge.sizeHint().width() + 8))
         self.post_btn.clicked.connect(self.post)
         self.summary_footer.add_action(self.post_btn)
         self.post_print_btn = QPushButton("اعتماد وطباعة")
@@ -1137,8 +1141,7 @@ class PosPage(QWidget):
         self.subtotal_label.setText(ltr(fmt(self.subtotal_minor())))
         self.subtotal_row.setVisible(self._has_discount())
         if enabled:
-            self.tax_caption.setText("منها ضريبة القيمة المضافة" if self.tax_inclusive.isChecked()
-                                     else "ضريبة القيمة المضافة")
+            self.tax_caption.setText("ضريبة القيمة المضافة")
             try:
                 discount = parse_money(self.invoice_disc.text() or "0")
                 if self._rows:

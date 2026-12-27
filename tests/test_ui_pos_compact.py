@@ -32,6 +32,22 @@ class PosCompactTest(PosFixture):
                 label.height(), label.sizeHint().height(),
                 label.objectName())
 
+    def test_approval_buttons_share_one_row_below_the_total_and_the_method_label_sits_beside_its_combo(self):
+        from PySide6.QtCore import QPoint
+        _win, pos = self.window_on_pos()
+        self.app.processEvents()
+        centre = lambda w: w.mapTo(pos, QPoint(0, 0)).y() + w.height() // 2
+        top = lambda w: w.mapTo(pos, QPoint(0, 0)).y()
+        for button in (pos.post_btn, pos.post_print_btn):
+            self.assertTrue(button.isVisibleTo(pos))
+        self.assertLessEqual(abs(centre(pos.post_btn) - centre(pos.post_print_btn)), 1, "one horizontal row")
+        self.assertGreaterEqual(top(pos.post_btn), top(pos.total_box) + pos.total_box.height(), "below the total")
+        self.assertFalse(pos.post_btn.geometry().intersects(pos.post_print_btn.geometry()))
+        label = next(w for w in pos.findChildren(type(pos.subtotal_label))
+                     if w.objectName() == "fieldLabel" and w.text() == "طريقة الدفع")
+        self.assertLessEqual(abs(centre(label) - centre(pos.pay1_method)), 2, "label beside the combo")
+        self.assertTrue(pos.split_btn.isVisibleTo(pos))
+
     def test_notes_only_draft_is_protected(self):
         from unittest.mock import patch
         p = self.page()

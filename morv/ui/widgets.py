@@ -88,14 +88,15 @@ class InvoiceTotal(QPushButton):
 
 
 class InvoiceFooter(QFrame):
-    """Compact fixed controls with a measured horizontal option for narrow invoices."""
+    """Compact fixed controls: total above, approval actions side by side in one row (or all in one row)."""
 
-    def __init__(self):
+    def __init__(self, *, pair_actions: bool = False):
         super().__init__()
         self.setObjectName("invoiceFooter")
         row = QGridLayout(self)
         row.setDefaultPositioning(1, Qt.Orientation.Horizontal)
         self._horizontal = False
+        self._pair = pair_actions
         x = tokens.LAYOUT["compact_card_padding_x"]
         y = tokens.LAYOUT["compact_card_padding_y"]
         row.setContentsMargins(x, y, x, y)
@@ -106,20 +107,54 @@ class InvoiceFooter(QFrame):
         button.setProperty("invoiceAction", True)
         layout = self.layout()
         layout.addWidget(button, layout.count(), 0)
+        if self._pair:
+            self._place(self._horizontal)
+
+    def _widgets(self):
+        layout = self.layout()
+        return [layout.itemAt(i).widget() for i in range(layout.count())]
+
+    @staticmethod
+    def _width(widget):
+        return max(widget.minimumWidth(), widget.minimumSizeHint().width(), widget.sizeHint().width())
 
     def _control_widths(self):
-        widths = []
-        for i in range(self.layout().count()):
-            widget = self.layout().itemAt(i).widget()
-            if widget is not None and not widget.isHidden():
-                widths.append(max(widget.minimumWidth(), widget.minimumSizeHint().width(),
-                                  widget.sizeHint().width()))
-        return widths
+        return [self._width(w) for w in self._widgets() if w is not None and not w.isHidden()]
+
+    def _place(self, horizontal):
+        """Horizontal: one row. Vertical: each non-action on its own row, then the actions in one row."""
+        layout = self.layout()
+        widgets = [w for w in self._widgets() if w is not None]
+        for widget in widgets:
+            layout.removeWidget(widget)
+        if horizontal or not self._pair:
+            for i, widget in enumerate(widgets):
+                layout.addWidget(widget, 0 if horizontal else i, i if horizontal else 0)
+        else:
+            actions = [w for w in widgets if w.property("invoiceAction")]
+            shown = [w for w in actions if not w.isHidden()]
+            others = [w for w in widgets if w not in actions]
+            span = max(1, len(shown))
+            for row, widget in enumerate(others):
+                layout.addWidget(widget, row, 0, 1, span)
+            for column, widget in enumerate(shown):
+                layout.addWidget(widget, len(others), column)
+            for widget in actions:
+                if widget not in shown:
+                    layout.addWidget(widget, len(others) + 1, 0, 1, span)
+        layout.invalidate()
+        self.updateGeometry()
 
     def minimumSizeHint(self):
         margins = self.layout().contentsMargins()
-        width = max(self._control_widths(), default=0) + margins.left() + margins.right()
-        return QSize(width, self.layout().minimumSize().height())
+        if self._pair and not self._horizontal:
+            actions = [w for w in self._widgets() if w.property("invoiceAction") and not w.isHidden()]
+            others = [w for w in self._widgets() if not w.property("invoiceAction") and not w.isHidden()]
+            row = sum(self._width(w) for w in actions) + max(0, len(actions) - 1) * self.layout().spacing()
+            width = max([row, *(self._width(w) for w in others)], default=0)
+        else:
+            width = max(self._control_widths(), default=0)
+        return QSize(width + margins.left() + margins.right(), self.layout().minimumSize().height())
 
     def set_row_width(self, available):
         layout = self.layout()
@@ -128,14 +163,8 @@ class InvoiceFooter(QFrame):
         needed = sum(widths) + max(0, len(widths) - 1) * layout.spacing() + margins.left() + margins.right()
         horizontal = available >= needed and len(widths) > 1
         if self._horizontal != horizontal:
-            widgets = [layout.itemAt(i).widget() for i in range(layout.count())]
-            for widget in widgets:
-                layout.removeWidget(widget)
             self._horizontal = horizontal
-            for i, widget in enumerate(widgets):
-                layout.addWidget(widget, 0 if horizontal else i, i if horizontal else 0)
-            layout.invalidate()
-            self.updateGeometry()
+            self._place(horizontal)
 
 
 def section_card(title: str | None, icon_name: str | None, *, compact=False) -> tuple:
