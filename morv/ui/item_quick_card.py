@@ -1,7 +1,7 @@
 """Light read-only item card for the invoice screens, opened by F1 or Ctrl+I without taking focus."""
-from PySide6.QtCore import QEvent, QPoint, QRect, Qt
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt
 from PySide6.QtGui import QKeySequence, QShortcut
-from PySide6.QtWidgets import (QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout,
+from PySide6.QtWidgets import (QApplication, QFrame, QMenu, QGridLayout, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout,
                                QWidget)
 
 from morv.core.money import fmt
@@ -85,7 +85,29 @@ class ItemQuickCard(QFrame):
             shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
             shortcut.setAutoRepeat(False)
         search.setToolTip("F1: بطاقة الصنف السريعة للنتيجة المحددة أو الصنف الحالي")
+        self._right_click = _RightClick(self)
+        QApplication.instance().installEventFilter(self._right_click)   # Right click on a line or result: same card
         self.hide()
+
+    def context_menu(self, watched, event) -> bool:
+        if event.type() != QEvent.Type.ContextMenu or not isinstance(watched, QWidget):
+            return False
+        if not self.page.isVisible() or not (self.page.isAncestorOf(watched) or watched is self.page):
+            return False
+        popup = self.search.popup
+        if popup.isVisible() and (watched is popup or popup.isAncestorOf(watched)):
+            item_id, anchor = popup.highlighted_item_id(), popup.frameGeometry()
+        else:
+            hit = next((r for r in self.rows() if r["widget"] is watched or r["widget"].isAncestorOf(watched)), None)
+            if hit is None:
+                return False
+            item_id, anchor = hit["item_id"], QRect(hit["widget"].mapToGlobal(QPoint(0, 0)), hit["widget"].size())
+        if not item_id:
+            return False
+        menu = QMenu(watched)
+        menu.addAction("بطاقة الصنف السريعة (F1)", lambda: self.open(item_id, anchor))
+        _run_menu(menu, event.globalPos())
+        return True
 
     # ---------- Opening ----------
 
@@ -256,6 +278,21 @@ class ItemQuickCard(QFrame):
         elif kind in (QEvent.Type.MouseButtonPress, QEvent.Type.ApplicationDeactivate, QEvent.Type.WindowDeactivate):
             self.hide()
         return False
+
+
+def _run_menu(menu: QMenu, pos) -> None:
+    menu.exec(pos)
+
+
+class _RightClick(QObject):
+    """Always-on filter that forwards right clicks to the card (the card's own filter runs only while shown)."""
+
+    def __init__(self, card):
+        super().__init__(card)
+        self.card = card
+
+    def eventFilter(self, watched, event) -> bool:
+        return self.card.context_menu(watched, event)
 
 
 def install(page, search, rows) -> ItemQuickCard:

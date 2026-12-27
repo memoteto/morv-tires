@@ -144,6 +144,27 @@ class ItemQuickCardTest(PosFixture):
         self.assertFalse(card.isVisible())
         self.assertEqual(page._row_snapshot(row), before)
 
+    def test_right_click_on_a_line_opens_the_same_card_without_changing_it(self):
+        from PySide6.QtCore import QPoint
+        from PySide6.QtGui import QContextMenuEvent
+        from PySide6.QtWidgets import QApplication
+
+        page = self.pos()
+        search = self.search(page, "بطارية كارت")
+        self.key(search, "Down")
+        self.key(search, "Return")
+        row = page._rows[0]
+        before, snapshot = page._row_snapshot(row), self.snapshot()
+        shown = []
+        with patch("morv.ui.item_quick_card._run_menu",
+                   lambda menu, _pos: shown.append([a.text() for a in menu.actions()]) or menu.actions()[0].trigger()):
+            event = QContextMenuEvent(QContextMenuEvent.Reason.Mouse, QPoint(5, 5), QPoint(5, 5))
+            QApplication.sendEvent(row["widget"], event)
+        self.assertEqual(shown, [["بطاقة الصنف السريعة (F1)"]])
+        self.assertTrue(page.quick_card.isVisible())
+        self.assertIn("70 أمبير", self.card_text(page.quick_card))
+        self.assertEqual((page._row_snapshot(row), len(page._rows), self.snapshot()), (before, 1, snapshot))
+
     def test_cost_and_supplier_only_for_a_session_that_may_see_cost(self):
         for session, sees_cost in ((self.session, True), (self.cashier_session, False)):
             with self.subTest(cost=sees_cost):
