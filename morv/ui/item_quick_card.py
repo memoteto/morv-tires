@@ -1,51 +1,66 @@
 """Light read-only item card for the invoice screens, opened by F1 or Ctrl+I without taking focus."""
 from PySide6.QtCore import QEvent, QPoint, QRect, Qt
 from PySide6.QtGui import QKeySequence, QShortcut
-from PySide6.QtWidgets import QApplication, QFrame, QLabel, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout,
+                               QWidget)
 
-from morv.core import item_kinds
 from morv.core.money import fmt
 from morv.core.text import ltr
 from morv.infra import item_quick, items
 from morv.ui.sales_presentation import TIER_SHORT
-from morv.ui.widgets import field_label, kv_row, muted
+from morv.ui.widgets import field_label, muted
 
 SHORTCUTS = ("F1", "Ctrl+I")
 WIDTH = 400
 MAX_LOTS = 6
+START = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignAbsolute   # the reading start of an RTL column
 _MODIFIER_KEYS = (Qt.Key.Key_Shift, Qt.Key.Key_Control, Qt.Key.Key_Alt, Qt.Key.Key_Meta, Qt.Key.Key_AltGr)
 
 
 def _money(piasters: int) -> str:
-    return f"{ltr(fmt(piasters))} ج.م"
+    """Amount and currency joined by a no-break space, so the symbol never wraps away from the number."""
+    return f"{ltr(fmt(piasters))}\u00a0ج.م"
 
 
-def _text(text: str) -> QLabel:
+def _text(text: str, *, name: str | None = None, wrap: bool = True) -> QLabel:
     label = QLabel(text)
-    label.setWordWrap(True)
+    label.setWordWrap(wrap)
     label.setTextFormat(Qt.TextFormat.PlainText)
+    if name:
+        label.setObjectName(name)
     return label
 
 
-def _lot_text(lot: item_quick.QuickLot) -> str:
-    parts = [ltr(f"DOT {lot.dot}") if lot.dot else "دفعة", f"{ltr(lot.qty_on_hand)} قطعة", ltr(lot.ref_no)]
-    if lot.unit_cost is not None:
-        parts.append(f"تكلفة {_money(lot.unit_cost)}")
-    if lot.own_prices:
-        parts.append("سعر الدفعة: " + "، ".join(f"{TIER_SHORT[tier]} {_money(price)}"
-                                                 for tier, price in lot.own_prices.items()))
-    return " · ".join(parts)
+def _cell(text: str, *, name: str | None = None, align=Qt.AlignmentFlag.AlignCenter) -> QLabel:
+    label = _text(text, name=name, wrap=False)
+    label.setAlignment(align | Qt.AlignmentFlag.AlignVCenter)
+    return label
 
 
-def _sale_text(sale: item_quick.QuickSale) -> str:
-    text = f"{ltr(sale.date)} · {ltr(sale.qty)} × {_money(sale.unit_price)}"
-    return f"{text} · {sale.customer}" if sale.customer else text
+def _sale_line(sale: item_quick.QuickSale) -> str:
+    return f"{ltr(sale.date)} · {ltr(sale.qty)} × {_money(sale.unit_price)}"
 
 
-def _purchase_text(purchase: item_quick.QuickPurchase) -> str:
-    basis = f" ({purchase.basis})" if purchase.basis else ""
-    return (f"{ltr(purchase.date)} · {purchase.supplier} · "
-            f"{ltr(purchase.qty)} × {_money(purchase.unit_cost)}{basis}")
+def _purchase_line(purchase: item_quick.QuickPurchase) -> str:
+    return f"{ltr(purchase.date)} · {ltr(purchase.qty)} × {_money(purchase.unit_cost)}"
+
+
+def _deal(title: str, line: str, party: str | None, extra: str = "") -> QWidget:
+    """One past deal: its title and figures on a clear line, the (possibly long) party name below it."""
+    box = QWidget()
+    lay = QVBoxLayout(box)
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.setSpacing(1)
+    head = QHBoxLayout()
+    head.addWidget(field_label(title))
+    if extra:
+        head.addWidget(muted(extra))
+    head.addStretch(1)
+    lay.addLayout(head)
+    lay.addWidget(_text(line, wrap=False))
+    if party:
+        lay.addWidget(_text(party))
+    return box
 
 
 class ItemQuickCard(QFrame):
@@ -57,6 +72,7 @@ class ItemQuickCard(QFrame):
         self.setObjectName("card")
         self.setWindowFlags(Qt.WindowType.ToolTip)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+        self.setLayoutDirection(page.layoutDirection())      # a tool window starts left-to-right otherwise
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         self._scroll = QScrollArea()
@@ -114,40 +130,72 @@ class ItemQuickCard(QFrame):
         body = QWidget()
         lay = QVBoxLayout(body)
         lay.setContentsMargins(14, 12, 14, 12)
-        lay.setSpacing(4)
-        title = _text(data.name)
-        title.setObjectName("cardTitle")
-        lay.addWidget(title)
-        spec = " · ".join(part for part in (item_kinds.LABELS[data.kind], ltr(data.spec) if data.spec else "",
-                                            ltr(data.code)) if part)
-        lay.addWidget(muted(spec))
-        for label, value in (("الماركة", data.brand), ("بلد العلامة", data.brand_country),
-                             ("بلد التصنيع", data.origin)):
-            if value:
-                lay.addWidget(kv_row(label, _text(value), pad=1))
+        lay.setSpacing(8)
+        lay.addWidget(_text(data.name, name="cardTitle"))
+        facts = " · ".join(part for part in (ltr(data.code), ltr(data.spec) if data.spec else "", data.brand,
+                                             data.brand_country, data.origin) if part)
+        lay.addWidget(muted(facts))
         if data.on_hand is not None:
             self._add_stock(lay, data)
-        lay.addWidget(field_label("سعر البيع"))
-        for tier, price in data.tier_prices.items():
-            lay.addWidget(kv_row(TIER_SHORT[tier], _text(_money(price)), pad=1))
-        lay.addWidget(field_label("آخر بيع"))
-        lay.addWidget(_text(_sale_text(data.last_sale) if data.last_sale else "لا يوجد بيع سابق"))
+        lay.addLayout(self._prices(data))
+        if data.on_hand is not None and data.lots:
+            lay.addLayout(self._lots(data))
+        lay.addWidget(_deal("آخر بيع", _sale_line(data.last_sale) if data.last_sale else "لا يوجد بيع سابق",
+                            data.last_sale.customer if data.last_sale else None))
         if data.cost_visible and data.on_hand is not None:
-            lay.addWidget(field_label("آخر شراء"))
-            lay.addWidget(_text(_purchase_text(data.last_purchase) if data.last_purchase else "لا يوجد شراء سابق"))
+            purchase = data.last_purchase
+            lay.addWidget(_deal("سعر آخر شراء", _purchase_line(purchase) if purchase else "لا يوجد شراء سابق",
+                                purchase.supplier if purchase else None, purchase.basis if purchase else ""))
         lay.addStretch(1)
         return body
 
     @staticmethod
     def _add_stock(lay: QVBoxLayout, data: item_quick.QuickItem) -> None:
-        pill = QLabel(ltr(data.on_hand))
-        pill.setObjectName("pillDanger" if data.on_hand <= 0 else
-                           "pillWarn" if data.on_hand < data.min_qty else "pillOk")
-        lay.addWidget(kv_row("الرصيد الفعلي", pill, pad=2))
-        for lot in data.lots[:MAX_LOTS]:
-            lay.addWidget(_text(_lot_text(lot)))
+        row = QHBoxLayout()
+        row.addWidget(field_label("الرصيد الفعلي"))
+        row.addStretch(1)
+        pill = _cell(ltr(data.on_hand), name="pillDanger" if data.on_hand <= 0 else
+                     "pillWarn" if data.on_hand < data.min_qty else "pillOk")
+        pill.setMinimumWidth(56)
+        row.addWidget(pill)
+        lay.addLayout(row)
+
+    @staticmethod
+    def _prices(data: item_quick.QuickItem) -> QGridLayout:
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(12)
+        grid.setVerticalSpacing(1)
+        for column, (tier, price) in enumerate(data.tier_prices.items()):
+            grid.addWidget(_cell(TIER_SHORT[tier], name="fieldLabel", align=START), 0, column)
+            amount = _cell(_money(price), align=START)
+            amount.setObjectName("cardTitle")
+            grid.addWidget(amount, 1, column)
+        return grid
+
+    @staticmethod
+    def _lots(data: item_quick.QuickItem) -> QGridLayout:
+        """Small batch table: DOT, quantity and, only for a reader who may see cost, the batch's unit cost."""
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(12)
+        grid.setVerticalSpacing(2)
+        headers = ["DOT", "الكمية"] + (["تكلفة الدفعة"] if data.cost_visible else [])
+        for column, title in enumerate(headers):
+            head = _cell(title, name="fieldLabel", align=START)
+            grid.addWidget(head, 0, column)
+            grid.setColumnStretch(column, 1)
+        for row, lot in enumerate(data.lots[:MAX_LOTS], start=1):
+            cells = [ltr(lot.dot) if lot.dot else "—", ltr(lot.qty_on_hand)]
+            if data.cost_visible:
+                cells.append(_money(lot.unit_cost) if lot.unit_cost is not None else "—")
+            for column, text in enumerate(cells):
+                grid.addWidget(_cell(text, align=START), row, column)
+            if lot.own_prices:
+                grid.addWidget(muted("سعر الدفعة: " + "، ".join(f"{TIER_SHORT[tier]} {_money(price)}"
+                                                                for tier, price in lot.own_prices.items())),
+                               row, len(headers))
         if len(data.lots) > MAX_LOTS:
-            lay.addWidget(muted(f"و{ltr(len(data.lots) - MAX_LOTS)} دفعة أخرى"))
+            grid.addWidget(muted(f"و{ltr(len(data.lots) - MAX_LOTS)} دفعة أخرى"), MAX_LOTS + 1, 0, 1, len(headers))
+        return grid
 
     # ---------- Placement ----------
 
