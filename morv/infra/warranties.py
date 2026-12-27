@@ -1,7 +1,8 @@
 """Battery warranty records tied to a posted sale line; they never change an invoice, entry or stock."""
+import re
 import sqlite3
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 
 from morv.core.text import norm_ar
 from morv.infra.db.connection import transaction
@@ -39,7 +40,12 @@ class Found:
     terms: str
     source: str
     closed_return: str | None
+    warranty_no: str     # the shop's own unique number, generated when the sale is posted
+    maker_serial: str    # the manufacturer's serial, only when the shop entered it
     status: str          # active, expired or closed
+
+
+_INTERNAL_NO = re.compile(r"WR-?\d{4,}")      # the shape of generated numbers; a maker serial may not use it
 
 
 def normalize_serial(text) -> str:
@@ -59,6 +65,16 @@ def _day(value, label) -> str:
     return value
 
 
+def _optional_serial(text) -> str:
+    """The manufacturer's serial is optional: blank stays blank, anything typed is normalised like before."""
+    if not str(text or "").strip():
+        return ""
+    serial = normalize_serial(text)
+    if _INTERNAL_NO.fullmatch(serial):
+        raise WarrantyError(f"الصيغة {serial} محجوزة لأرقام الضمان الداخلية؛ أدخل الرقم التسلسلي المطبوع على البطارية")
+    return serial
+
+
 def _shape(entry: Entry) -> Entry:
     start, end = _day(entry.start_date, "بداية الضمان"), _day(entry.end_date, "نهاية الضمان")
     if end < start:
@@ -68,19 +84,22 @@ def _shape(entry: Entry) -> Entry:
     terms = (entry.terms or "").strip()
     if len(terms) > 1000:
         raise WarrantyError("شروط الضمان أطول من 1000 حرف")
-    return Entry(normalize_serial(entry.serial), start, end, terms, entry.source, entry.replaces_id)
+    return Entry(_optional_serial(entry.serial), start, end, terms, entry.source, entry.replaces_id)
 
 
 def check(con: sqlite3.Connection, entries) -> list[Entry]:
-    """Validate entries before a sale posts: no repeated serial, none already under active warranty."""
+    """Validate entries before a sale posts: a typed maker serial is neither repeated nor under warranty."""
     shaped = [_shape(e) for e in entries]
     seen = set()
     for e in shaped:
+        if not e.serial:
+            continue                    # a unit without a maker serial is identified by its internal number
         if e.serial in seen:
             raise WarrantyError(f"الرقم التسلسلي {e.serial} مكرر في الفاتورة")
         seen.add(e.serial)
-        if con.execute("SELECT 1 FROM battery_warranties WHERE serial=? AND closed_return_id IS NULL "
-                       "AND end_date >= ?", (e.serial, e.start_date)).fetchone():
+        same = "(serial=?1 OR maker_serial=?1 OR warranty_no=?1)" if numbered(con) else "serial=?1"
+        if con.execute(f"SELECT 1 FROM battery_warranties WHERE {same} AND closed_return_id IS NULL "
+                       "AND end_date >= ?2", (e.serial, e.start_date)).fetchone():
             raise WarrantyError(f"الرقم التسلسلي {e.serial} مسجّل بضمان فعال")
     return shaped
 
@@ -104,19 +123,52 @@ def add_months(day: str, months: int) -> str:
     return date(year, month, min(start.day, last)).isoformat()
 
 
+DURATION_UNITS = ("day", "month", "year")
+MAX_DURATION = {"day": 36500, "month": 1200, "year": 100}      # the largest amount each unit accepts
+
+
+def end_for(start: str, amount: int, unit: str) -> str:
+    """Warranty end for a start date: days add exactly, months and years reuse add_months.
+
+    A month or year keeps the start's day-of-month, clamped to the target month's last day
+    (31 Jan + 1 month = 28/29 Feb; 29 Feb + 1 year = 28 Feb, + 4 years = 29 Feb). The end date
+    itself is still covered, so 1 day from 1 Jan ends on 2 Jan, like the month rule.
+    """
+    if unit not in DURATION_UNITS or not 1 <= amount <= MAX_DURATION[unit]:
+        raise ValueError("duration")
+    if unit == "day":
+        return (date.fromisoformat(start) + timedelta(days=amount)).isoformat()
+    return add_months(start, amount * (12 if unit == "year" else 1))
+
+
+def duration_of(start: str, end: str) -> tuple[int, str] | None:
+    """The (amount, unit) that end_for turns into this exact end, preferring years, then months; else None."""
+    try:
+        for months in range(1, MAX_DURATION["month"] + 1):
+            if add_months(start, months) == end:
+                return (months // 12, "year") if months % 12 == 0 else (months, "month")
+        days = (date.fromisoformat(end) - date.fromisoformat(start)).days
+    except ValueError:
+        return None
+    return (days, "day") if 0 < days <= MAX_DURATION["day"] else None
+
+
 def _allow(con: sqlite3.Connection, by) -> None:
     if by is None or not has_permission(con, by, "sales.post"):
         raise WarrantyError("لا تملك صلاحية تسجيل الضمان")
 
 
-def record(con: sqlite3.Connection, by, *, sale_line_id: int, entries) -> list[int]:
-    """Attach serial warranties to a posted battery sale line; fewer entries than units is fine."""
+def record(con: sqlite3.Connection, by, *, sale_line_id: int, entries, record_key: str | None = None) -> list[int]:
+    """Attach warranties to a posted battery sale line; fewer entries than units is fine.
+
+    With a record_key, repeating the same call returns the rows it already made instead of recording again."""
     _allow(con, by)
     with transaction(con):
-        return _insert(con, by, sale_line_id, entries)
+        return _insert(con, by, sale_line_id, entries, record_key)
 
 
-def record_sale(con: sqlite3.Connection, by, *, sale_id: int, per_line: dict[int, list]) -> list[int]:
+def record_sale(con: sqlite3.Connection, by, *, sale_id: int, per_line: dict[int, list],
+                record_key: str | None = None) -> list[int]:
     """Attach warranties to several lines (by line_no) of one posted sale; all of them or none."""
     _allow(con, by)
     with transaction(con):
@@ -125,7 +177,7 @@ def record_sale(con: sqlite3.Connection, by, *, sale_id: int, per_line: dict[int
         for line_no, entries in per_line.items():
             if line_no not in line_ids:
                 raise WarrantyError("صنف الفاتورة غير موجود")
-            ids += _insert(con, by, line_ids[line_no], entries)
+            ids += _insert(con, by, line_ids[line_no], entries, record_key)
         return ids
 
 
@@ -153,35 +205,59 @@ def _check_replacement(con: sqlite3.Connection, replaced_id: int, sale_line_id: 
         raise WarrantyError("الضمان المستبدَل لعميل آخر")
 
 
-def _insert(con: sqlite3.Connection, by, sale_line_id: int, entries) -> list[int]:
+def _next_number(con: sqlite3.Connection) -> tuple[int, str]:
+    """The next row id (rows are never deleted) and its internal number; call inside a transaction."""
+    new_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM battery_warranties").fetchone()[0]
+    counter = new_id
+    while con.execute("SELECT 1 FROM battery_warranties WHERE warranty_no=?1 OR serial=?1 OR maker_serial=?1",
+                      (f"WR-{counter:06d}",)).fetchone():
+        counter += 1                    # an older record already uses this text as its serial; never reuse it
+    return new_id, f"WR-{counter:06d}"
+
+
+def _insert(con: sqlite3.Connection, by, sale_line_id: int, entries, record_key: str | None = None) -> list[int]:
     line = con.execute("SELECT l.qty, s.sale_date, i.kind FROM sale_lines l JOIN sales s ON s.id=l.sale_id "
                        "JOIN items i ON i.id=l.item_id WHERE l.id=?", (sale_line_id,)).fetchone()
     if not line:
         raise WarrantyError("صنف الفاتورة غير موجود")
     if line[2] != "battery":
-        raise WarrantyError("الضمان بالرقم التسلسلي للبطاريات فقط")
-    shaped = check(con, entries)
-    for e in shaped:
-        if con.execute("SELECT 1 FROM battery_warranties WHERE sale_line_id=? AND serial=? "
-                       "AND closed_return_id IS NOT NULL", (sale_line_id, e.serial)).fetchone():
+        raise WarrantyError("الضمان للبطاريات فقط")
+    shaped = [_shape(e) for e in entries]
+    ids: list[int | None] = [None] * len(shaped)
+    if record_key:                              # a retry finds its own earlier rows and adds nothing twice
+        for slot in range(len(shaped)):
+            row = con.execute("SELECT id FROM battery_warranties WHERE record_key=? AND sale_line_id=? AND unit_no=?",
+                              (record_key, sale_line_id, slot + 1)).fetchone()
+            ids[slot] = row[0] if row else None
+    fresh = [(slot, e) for slot, e in enumerate(shaped) if ids[slot] is None]
+    check(con, [e for _slot, e in fresh])
+    for _slot, e in fresh:
+        if e.serial and con.execute("SELECT 1 FROM battery_warranties WHERE sale_line_id=? AND serial=? "
+                                    "AND closed_return_id IS NOT NULL", (sale_line_id, e.serial)).fetchone():
             raise WarrantyError(f"الرقم التسلسلي {e.serial} سبق إرجاعه من هذا الصنف")
     open_now = con.execute("SELECT count(*) FROM battery_warranties WHERE sale_line_id=? AND closed_return_id IS NULL",
                            (sale_line_id,)).fetchone()[0]
-    if open_now + len(shaped) > net_qty(con, sale_line_id):
-        raise WarrantyError("عدد الأرقام التسلسلية أكبر من الكمية الصافية بعد المرتجعات")
-    ids = []
-    for e in shaped:
+    if open_now + len(fresh) > net_qty(con, sale_line_id):
+        raise WarrantyError("عدد وحدات الضمان أكبر من الكمية الصافية بعد المرتجعات")
+    for slot, e in fresh:
         if e.start_date < line[1]:
             raise WarrantyError("بداية الضمان قبل تاريخ الفاتورة")
         if e.replaces_id is not None:
             _check_replacement(con, e.replaces_id, sale_line_id)
-        new = con.execute(
-            "INSERT INTO battery_warranties (sale_line_id, serial, start_date, end_date, terms, source, "
-            "replaces_id, user_id) VALUES (?,?,?,?,?,?,?,?)",
-            (sale_line_id, e.serial, e.start_date, e.end_date, e.terms, e.source, e.replaces_id, by.id)).lastrowid
-        audit(con, by, "warranty.record", "battery_warranties", new, e.serial)
-        ids.append(new)
+        new_id, number = _next_number(con)
+        con.execute(
+            "INSERT INTO battery_warranties (id, sale_line_id, serial, start_date, end_date, terms, source, "
+            "replaces_id, user_id, warranty_no, maker_serial, record_key, unit_no) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (new_id, sale_line_id, e.serial or number, e.start_date, e.end_date, e.terms, e.source, e.replaces_id,
+             by.id, number, e.serial or None, record_key, slot + 1 if record_key else None))
+        audit(con, by, "warranty.record", "battery_warranties", new_id, number)
+        ids[slot] = new_id
     return ids
+
+
+def numbered(con: sqlite3.Connection) -> bool:
+    """False on schemas older than 0085, which have no internal warranty numbers yet."""
+    return any(r[1] == "warranty_no" for r in con.execute("PRAGMA table_info(battery_warranties)"))
 
 
 def available(con: sqlite3.Connection) -> bool:
@@ -254,11 +330,12 @@ def closing_matches(con: sqlite3.Connection, return_id: int, given) -> bool:
 
 
 def open_for_lines(con: sqlite3.Connection, line_ids) -> list[tuple]:
-    """Unclosed warranties (id, sale_line_id, serial) on sale lines, for choosing what a return takes back."""
+    """Unclosed warranties (id, line, warranty_no, maker_serial) on sale lines, for a return to choose."""
     ids = list(line_ids)
     if not ids:
         return []
-    return con.execute("SELECT id, sale_line_id, serial FROM battery_warranties WHERE closed_return_id IS NULL "
+    columns = "warranty_no, coalesce(maker_serial, '')" if numbered(con) else "serial, serial"
+    return con.execute(f"SELECT id, sale_line_id, {columns} FROM battery_warranties WHERE closed_return_id IS NULL "
                        f"AND sale_line_id IN ({','.join('?' * len(ids))}) ORDER BY id", ids).fetchall()
 
 
@@ -267,22 +344,24 @@ def status(end_date: str, closed, today: str) -> str:
 
 
 _FOUND = ("SELECT w.id, w.serial, s.number, s.sale_date, coalesce(c.name, ''), coalesce(c.mobile, ''), i.name, "
-          "w.start_date, w.end_date, w.terms, w.source, r.number FROM battery_warranties w "
+          "w.start_date, w.end_date, w.terms, w.source, r.number, w.warranty_no, coalesce(w.maker_serial, '') "
+          "FROM battery_warranties w "
           "JOIN sale_lines l ON l.id=w.sale_line_id JOIN sales s ON s.id=l.sale_id JOIN items i ON i.id=l.item_id "
           "LEFT JOIN customers c ON c.id=s.customer_id LEFT JOIN sale_returns r ON r.id=w.closed_return_id ")
 
 
 def search(con: sqlite3.Connection, query: str, *, today: str | None = None, limit: int = 100) -> list[Found]:
-    """Find by invoice number, serial, or customer mobile/name; newest first."""
+    """Find by warranty number, maker serial, invoice number, or customer mobile/name; newest first."""
     today = today or date.today().isoformat()
     q = (query or "").translate(_DIGITS).strip()
     if not q:
         return []
     like = f"%{norm_ar(q)}%"
     rows = con.execute(
-        _FOUND + "WHERE w.serial LIKE ? ESCAPE '\\' OR upper(s.number) LIKE ? ESCAPE '\\' OR c.mobile LIKE ? ESCAPE '\\' "
+        _FOUND + "WHERE w.serial LIKE ? ESCAPE '\\' OR w.warranty_no LIKE ? ESCAPE '\\' "
+        "OR upper(s.number) LIKE ? ESCAPE '\\' OR c.mobile LIKE ? ESCAPE '\\' "
         "OR c.name_norm LIKE ? ORDER BY w.id DESC LIMIT ?",
-        (_pat(q.upper()), _pat(q.upper()), _pat(q), like, limit)).fetchall()
+        (_pat(q.upper()), _pat(q.upper()), _pat(q.upper()), _pat(q), like, limit)).fetchall()
     return [Found(*r, status(r[8], r[11], today)) for r in rows]
 
 

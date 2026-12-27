@@ -40,42 +40,28 @@ class OldGoodsUiTest(unittest.TestCase):
             trade_ins=[TradeIn("tire", "إطار قديم", 4, 4000)])
         self.old_goods = old_goods
 
-    def test_valuation_dialog_returns_items_and_refuses_a_value_that_leaves_nothing_due(self):
-        from morv.ui.trade_in_dialog import TradeInDialog
-        dlg = TradeInDialog(10000, [])
-        own_widget(self, dlg)
-        row = dlg._rows[0]
-        row["description"].setText("بطارية 65")
-        row["value"].setText("20")
-        dlg.save()
-        self.assertEqual([(i.category, i.qty, i.value) for i in dlg.items], [("battery", 1, 2000)])
-        bad = TradeInDialog(10000, [])
-        own_widget(self, bad)
-        bad._rows[0]["description"].setText("قديم")
-        bad._rows[0]["value"].setText("100")
-        bad.save()
-        self.assertEqual(bad.items, [])
-
-    def test_a_recorded_valuation_can_be_cancelled_without_touching_the_invoice(self):
-        from morv.core.old_goods import TradeIn
-        from morv.ui.trade_in_dialog import TradeInDialog
-        dlg = TradeInDialog(10000, [TradeIn("battery", "قديمة", 1, 2000)])
-        own_widget(self, dlg)
-        dlg.drop_all()
-        self.assertEqual(dlg.items, [])
-        self.assertEqual(dlg.result(), dlg.DialogCode.Accepted)
-
-    def test_invoice_control_states_value_and_amount_due_without_touching_the_total(self):
-        from morv.core.old_goods import TradeIn
-        from morv.ui.trade_in_dialog import TradeInControl
-        control = TradeInControl(lambda: 10000)
-        own_widget(self, control)
-        control.items = [TradeIn("battery", "قديمة", 1, 2000)]
-        control.refresh()
-        self.assertFalse(control.isHidden())
-        self.assertIn("80", control.value_label.text())
-        control.clear()
-        self.assertTrue(control.isHidden())
+    def test_rows_in_the_table_are_the_only_way_to_receive_old_goods_and_many_may_coexist(self):
+        from morv.ui.pos_page import PosPage
+        from morv.ui.trade_in_dialog import OldGoodsRow
+        page = PosPage(self.session)
+        own_widget(self, page)
+        self.assertFalse(hasattr(page, "trade_in"))                       # no dialog and no separate card
+        self.assertEqual(page.old_rows, [])                               # nothing forced onto the invoice
+        first, second = page.add_old_row("battery"), page.add_old_row("tire")
+        self.assertTrue(all(isinstance(r, OldGoodsRow) and page._rows_container.indexOf(r) >= 0
+                            for r in (first, second)))
+        first.description.setText("بطارية 65")
+        first.unit_value.setText("20")
+        second.qty.setText("2")
+        second.unit_value.setText("10")
+        self.assertEqual([(i.category, i.qty, i.value) for i in page._old_row_items()],
+                         [("battery", 1, 2000), ("tire", 2, 2000)])
+        self.assertEqual(page._old_value(), 4000)
+        first.kind.setCurrentIndex(first.kind.findData("tire"))           # the kind is a free choice inside the row
+        self.assertEqual(page._old_row_items()[0].category, "tire")
+        first.clear_btn.click()
+        self.assertEqual(len(page.old_rows), 1)
+        self.assertEqual(page._old_value(), 2000)
 
     def test_stock_tab_lists_the_line_and_sells_part_of_the_quantity(self):
         from morv.ui.old_goods_page import OldGoodsPage
@@ -94,34 +80,30 @@ class OldGoodsUiTest(unittest.TestCase):
         self.assertEqual((left.qty, left.value), (3, 3000))
 
     def test_old_goods_row_search_entry_counts_and_automatic_cash_amount(self):
-        from unittest import mock
-        from morv.core.old_goods import TradeIn
         from morv.ui.pos_page import PosPage
         page = PosPage(self.session)
         own_widget(self, page)
         item_id = self.con.execute("SELECT id FROM items").fetchone()[0]
         page._add_row(item_id, "accessory", "دعاسة أرضية")
-        self.assertTrue(page.trade_in.isHidden())
+        self.assertEqual(page.old_rows, [])
         page.item_search.setText("قديم")
         page.item_search.search()
         self.assertGreaterEqual(page.item_search.popup._result_count, 1)
-        with mock.patch.object(page.trade_in, "open_dialog") as opened:
-            page.item_search.popup._layout.itemAt(0).widget().click()
-        opened.assert_called_once()
+        page.item_search.popup._layout.itemAt(0).widget().click()          # the search action adds a table row
+        self.assertEqual(len(page.old_rows), 1)
         self.assertEqual(page.item_search.text(), "")
         page.pay1_received.setText("100.00")
         page._refresh_change()
-        page.trade_in.items = [TradeIn("tire", "إطار قديم", 3, 2000)]
-        page.trade_in.refresh()
-        page._on_trade_in_changed()
-        self.assertFalse(page.trade_in.isHidden())
-        self.assertEqual(page.pay1_received.text(), "80.00")
+        row = page.old_rows[0]
+        row.kind.setCurrentIndex(row.kind.findData("tire"))
+        row.qty.setText("3")
+        row.unit_value.setText("20")
+        self.assertEqual(page.pay1_received.text(), "40.00")
         self.assertIn("1", page.counters.pieces.text())
         self.assertNotIn("3 قطعة", page.counters.pieces.text())
         self.assertEqual(len(page._rows), 1)
-        with mock.patch("morv.ui.trade_in_dialog.ask", return_value=True):
-            page.trade_in.remove()
-        self.assertTrue(page.trade_in.isHidden())
+        row.clear_btn.click()
+        self.assertEqual(page.old_rows, [])
 
     def test_pos_offers_the_old_goods_entry_only_to_a_user_who_may_value_them(self):
         from morv.infra import users
@@ -143,11 +125,11 @@ class OldGoodsUiTest(unittest.TestCase):
 
     def test_declining_credit_keeps_split_amounts_and_old_goods_and_accepting_clears_them(self):
         from unittest import mock
-        from morv.core.old_goods import TradeIn
         from morv.ui.pos_page import PosPage
         page = PosPage(self.session)
         own_widget(self, page)
-        page.trade_in.items = [TradeIn("tire", "إطار قديم", 1, 1000)]
+        row = page.add_old_row("tire")
+        row.unit_value.setText("10")
         page.split_btn.setChecked(True)
         page.pay1_amount.setText("20.00")
         page.pay2_amount.setText("30.00")
@@ -158,10 +140,10 @@ class OldGoodsUiTest(unittest.TestCase):
             page.pay2_method.setCurrentIndex(credit)
         self.assertEqual((page.pay1_amount.text(), page.pay2_amount.text(), page.pay2_ref.text()),
                          ("20.00", "30.00", "REF-1"))
-        self.assertEqual((len(page.trade_in.items), page.pay2_method.currentIndex()), (1, before))
+        self.assertEqual((len(page._old_row_items()), page.pay2_method.currentIndex()), (1, before))
         with mock.patch("morv.ui.pos_page.ask", return_value=True):
             page.pay2_method.setCurrentIndex(credit)
-        self.assertEqual(page.trade_in.items, [])
+        self.assertEqual(page.old_rows, [])
 
     def test_return_dialog_offers_the_choice_only_for_an_invoice_with_old_goods(self):
         from morv.infra import sale_view

@@ -12,7 +12,7 @@ from morv.ui import icons
 from morv.ui.modal import Modal
 from morv.ui.purchase_vat import SupplierVatFields
 from morv.ui.whatsapp_consent_field import ConsentCheckBox
-from morv.ui.widgets import (ICON_MUTED, SEARCH_RESULTS, PopupEscape, PressTracking, field, kbd, ltr_edit,
+from morv.ui.widgets import (ICON_MUTED, SEARCH_RESULTS, PopupEscape, PressTracking, field, inline_field, kbd, ltr_edit,
                              more_results_hint, muted)
 
 
@@ -250,8 +250,8 @@ class PartySearch(PopupEscape, QLineEdit):
         super().hideEvent(event)
 
 
-def party_field(search, shortcut=None, *, required=True):
-    """Identical field chrome; only the optional keyboard hint differs."""
+def party_field(search, shortcut=None, *, required=True, inline=False):
+    """Identical field chrome with an optional keyboard hint; inline puts the label beside the box."""
     row = QWidget()
     layout = QHBoxLayout(row)
     layout.setContentsMargins(0, 0, 0, 0)
@@ -259,7 +259,8 @@ def party_field(search, shortcut=None, *, required=True):
     layout.addWidget(search, 1)
     if shortcut:
         layout.addWidget(kbd(shortcut))
-    return field(f"{search.label} *" if required else search.label, row)
+    title = f"{search.label} *" if required else search.label
+    return inline_field(title, row, pad=0) if inline else field(title, row)
 
 
 class _ElidedSummary(QLabel):
