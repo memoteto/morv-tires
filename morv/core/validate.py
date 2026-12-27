@@ -1,6 +1,7 @@
 """Master-data validation: mobile, national id, tyre size, item name and code."""
 import re
 from datetime import date
+from fractions import Fraction
 
 from morv.core.money import to_latin
 
@@ -103,3 +104,11 @@ def suggest_item_code(kind: str, brand: str, attrs: dict, seq: int) -> str:
     if kind == "accessory":
         return f"AC-{tail(3)}-{seq:03d}"
     return f"SV-{seq:03d}"
+
+
+def same_amp_hours(raw, amp_hours) -> bool:
+    """True when a stored capacity ("70", "70.0", "070", Arabic digits) equals the given Ah."""
+    try:
+        return Fraction(to_latin(str(raw)).strip().replace(",", ".")) == amp_hours
+    except (ValueError, ZeroDivisionError):
+        return False

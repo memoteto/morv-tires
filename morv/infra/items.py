@@ -469,6 +469,25 @@ def search(con, query: str = "", kind: str | None = None, include_inactive: bool
     return con.execute(sql, (*params, limit, offset)).fetchall()
 
 
+def rows_by_id(con, ids) -> list[tuple]:
+    """Search-result rows (the shape of `search`) for the given item ids, in the given order."""
+    rows = {}
+    for item_id in dict.fromkeys(ids):
+        found = search_row(con, item_id)
+        if found is not None:
+            rows[item_id] = found
+    return list(rows.values())
+
+
+def search_row(con, item_id: int):
+    return con.execute(
+        "SELECT i.id, i.kind, i.code, i.name, "
+        "COALESCE((SELECT value FROM item_attrs a WHERE a.item_id=i.id AND a.field_key='size'), "
+        "(SELECT value || ' أمبير' FROM item_attrs a WHERE a.item_id=i.id AND a.field_key='ah'), ''), "
+        "i.price_retail, i.price_wholesale, i.price_super, i.min_qty, i.active FROM items i "
+        "WHERE i.id=? AND i.active=1", (item_id,)).fetchone()
+
+
 def with_marking(con, kind: str, *, size: str | None = None, ah: int | None = None) -> list[Item]:
     """Active items of a kind whose stored size (or ampere-hour) equals the marking, however it was typed.
 
@@ -486,9 +505,21 @@ def with_marking(con, kind: str, *, size: str | None = None, ah: int | None = No
             except validate.ValidationError:
                 same = False
         else:
-            same = norm_ar(str(raw)) == str(ah)
+            same = validate.same_amp_hours(raw, ah)
         if same:
             found.append(get(con, item_id))
+    return found
+
+
+def with_identity(con, *values: str) -> list[Item]:
+    """Active items whose code or barcode is one of the values (scanner spelling and case ignored)."""
+    wanted = [scanner_fix(v) for v in values if v]
+    found = []
+    for code in wanted:
+        for (item_id,) in con.execute("SELECT id FROM items WHERE active=1 AND (barcode=? OR code=? COLLATE NOCASE) "
+                                      "ORDER BY id", (code, code)):
+            if item_id not in {i.id for i in found}:
+                found.append(get(con, item_id))
     return found
 
 

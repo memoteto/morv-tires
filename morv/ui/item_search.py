@@ -238,8 +238,9 @@ class _ItemPopup(PressTracking, QFrame):
 
 
 class ItemSearch(PopupEscape, QLineEdit):
-    def __init__(self, form, kinds, icon_size=16, *, sale_price=None, on_pick=None, allow_new=True, extra=None):
+    def __init__(self, form, kinds, icon_size=16, *, sale_price=None, on_pick=None, allow_new=True, extra=None, pool=None):
         super().__init__(form)
+        self.pool = pool           # query -> item ids to list first (candidates the caller already knows)
         self.extra = extra         # (keyword, label, callback) for a non-item result such as old goods
         self.form = form
         self.on_pick = on_pick
@@ -274,10 +275,12 @@ class ItemSearch(PopupEscape, QLineEdit):
         query = self.text().strip()
         if not query:
             return
-        rows = []
+        rows = items.rows_by_id(self.form.session.con, list(self.pool(query))[:SEARCH_RESULTS]) if self.pool else []
+        known = {row[0] for row in rows}
         for kind in self.kinds():
-            rows.extend(items.search(self.form.session.con, query,
-                                     kind=kind, limit=SEARCH_RESULTS + 1 - len(rows)))
+            found = [row for row in items.search(self.form.session.con, query, kind=kind,
+                                                 limit=SEARCH_RESULTS + 1 + len(known)) if row[0] not in known]
+            rows.extend(found[:SEARCH_RESULTS + 1 - len(rows)])
             if len(rows) > SEARCH_RESULTS:
                 break
         balances = (inventory.on_hand_many(self.form.session.con,

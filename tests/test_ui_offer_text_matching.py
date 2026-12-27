@@ -1,6 +1,8 @@
 """Pasted supplier offers against cards filled the way real shops fill them, through the real dialog."""
 import unittest
 
+from PySide6.QtCore import Qt
+
 from tests import test_supplier_offers as fixtures
 from tests.qt_app import assert_no_widget_leaks, get_app, own_widget, require_qt
 from tests.test_offer_text import EXAMPLE
@@ -23,7 +25,7 @@ class PasteDialogRealCardsTest(unittest.TestCase):
         assert_no_widget_leaks(self)
         self.session = Session(self.f.con, self.f.by)
 
-    def make(self, origin=lambda b, o: o, size=lambda s: s, brand=lambda b: b, count=1, tag="REAL"):
+    def make(self, origin=lambda b, o: o, size=lambda s: s, brand=lambda b: b, count=1, tag="REAL", name=lambda b, s: f"{b} {s}"):
         from morv.infra.items import Item, create
         made = []
         for i, (b, s, o) in enumerate(zip(BRANDS, SIZES, ORIGINS, strict=True), 1):
@@ -31,7 +33,7 @@ class PasteDialogRealCardsTest(unittest.TestCase):
                 attrs = {"size": s, "cat": "ملاكي", "cons": "Radial", "li": "95", "si": "H"}
                 if origin(b, o):
                     attrs["origin"] = origin(b, o)
-                card = create(self.f.con, self.f.by, Item(None, "tire", f"{tag}-{i}-{copy}", f"{b} {s}", brand=brand(b),
+                card = create(self.f.con, self.f.by, Item(None, "tire", f"{tag}-{i}-{copy}", name(b, s), brand=brand(b),
                                                           price_retail=100000, attrs=attrs))
                 self.f.con.execute("UPDATE item_attrs SET value=? WHERE item_id=? AND field_key='size'",
                                    (size(s), card.id))
@@ -111,3 +113,100 @@ class PasteDialogRealCardsTest(unittest.TestCase):
         dlg, rows = self.paste("16/235/65\nماكسيس تايلندي ٥٤٥٠ عدد ٤\nلاسا تركي 5700 qty 6")
         self.assertEqual([r.item.id for r in rows], [ids[6], ids[7]])
         self.assertEqual([(r.parsed.price, r.parsed.qty) for r in rows], [(545000, 4), (570000, 6)])
+
+    def test_no_origin_warning_when_the_card_country_is_the_same_country_in_another_spelling(self):
+        self.make(origin=lambda b, o: {"تايلاند": "Thailand", "الصين": "China", "تركيا": "Turkey"}[o])
+        dlg, rows = self.paste()
+        self.assertTrue(all(r.item is not None and r.origin_warning() == "" for r in rows))
+        self.assertTrue(all(dlg.model.index(i, dlg.model.ORIGIN).data(Qt.ItemDataRole.ForegroundRole) is None
+                            for i in range(len(dlg.model.rows)) if dlg.model.rows[i].editable()))
+
+    def test_the_warning_stays_when_the_card_really_has_another_country_or_none(self):
+        self.make(origin=lambda b, o: "فرنسا" if b == "ماكسيس" else "")
+        dlg, rows = self.paste()
+        warned = [r for r in rows if r.parsed.brand == "ماكسيس"]
+        for r in warned:
+            self.assertIn("فرنسا", r.near_text())
+        pick = warned[0]
+        dlg.pick_item(pick.near[0][0].id, None, None, row=pick)
+        self.assertIn("فرنسا", pick.origin_warning())
+
+    def test_picking_clears_the_stale_suggestion_and_near_list_and_keeps_the_full_candidate_pool(self):
+        ids = self.make(origin=lambda b, o: "")
+        dlg, rows = self.paste()
+        first = rows[0]
+        self.assertTrue(first.suggestion and first.near)
+        other = rows[1].item
+        dlg.pick_item(other.id, None, None, row=first)
+        self.assertEqual((first.item.id, first.suggestion, first.near, first.confirmed), (other.id, "", (), False))
+        self.assertEqual(first.status(), "راجع البيانات")
+        self.assertEqual({i.id for i in first.pool}, set(ids[:5]))               # every card of that size
+
+    def test_the_picker_lists_near_cards_first_even_when_a_text_search_cannot_find_them(self):
+        from PySide6.QtCore import QPersistentModelIndex
+
+        from morv.infra import items
+        legacy = {"205/70R15": "205/70 r15", "235/65R16": "٢٣٥/٦٥ R١٦"}
+        ids = self.make(origin=lambda b, o: "", size=lambda s: legacy[s], name=lambda b, s: f"{b} تايلندي")
+        self.assertEqual(items.search(self.f.con, "205/70R15"), [])              # the old search finds none of them
+        dlg, rows = self.paste()
+        for index, r in enumerate(rows):
+            at = QPersistentModelIndex(dlg.model.index(dlg.model.rows.index(r), dlg.model.ITEM))
+            marking = r.parsed.size
+            self.assertEqual(dlg.editor.pool_ids(at, marking)[0], ids[index])
+            self.assertEqual(len(dlg.editor.pool_ids(at, marking)), 5 if marking == "205/70R15" else 4)
+            self.assertEqual(dlg.editor.pool_ids(at, "zzz-nothing"), [])
+            self.assertEqual(dlg.editor.pool_ids(at, r.pool[0].name[:4]) != [], True)
+
+    def test_the_search_box_in_the_review_table_shows_the_pool(self):
+        from morv.infra import items
+        ids = self.make(origin=lambda b, o: "", size=lambda s: "205/70 r15" if s == "205/70R15" else s,
+                        name=lambda b, s: f"{b} تايلندي")
+        dlg, rows = self.paste()
+        index = dlg.model.index(dlg.model.rows.index(rows[0]), dlg.model.ITEM)
+        dlg.table.edit(index)
+        editor = dlg.editor.active_editor
+        editor.setText("205/70R15")
+        editor.search()
+        shown = items.rows_by_id(self.f.con, editor.pool("205/70R15"))
+        self.assertEqual([r[0] for r in shown][0], ids[0])
+        self.assertTrue(editor.popup.isVisible())
+
+    def test_a_battery_card_with_a_decimal_capacity_matches_a_whole_number_offer(self):
+        from morv.infra.items import Item, create
+        card = create(self.f.con, self.f.by, Item(None, "battery", "BT-REAL", "Bosch 70", brand="Bosch",
+                                                  price_retail=100000, attrs={"ah": "70", "volt": "12V", "cca": "640", "tech": "EFB", "box": "L3", "pol": "الموجب يمين", "eq": "DIN H6", "dims": "278×175×190", "rc": "120", "term": "مخروطي قياسي", "ss": "نعم"}))
+        self.f.con.execute("UPDATE item_attrs SET value='70.0' WHERE item_id=? AND field_key='ah'", (card.id,))
+        dlg, rows = self.paste("70 امبير\nBosch 3500")
+        self.assertEqual([r.item.id for r in rows], [card.id])
+        self.assertTrue(rows[0].confirmed)
+
+    def test_a_code_or_barcode_in_the_offer_selects_exactly_that_card(self):
+        from morv.infra.items import Item, create
+        ids = self.make()
+        barcoded = create(self.f.con, self.f.by, Item(None, "tire", "BAR-1", "Other label", brand="Atlas", barcode="6221234567890",
+                                                      price_retail=1, attrs={"size": "205/70R15", "origin": "تايلاند",
+                                                                             "cat": "ملاكي", "cons": "Radial", "li": "95", "si": "H"}))
+        dlg, rows = self.paste("205/70R15\nباركود 6221234567890 3500\nكود REAL-4-0 3500")
+        self.assertEqual([r.item.id for r in rows], [barcoded.id, ids[3]])
+        self.assertTrue(all(r.candidate_count == 1 and r.confirmed for r in rows))
+        wrong = self.paste("235/65R16\nكود REAL-4-0 3500")[1][0]                  # that card is a 205/70R15
+        self.assertIsNone(wrong.item)
+        self.assertIn("الكود", wrong.near_text())
+
+    def test_the_read_only_diagnostic_names_the_fact_that_excludes_each_card(self):
+        import importlib.util
+        from pathlib import Path
+        spec = importlib.util.spec_from_file_location(
+            "diagnose_offer_matching", Path(__file__).resolve().parents[1] / "tools" / "diagnose_offer_matching.py")
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+        self.make(origin=lambda b, o: "فرنسا" if b == "ماكسيس" else ("" if b == "أطلس" else o),
+                  brand=lambda b: "Pirelli" if b == "ميشلان" else b)
+        before = self.snapshot()
+        report = "\n".join(tool.explain(self.f.con, EXAMPLE))
+        self.assertEqual(report.count("=>  MATCH"), 5)
+        self.assertEqual(report.count("NEAR: بلد الصنع غير مسجل في بطاقة الصنف"), 1)
+        self.assertEqual(report.count("NEAR: بلد الصنع في بطاقة الصنف فرنسا"), 2)
+        self.assertIn("EXCLUDED: الماركة في البطاقة", report)
+        self.assertEqual(self.snapshot(), before)

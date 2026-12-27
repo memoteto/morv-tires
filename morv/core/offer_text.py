@@ -5,7 +5,7 @@ import unicodedata
 
 from morv.core import brand_catalog, countries, dot, validate
 from morv.core.money import MoneyError, parse_money, to_latin
-from morv.core.text import norm_ar, strip_marks
+from morv.core.text import scanner_fix, norm_ar, strip_marks
 
 MAX_TEXT = 80_000
 MAX_LINES = 500
@@ -36,20 +36,8 @@ _FOREIGN_CURRENCY = re.compile(
 _CONDITIONAL = re.compile(
     r"(?<!\w)(?:اجل|آجل|نقد[يى](?:[ةه])?|نقدا|كاش|(?:لل|بال|ال)?تقسيط|مع القديم|بدون القديم|بالقديم|"
     r"سعر الجمل[ةه]|سعر القطاع[يى]|للجمل[ةه]|للقطاع[يى]|بدل القديم|cash|credit)(?!\w)", re.I)
-# These are explicit demonyms in the source, not a deduction from the brand.
-_ORIGINS = {
-    "صيني": "الصين", "الصين": "الصين", "تايلندي": "تايلاند",
-    "تايلاندي": "تايلاند", "تايلاند": "تايلاند", "تركي": "تركيا",
-    "تركيا": "تركيا", "مصري": "مصر", "مصر": "مصر", "ياباني": "اليابان",
-    "اليابان": "اليابان", "كوريا الجنوبية": "كوريا الجنوبية",
-    "اندونيسي": "إندونيسيا", "اندونيسيا": "إندونيسيا", "فيتنامي": "فيتنام",
-    "فيتنام": "فيتنام", "هندي": "الهند", "الهند": "الهند",
-    "الماني": "ألمانيا", "المانيا": "ألمانيا", "فرنسي": "فرنسا", "فرنسا": "فرنسا",
-    "ايطالي": "إيطاليا", "ايطاليا": "إيطاليا", "امريكي": "الولايات المتحدة",
-    "الولايات المتحدة": "الولايات المتحدة", "ماليزي": "ماليزيا", "ماليزيا": "ماليزيا",
-    "تايواني": "تايوان", "تايوان": "تايوان",
-}
-_ORIGINS = {norm_ar(k): v for k, v in _ORIGINS.items()}
+# Country names come from one table; a demonym or spelling in the line is explicit, not deduced from the brand.
+_ORIGINS = countries.detectable()
 _ORIGIN = re.compile(
     r"(?<!\w)(" + "|".join(re.escape(k) for k in sorted(_ORIGINS, key=len, reverse=True)) + r")(?!\w)")
 _METADATA = re.compile(
@@ -92,6 +80,8 @@ _UNIT_TOTAL = re.compile(
     rf"(?<!\w){_UNIT_PRICE_WORDS}(?!\w)\s*[:=]?\s*(?P<unit>[0-9][0-9,.]*)"
     rf"(?:\s+{_CURRENCY.pattern})?\s+{_TOTAL_WORDS}(?!\w)\s*[:=]?\s*(?P<total>[0-9][0-9,.]*)"
     rf"(?:\s+{_CURRENCY.pattern})?\s*$", re.I)
+_BARCODE = re.compile(r"(?<!\w)(?:بار\s*كود|barcode)\s*[:=#]?\s*(\d{8,14})(?!\w)", re.I)
+_CODE = re.compile(r"(?<!\w)(?:كود(?:\s+الصنف)?|code|sku)\s*[:=#]?\s*([A-Za-z0-9][A-Za-z0-9._-]{2,30})(?!\w)", re.I)
 _BRAND_ORIGIN = re.compile(r"(?<!\w)(?:بلد الماركه|ماركه|ماركة|بلد العلامه|brand)(?!\w)", re.I)
 _SECTION_HEADING = re.compile(
     r"^(?:مقاس|مقاسات|نوع جديد|الدفعه التاليه|بطاريات|اطارات|كفرات|غير المقاس)(?:\s|:|$)")
@@ -123,6 +113,8 @@ class ParsedLine:
     model: str | None = None
     unresolved_specs: bool = False
     conditions: tuple[str, ...] = ()
+    code: str | None = None
+    barcode: str | None = None
 
 
 def _normal_source(text):
@@ -325,6 +317,8 @@ def _parse_line(line_no, source, context, foreign_context=False):
         return ParsedLine(line_no, source, "condition", issues=("راجع شرط العرض",),
                           conditions=(source,)), None
     issues = []
+    barcode, line = _take_single(_BARCODE, line, "الباركود", issues)
+    code, line = _take_single(_CODE, line, "الكود", issues)
     qty, line = _quantity(line, issues)
     sizes, batteries = tuple(_SIZE.finditer(line)), tuple(_BATTERY.finditer(line))
     if len(sizes) + len(batteries) > 1:
@@ -382,7 +376,7 @@ def _parse_line(line_no, source, context, foreign_context=False):
     # A malformed size heading must never let its following lines inherit the previous size.
     if not new_marker and re.search(r"\d\s*/\s*\d", line):
         return ParsedLine(line_no, source, "unparsed", issues=("مقاس أو سعر ملتبس",)), None
-    if not new_marker and not any(ch.isalpha() for ch in line):
+    if not new_marker and not any(ch.isalpha() for ch in line) and not (code or barcode):
         return ParsedLine(line_no, source, "unparsed", issues=("عنوان أو قيمة غير واضحة",)), None
 
     date_code, rest = _take_single(_DOT, line, "DOT", issues, lambda token: _supplier_dot(token, source))
@@ -452,7 +446,8 @@ def _parse_line(line_no, source, context, foreign_context=False):
     elif len(origins) > 1:
         issues.append("بلد التصنيع غير محدد")
     brand, remaining = _brand(" ".join(normalized.split()), kind)
-    if not brand:
+    identified = bool(code or barcode)
+    if not brand and not identified:
         issues.append("الماركة غير محددة")
     remaining = _BULLET.sub("", remaining)
     # Preserve extra wording without assigning a technical meaning.
@@ -472,7 +467,7 @@ def _parse_line(line_no, source, context, foreign_context=False):
         else:
             issues.append("سعر مقترح من الرقم غير المشطوب؛ راجعه واعتمده صراحة")
     conditions = (source,) if commercial or foreign_currency or unresolved_total else ()
-    if not brand or (new_marker and price is None and not brand_catalog.find(kind, brand)
+    if (not brand and not identified) or (new_marker and price is None and not brand_catalog.find(kind, brand)
                      and (qty is not None or date_code or pr or issues)):
         return ParsedLine(line_no, source, "unparsed", kind, size, ah, price=price, qty=qty,
                           dot=date_code, issues=tuple(issues), notes=remaining, pr=pr,
@@ -482,7 +477,7 @@ def _parse_line(line_no, source, context, foreign_context=False):
     if price is None and not brand_catalog.find(kind, brand):
         next_context = None
     return ParsedLine(line_no, source, "item", kind, size, ah, brand, origin, price, qty, date_code,
-                      remaining, tuple(issues), pr, model, unresolved, conditions), next_context
+                      remaining, tuple(issues), pr, model, unresolved, conditions, code, barcode), next_context
 
 
 def parse_offer_text(text: str) -> tuple[ParsedLine, ...]:
@@ -521,66 +516,132 @@ def _brand_key(kind, brand):
     return norm_ar(entry.brand if entry else brand)
 
 
+def _listed(kind, brand):
+    return bool(brand and brand_catalog.find(kind, brand))
+
+
 ORIGIN_MISSING = "origin_missing"
 ORIGIN_DIFFERS = "origin_differs"
+IDENTITY_CONFLICT = "identity_conflict"
+BRAND_UNLISTED = "brand_unlisted"
 
 
 @dataclass(frozen=True)
 class Near:
-    """An item that matches the offer line except for a manufacturing country the card cannot confirm."""
+    """An item that matches the offer line except for one fact the card cannot confirm."""
     item_id: int
-    reason: str            # ORIGIN_MISSING or ORIGIN_DIFFERS
+    reason: str            # one of the module's reason constants
     card_origin: str = ""
 
     def text(self, offered: str) -> str:
         if self.reason == ORIGIN_MISSING:
             return "بلد الصنع غير مسجل في بطاقة الصنف"
+        if self.reason == IDENTITY_CONFLICT:
+            return "الكود أو الباركود يطابق هذا الصنف لكن مواصفاته تخالف العرض"
+        if self.reason == BRAND_UNLISTED:
+            return "الماركة غير مدرجة في الكتالوج وتهجئتها تختلف عن العرض؛ تأكد أنها الماركة نفسها"
         return f"بلد الصنع في بطاقة الصنف {self.card_origin} والعرض {offered}"
 
 
-def _same_item_spec(line: ParsedLine, item) -> bool:
-    """Kind, brand, marking, PR and model agree: every fact except the country is compatible."""
-    if not item.active or item.kind != line.kind or _brand_key(item.kind, item.brand) != _brand_key(
+def _has_identity(line, item) -> bool:
+    """The item's code or barcode is the one the offer line states."""
+    wanted = {scanner_fix(value) for value in (line.code, line.barcode) if value}
+    return bool(wanted) and bool(wanted & {scanner_fix(getattr(item, name, "") or "") for name in ("code", "barcode")})
+
+
+def spec_mismatch(line: ParsedLine, item, *, identity: bool = False, brand: bool = True) -> str:
+    """Why the card contradicts the line on kind, brand, marking, PR or model; empty when they agree.
+
+    An identified item (by code or barcode) needs no brand in the line, and its descriptive text is not a model.
+    """
+    if not item.active:
+        return "الصنف غير نشط"
+    if line.kind and item.kind != line.kind:
+        return "نوع الصنف يختلف"
+    if brand and (line.brand or not identity) and _brand_key(item.kind, item.brand) != _brand_key(
             line.kind, line.brand):
-        return False
+        return f"الماركة في البطاقة {item.brand or 'غير محددة'} والعرض {line.brand}"
     attrs = item.attrs
     if line.size:
         try:
             if validate.tire_size(attrs.get("size", ""))["size"] != line.size:
-                return False
+                return f"المقاس في البطاقة {attrs.get('size') or 'غير محدد'} والعرض {line.size}"
         except validate.ValidationError:
-            return False
-    if line.ah is not None and norm_ar(str(attrs.get("ah", ""))) != str(line.ah):
-        return False
+            return f"مقاس البطاقة غير مقروء: {attrs.get('size') or 'غير محدد'}"
+    if line.ah is not None and not validate.same_amp_hours(attrs.get("ah", ""), line.ah):
+        return f"السعة في البطاقة {attrs.get('ah') or 'غير محددة'} والعرض {line.ah}"
     if line.pr and norm_ar(attrs.get("pr", "")).replace(" ", "") != norm_ar(line.pr):
-        return False
-    return not (line.unresolved_specs and (not line.model or norm_ar(item.model) != norm_ar(line.model)))
+        return f"PR في البطاقة {attrs.get('pr') or 'غير محدد'} والعرض {line.pr}"
+    if not identity and line.unresolved_specs and (not line.model or norm_ar(item.model) != norm_ar(line.model)):
+        return f"الموديل في البطاقة {item.model or 'غير محدد'} والعرض {line.model or 'وصف غير محسوم'}"
+    return ""
+
+
+def _same_item_spec(line: ParsedLine, item, *, identity: bool = False, brand: bool = True) -> bool:
+    return not spec_mismatch(line, item, identity=identity, brand=brand)
+
+
+def _origin_ok(line, item) -> bool:
+    return not line.origin or countries.same(item.attrs.get("origin", ""), line.origin)
 
 
 def match_candidates(line: ParsedLine, items) -> tuple[int, ...]:
-    """Items confirmed by every stated fact, the manufacturing country included (spelling-insensitive)."""
-    if line.status != "item" or not line.brand or not line.kind:
+    """Items confirmed by every stated fact, the manufacturing country included (spelling-insensitive).
+
+    A code or barcode that belongs to an item in `items` decides which item is meant: only that item can match,
+    and only when the rest of the line does not contradict it.
+    """
+    if line.status != "item" or not line.kind or not (line.brand or line.code or line.barcode):
         return ()
-    matches = [item.id for item in items if _same_item_spec(line, item) and (
-        not line.origin or countries.same(item.attrs.get("origin", ""), line.origin))]
-    return tuple(dict.fromkeys(matches))
+    identified = [item for item in items if _has_identity(line, item)]
+    if identified:
+        return tuple(dict.fromkeys(item.id for item in identified
+                                   if _same_item_spec(line, item, identity=True) and _origin_ok(line, item)))
+    if not line.brand:
+        return ()
+    return tuple(dict.fromkeys(item.id for item in items if _same_item_spec(line, item) and _origin_ok(line, item)))
+
+
+def _origin_near(line, item):
+    card = str(item.attrs.get("origin") or "").strip()
+    if not card:
+        return Near(item.id, ORIGIN_MISSING)
+    return None if countries.same(card, line.origin) else Near(item.id, ORIGIN_DIFFERS, card)
 
 
 def near_matches(line: ParsedLine, items) -> tuple[Near, ...]:
-    """Items that fit the line except for the country, for review: never confirmed, never chosen silently.
+    """Items that fit the line except for one fact, for review: never confirmed, never chosen silently.
 
-    A card with no manufacturing country cannot confirm the offer's country, and a card with another one
-    contradicts it. The brand's own country is not consulted: it is a different fact.
+    A card with no manufacturing country cannot confirm the offer's country and a card with another one
+    contradicts it (the brand's own country is a different fact and is never consulted). An item that owns the
+    stated code or barcode but contradicts the line is reported as a conflict. An unlisted brand written
+    differently from the card's unlisted brand cannot be proven the same, so those cards are only suggested.
     """
-    if line.status != "item" or not line.brand or not line.kind or not line.origin:
+    if line.status != "item" or not line.kind or not (line.brand or line.code or line.barcode):
         return ()
     found = {}
-    for item in items:
-        if not _same_item_spec(line, item):
+    identified = [item for item in items if _has_identity(line, item)]
+    for item in identified:
+        if not item.active:
             continue
-        card = str(item.attrs.get("origin") or "").strip()
-        if not card:
-            found[item.id] = Near(item.id, ORIGIN_MISSING)
-        elif not countries.same(card, line.origin):
-            found[item.id] = Near(item.id, ORIGIN_DIFFERS, card)
+        if not _same_item_spec(line, item, identity=True):
+            found[item.id] = Near(item.id, IDENTITY_CONFLICT)
+        elif line.origin and (near := _origin_near(line, item)):
+            found[item.id] = near
+    if identified:
+        return tuple(found.values())
+    if not line.brand:
+        return ()
+    for item in items:
+        if _same_item_spec(line, item):
+            if line.origin and (near := _origin_near(line, item)):
+                found[item.id] = near
+        elif (not _listed(line.kind, line.brand) and not _listed(item.kind, item.brand) and item.brand
+              and _same_item_spec(line, item, brand=False) and _origin_compatible_or_blank(line, item)):
+            found[item.id] = Near(item.id, BRAND_UNLISTED)
     return tuple(found.values())
+
+
+def _origin_compatible_or_blank(line, item) -> bool:
+    card = str(item.attrs.get("origin") or "").strip()
+    return not (line.origin and card) or countries.same(card, line.origin)

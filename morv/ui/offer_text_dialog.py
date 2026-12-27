@@ -7,7 +7,7 @@ from PySide6.QtCore import QEvent, QModelIndex, QPersistentModelIndex, Qt
 from PySide6.QtGui import QBrush, QColor, QKeySequence, QShortcut, QTextCursor
 from PySide6.QtWidgets import QAbstractItemView, QApplication, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
-from morv.core import item_kinds
+from morv.core import countries, item_kinds
 from morv.core.money import fmt, parse_money, to_latin
 from morv.core.offer_text import ORIGIN_MISSING, match_candidates, near_matches, parse_offer_text
 from morv.core.rfq import QuoteLine, QuoteTerms, RfqError, offer_content_key
@@ -53,6 +53,7 @@ class ReviewRow:
     duplicate_confirmed: bool = False
     suggestion: str = ''          # why a preselected item still needs the user's confirmation
     near: tuple = ()              # (item, reason) the card cannot confirm: shown for review, never chosen silently
+    pool: tuple = ()              # items with the line's marking (near ones first): what the picker lists
 
     def is_heading(self):
         return self.parsed.status == 'context'
@@ -73,7 +74,7 @@ class ReviewRow:
     def origin_warning(self):
         if self.parsed.origin and self.item is not None:
             actual = str(self.item.attrs.get('origin') or '')
-            if norm_ar(actual) != norm_ar(self.parsed.origin):
+            if not countries.same(actual, self.parsed.origin):
                 return f'بلد الصنع في بطاقة الصنف: {actual or "غير محدد"}'
         return ''
 
@@ -215,13 +216,24 @@ class OfferReviewEditor(DocumentEditor):
         if index.column() == OfferReviewModel.ITEM:
             persistent = QPersistentModelIndex(index)
             editor = ItemSearch(self.dialog, lambda: item_kinds.STOCKED, allow_new=False,
-                                on_pick=lambda item_id, _kind, _name: self.pick(editor, persistent, item_id))
+                                on_pick=lambda item_id, _kind, _name: self.pick(editor, persistent, item_id),
+                                pool=lambda query: self.pool_ids(persistent, query))
             editor.setPlaceholderText('ابحث عن صنف بديل')
         else:
             editor = ltr_edit()
         editor.setParent(parent)
         self.active_editor = editor
         return editor
+
+    def pool_ids(self, persistent, query):
+        """Items already known for the row (same marking, near ones first), narrowed by what is typed."""
+        if not persistent.isValid():
+            return []
+        row = self.dialog.model.rows[persistent.row()]
+        text, marking = norm_ar(query), norm_ar(row.parsed.size or (
+            str(row.parsed.ah) if row.parsed.ah is not None else ''))
+        return [i.id for i in row.pool if text == marking or text in norm_ar(i.name)
+                or text in norm_ar(i.code or '') or text in norm_ar(i.barcode or '')]
 
     def setEditorData(self, editor, index):
         editor.setText(index.data(Qt.ItemDataRole.EditRole) or '')
@@ -345,7 +357,11 @@ class OfferTextDialog(DocumentTableDialog):
                 key = parsed.kind, parsed.size, parsed.ah
                 if parsed.status == 'item' and key[0] and (key[1] or key[2] is not None) and key not in cache:
                     cache[key] = items.with_marking(self.session.con, key[0], size=key[1], ah=key[2])
-                catalog = cache.get(key, ())
+                catalog = list(cache.get(key, ()))
+                if parsed.status == 'item' and (parsed.code or parsed.barcode):
+                    known = {i.id for i in catalog}
+                    catalog += [i for i in items.with_identity(self.session.con, parsed.code, parsed.barcode)
+                                if i.id not in known]
                 matches = match_candidates(parsed, catalog) if parsed.status == 'item' else ()
                 near = () if matches else near_matches(parsed, catalog)
                 selected = next((i for i in catalog if len(matches) == 1 and i.id == matches[0]), None)
@@ -360,7 +376,8 @@ class OfferTextDialog(DocumentTableDialog):
                                                        and not suggestion),
                                 excluded=parsed.status in ('condition', 'context'), suggestion=suggestion,
                                 near=tuple((next(i for i in catalog if i.id == n.item_id), n.text(parsed.origin or ''))
-                                           for n in near))
+                                           for n in near),
+                                pool=tuple(sorted(catalog, key=lambda i: i.id not in {n.item_id for n in near})))
                 if row.confirmed:
                     try:
                         row.line()
@@ -467,7 +484,7 @@ class OfferTextDialog(DocumentTableDialog):
         row = self.current() if row is None else row
         if row and row.editable() and self.session.can('purchases.rfq.quotes'):
             row.item = items.get(self.session.con, item_id)
-            row.suggestion = ''
+            row.suggestion, row.near = '', ()
             row.confirmed = row.excluded = row.duplicate_confirmed = False
             self.refresh_row()
 

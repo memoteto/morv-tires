@@ -5,11 +5,13 @@ from morv.core.text import norm_ar
 # manufacturing country are different facts: this module only says whether two texts name the same country.
 _ALIASES = {
     "الصين": ("صيني", "صينية", "china", "chinese", "prc"),
-    "تايلاند": ("تايلند", "تايلاندي", "تايلندي", "تايلاندية", "thailand", "thai"),
+    "تايلاند": ("تايلند", "تايلندا", "تايلاندا", "تايلاندي", "تايلندي", "تايلاندية", "تايلندية", "thailand", "thai"),
     "تركيا": ("تركي", "تركية", "turkey", "turkiye", "turkish"),
     "مصر": ("مصري", "مصرية", "egypt", "egyptian"),
     "اليابان": ("ياباني", "يابانية", "japan", "japanese"),
-    "كوريا الجنوبية": ("كوريا", "كوري", "كورية", "كوري جنوبي", "korea", "south korea", "korean"),
+    "كوريا الجنوبية": ("كوري جنوبي", "كورية جنوبية", "south korea", "south korean", "republic of korea"),
+    # A bare "Korea" does not say which one, so it is its own country text and never equals South Korea.
+    "كوريا": ("كوري", "كورية", "korea", "korean"),
     "إندونيسيا": ("اندونيسيا", "اندونيسي", "اندونيسية", "indonesia", "indonesian"),
     "فيتنام": ("فيتنامي", "فيتنامية", "vietnam", "viet nam", "vietnamese"),
     "الهند": ("هندي", "هندية", "india", "indian"),
@@ -33,6 +35,10 @@ _ALIASES = {
     "فنلندا": ("فنلندي", "finland", "finnish"),
     "الجزائر": ("جزائري", "algeria", "algerian"),
 }
+
+
+# A bare "Korea" is not recognised in an offer line: it stays unresolved text for the user to settle.
+_UNSPECIFIC = {"كوريا"}
 
 
 def _build() -> dict:
@@ -62,3 +68,11 @@ def same(first: str, second: str) -> bool:
     """True when both texts are filled and name the same country in any listed spelling."""
     one, two = canonical(first), canonical(second)
     return bool(one) and one == two
+
+
+def detectable() -> dict:
+    """Spellings safe to recognise inside an offer line, mapped to the canonical country.
+
+    Short codes ("us", "uk", "uae") and an unspecific "Korea" are left out: too easily other words or unclear.
+    """
+    return {key: country for key, country in _TABLE.items() if len(key) > 3 and country not in _UNSPECIFIC}
