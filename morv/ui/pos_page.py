@@ -388,6 +388,7 @@ class PosPage(QWidget):
         sp.setHorizontalSpacing(6)
         sp.setVerticalSpacing(4)
         self.pay1_amount = ltr_edit("فارغ = المتبقي")
+        self.pay1_amount.setParent(self.split)          # Owned from the start; the grid places it when split is on
         self.pay2_method = self._method_combo(first_blank=True)
         self.pay2_method.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.pay2_method.setMinimumContentsLength(8)

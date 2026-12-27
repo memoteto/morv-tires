@@ -285,7 +285,7 @@ def _run_menu(menu: QMenu, pos) -> None:
 
 
 class _RightClick(QObject):
-    """Always-on filter that forwards right clicks to the card (the card's own filter runs only while shown)."""
+    """Always-on filter forwarding right clicks to the card."""
 
     def __init__(self, card):
         super().__init__(card)
