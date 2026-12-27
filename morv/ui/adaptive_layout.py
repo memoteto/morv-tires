@@ -5,7 +5,7 @@ from PySide6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QHea
                                QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
 
 from morv.ui.tokens import LAYOUT
-from morv.ui.widgets import Notice, action_row, icon_button, muted, primary_button
+from morv.ui.widgets import InvoiceFooter, Notice, action_row, icon_button, muted, primary_button
 
 
 def scroll_content(content: QWidget) -> QScrollArea:
@@ -229,7 +229,7 @@ class InvoiceWorkspace(QWidget):
             if restore_focus:
                 focus.setFocus()
         self.footer.set_row_width(available if columns == 1 else 0)
-        room = getattr(self.footer, "notice_room", lambda: 0)()
+        room = self.footer.notice_room() if isinstance(self.footer, InvoiceFooter) else 0
         if room:
             # A message may only push things when there is spare height: otherwise its slot stays open (blank)
             shown = self.footer.notice_shown()
