@@ -81,7 +81,6 @@ class PosPage(QWidget):
         header = self._build_header()
         root.addWidget(header)
         self.header_placement = HeaderPlacement(header, root)
-        root.addWidget(self.notice)
         primary = QWidget()
         primary_layout = self._build_right_column()
         primary_layout.setContentsMargins(0, 0, 0, 0)
@@ -296,6 +295,7 @@ class PosPage(QWidget):
         body.addWidget(self.tax_row)
         self.tax_row.setVisible(self._tax_enabled)
         self.summary_footer = InvoiceFooter(pair_actions=True)
+        self.summary_footer.set_notice(self.notice)      # warnings dock under the approval buttons
         footer = self.summary_footer.layout()
         self.total_box = InvoiceTotal(
             "الإجمالي النهائي", self._fill_exact_cash, compact=True)

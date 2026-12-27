@@ -97,6 +97,7 @@ class InvoiceFooter(QFrame):
         row.setDefaultPositioning(1, Qt.Orientation.Horizontal)
         self._horizontal = False
         self._pair = pair_actions
+        self._notice = None
         x = tokens.LAYOUT["compact_card_padding_x"]
         y = tokens.LAYOUT["compact_card_padding_y"]
         row.setContentsMargins(x, y, x, y)
@@ -110,9 +111,15 @@ class InvoiceFooter(QFrame):
         if self._pair:
             self._place(self._horizontal)
 
+    def set_notice(self, notice):
+        """Persistent messages dock under the actions: nothing above them moves or is covered."""
+        self._notice = notice
+        self.layout().addWidget(notice, self.layout().rowCount(), 0)
+        self._place(self._horizontal)
+
     def _widgets(self):
         layout = self.layout()
-        return [layout.itemAt(i).widget() for i in range(layout.count())]
+        return [w for w in (layout.itemAt(i).widget() for i in range(layout.count())) if w is not self._notice]
 
     @staticmethod
     def _width(widget):
@@ -127,6 +134,8 @@ class InvoiceFooter(QFrame):
         widgets = [w for w in self._widgets() if w is not None]
         for widget in widgets:
             layout.removeWidget(widget)
+        if self._notice is not None:
+            layout.removeWidget(self._notice)
         if horizontal or not self._pair:
             for i, widget in enumerate(widgets):
                 layout.addWidget(widget, 0 if horizontal else i, i if horizontal else 0)
@@ -142,6 +151,8 @@ class InvoiceFooter(QFrame):
             for widget in actions:
                 if widget not in shown:
                     layout.addWidget(widget, len(others) + 1, 0, 1, span)
+        if self._notice is not None:
+            layout.addWidget(self._notice, layout.rowCount(), 0, 1, max(1, layout.columnCount()))
         layout.invalidate()
         self.updateGeometry()
 

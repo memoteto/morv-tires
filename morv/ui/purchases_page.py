@@ -361,7 +361,6 @@ class PurchaseForm(QWidget):
         header = self._header()
         root.addWidget(header)
         self.header_placement = HeaderPlacement(header, root)
-        root.addWidget(self.notice)
 
         # Shared adaptive invoice columns
         primary = QWidget()
@@ -486,6 +485,7 @@ class PurchaseForm(QWidget):
         sbody.addWidget(self.freight_basis_field)
 
         self.summary_footer = InvoiceFooter(pair_actions=True)
+        self.summary_footer.set_notice(self.notice)      # warnings dock under the approval button
         footer = self.summary_footer.layout()
         self._preview_payable: int | None = None
         self.total_box = InvoiceTotal("إجمالي الفاتورة", self._fill_exact_payment, compact=True)
