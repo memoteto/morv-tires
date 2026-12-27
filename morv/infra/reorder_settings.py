@@ -1,4 +1,4 @@
-"""Supply days and safety days for the smart purchase plan: one general setting, optional per-item overrides."""
+"""Supply days and safety days for the smart purchase plan: general values and item overrides."""
 import sqlite3
 
 from morv.core.reorder_plan import MAX_SETTING_DAYS
@@ -79,6 +79,6 @@ def set_item(con, by, item_id: int, lead_days: int | None, safety_days: int | No
 
 
 def resolve(general_days: tuple[int | None, int | None], item: tuple[int | None, int | None] | None):
-    """Each field: the item's own value when set, else the general one; the two never mix up unset and zero."""
+    """Each field: the item's own value when set, else the general one; unset is never read as zero."""
     item = item or (None, None)
     return tuple(own if own is not None else base for own, base in zip(item, general_days, strict=True))

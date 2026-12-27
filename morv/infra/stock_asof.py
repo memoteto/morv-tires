@@ -157,7 +157,7 @@ def is_current(end: str) -> bool:
 
 
 class Flow:
-    """Stock events of a window for every item, read in one pass: balances, dated events and sellable demand."""
+    """Stock events of a window for every item, read in one pass: dated events and sellable demand."""
 
     def __init__(self):
         self.opening: dict[int, int] = {}                     # item -> quantity held before the window

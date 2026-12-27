@@ -67,7 +67,7 @@ def can_see_offers(con, by) -> bool:
 
 
 def _offers(con, by, item_id: int, end: str) -> tuple[OfferPrice, ...]:
-    """Latest sealed offers in force on the reference date for the item; withdrawn and expired ones are not read."""
+    """Latest sealed offers still valid on the reference date; withdrawn and expired ones are skipped."""
     found = dict(supplier_offers.offers_for_item(con, by, item_id, state="offered"))
     if not found:
         return ()
@@ -137,7 +137,7 @@ def build(con, by, *, days: int = DEFAULT_DAYS, cover_days: int = DEFAULT_COVER_
 
 
 def _legacy_priority(on_hand: int | None) -> str:
-    """Rows kept on the old rule: unknown balance is unsure, an empty shelf is urgent, the rest is below the minimum."""
+    """Old-rule rows: unknown balance is unsure, an empty shelf is urgent, the rest is near."""
     if on_hand is None:
         return reorder_plan.UNSURE
     return reorder_plan.URGENT if on_hand <= 0 else reorder_plan.NEAR

@@ -1,6 +1,7 @@
 """Pure purchase suggestion: quantity and Arabic reason from stock, minimum and sales speed."""
 from dataclasses import dataclass
 from datetime import date, timedelta
+from fractions import Fraction
 
 from morv.core.text import ltr
 
@@ -91,13 +92,13 @@ class Plan:
     effective_min: int
     target: int | None
     on_hand: int | None
-    speed_per_day: float | None     # sound net units per available day; None when not trusted
+    speed_per_day: Fraction | None    # sound net units per available day; None when not trusted
     available_days: int
     window_days: int
     cover_days: int
     lead_days: int | None
     safety_days: int | None
-    days_left: float | None         # days the balance lasts at that speed
+    days_left: Fraction | None       # days the balance lasts at that speed
     runs_out_before_arrival: bool
     reason: str
 
@@ -125,12 +126,12 @@ def available_days(opening: int, events: list[tuple[str, int]], start: str, days
 
 def plan(on_hand: int | None, approved_min: int | None, sound_sold: int, avail_days: int, window_days: int,
          cover_days: int, lead_days: int | None, safety_days: int | None) -> Plan:
-    """Effective minimum = max(approved, suggested); target = max(effective minimum, demand over the cover days);
-    quantity = max(0, target - confirmed on hand). Safety days sit only in the suggested minimum."""
+    """Effective minimum = max(approved, suggested); target = max(that, cover-day demand).
+    Quantity = max(0, target - confirmed on hand); safety days sit only in the suggested minimum."""
     approved = max(0, approved_min or 0)
     reliable = avail_days >= RELIABLE_DAYS
     sold = max(0, sound_sold)
-    speed = sold / avail_days if reliable else None
+    speed = Fraction(sold, avail_days) if reliable else None
 
     def units(days: int) -> int:                     # Whole units over `days` at the speed, rounded up in integers
         return -(-(sold * days) // avail_days)
@@ -145,7 +146,7 @@ def plan(on_hand: int | None, approved_min: int | None, sound_sold: int, avail_d
     days_left = None
     late = short = False
     if on_hand is not None and reliable and sold:
-        days_left = max(0, on_hand) * avail_days / sold
+        days_left = Fraction(max(0, on_hand) * avail_days, sold)
         late = lead_days is not None and max(0, on_hand) * avail_days < lead_days * sold
         short = (lead_days is not None and safety_days is not None
                  and max(0, on_hand) * avail_days < (lead_days + safety_days) * sold)
@@ -174,9 +175,13 @@ def plan(on_hand: int | None, approved_min: int | None, sound_sold: int, avail_d
     return make(NORMAL, f"شراء لاستعادة تغطية {ltr(cover_days)} يومًا. {basis}")
 
 
-def _num(value: float) -> str:
+def _num(value: Fraction) -> str:
     """A day count or speed for display: whole numbers without a decimal point, else two places."""
-    return str(int(value)) if value == int(value) else f"{value:.2f}".rstrip("0")
+    if value.denominator == 1:
+        return str(value.numerator)
+    hundredths = (value * 100 * 2 + 1) // 2          # Half up in exact integers
+    whole, part = divmod(int(hundredths), 100)
+    return f"{whole}.{part:02d}".rstrip("0")
 
 
 def _basis(speed, avail_days, window_days, cover_days, lead, safety, suggested, approved, effective) -> str:
