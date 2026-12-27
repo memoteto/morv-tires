@@ -5,8 +5,8 @@ from datetime import date, timedelta
 
 from morv.core import reorder_plan
 from morv.core.rfq import decode_line, decode_terms
-from morv.infra import inventory_report, rfq_prices, supplier_offers, users
-from morv.infra.db.connection import read_snapshot
+from morv.infra import inventory_report, item_kind_sql, reorder_settings, rfq_prices, stock_asof, supplier_offers, users
+from morv.infra.db.connection import read_snapshot, transaction
 
 PERIODS = (30, 60, 90)
 COVER_CHOICES = (15, 30, 60, 90)
@@ -39,6 +39,11 @@ class Row:
     suggestion: reorder_plan.Suggestion
     reason: str
     offers: tuple[OfferPrice, ...]
+    qty: int | None = None                   # what the list shows: the smart plan when it has its data, else the old rule
+    priority: str = ""
+    plan: reorder_plan.Plan | None = None    # None while the speed, supply days or safety days are not trusted
+    sound_sold: int = 0                      # sellable units consumed by customers, apart from the accounting `sold`
+    suggested_min: int | None = None
 
 
 @dataclass(frozen=True)
@@ -61,8 +66,8 @@ def can_see_offers(con, by) -> bool:
             and rfq_prices.can_see_purchases(con, by))
 
 
-def _offers(con, by, item_id: int) -> tuple[OfferPrice, ...]:
-    """Latest sealed offers still in force today for the item; withdrawn and expired ones are not read."""
+def _offers(con, by, item_id: int, end: str) -> tuple[OfferPrice, ...]:
+    """Latest sealed offers in force on the reference date for the item; withdrawn and expired ones are not read."""
     found = dict(supplier_offers.offers_for_item(con, by, item_id, state="offered"))
     if not found:
         return ()
@@ -74,6 +79,8 @@ def _offers(con, by, item_id: int) -> tuple[OfferPrice, ...]:
             "JOIN supplier_quote_lines l ON l.quote_revision_id = q.id "
             f"WHERE q.id IN ({marks}) AND l.offered_item_id = ? ORDER BY l.line_no",
             (*found.values(), item_id)):
+        if expires_on < end:                         # in force on the same reference date as the sales and the stock
+            continue
         price = decode_line(data).unit_price
         old = best.get(offer_id)
         if old is None or (price is not None and (old.unit_price is None or price < old.unit_price)):
@@ -93,15 +100,80 @@ def build(con, by, *, days: int = DEFAULT_DAYS, cover_days: int = DEFAULT_COVER_
     except (ValueError, OverflowError):
         raise ReorderListError("مدة البيع أو التغطية غير صالحة") from None
     with nullcontext() if con.in_transaction else read_snapshot(con):
-        shortages = inventory_report.reorder_items(con)
-        has_history = {row[0] for row in con.execute("SELECT DISTINCT item_id FROM stock_lots")}
+        shortages = {row[0]: row for row in inventory_report.reorder_items(con)}
+        held = dict(con.execute("SELECT item_id, sum(qty_on_hand) FROM stock_lots GROUP BY item_id"))
         sold = inventory_report.net_sold(con, start, end)
+        flow = stock_asof.flow(con, start, end)               # one batch read, the same window and date as the sales
+        general = reorder_settings.general(con)
+        own = reorder_settings.overrides(con)
         offers_visible = can_see_offers(con, by)
-        rows = []
-        for item_id, code, name, on_hand, min_qty, _short in shortages:
-            known = on_hand if item_id in has_history else None
-            suggestion = reorder_plan.suggest(known, min_qty, sold.get(item_id, 0), days, cover_days)
-            offers = _offers(con, by, item_id) if offers_visible else ()
-            rows.append(Row(item_id, code, name, known, min_qty, max(0, sold.get(item_id, 0)), suggestion,
-                            reorder_plan.reason_text(suggestion), offers))
-    return ReorderList(start, end, days, cover_days, offers_visible, tuple(rows))
+        stocked = {row[0]: row[1:] for row in con.execute(
+            f"SELECT id, code, name, min_qty FROM items WHERE active = 1 AND kind IN {item_kind_sql.in_list()}")}
+        rows, risk = [], []
+        for item_id in [*shortages, *(i for i in stocked if i in held and i not in shortages)]:
+            code, name, min_qty = stocked[item_id]
+            known = held.get(item_id)
+            lead, safety = reorder_settings.resolve(general, own.get(item_id))
+            avail = reorder_plan.available_days(flow.opening.get(item_id, 0), flow.events.get(item_id, []), start, days)
+            smart = reorder_plan.plan(known, min_qty, flow.sound_net(item_id), avail, days, cover_days, lead, safety)
+            ready = (known is not None and smart.speed_per_day is not None and lead is not None
+                     and safety is not None)
+            legacy = reorder_plan.suggest(known, min_qty, sold.get(item_id, 0), days, cover_days)
+            if item_id in shortages:
+                chosen = smart if ready else None
+                priority = smart.priority if ready else _legacy_priority(known)
+            elif ready and smart.priority in (reorder_plan.URGENT, reorder_plan.NEAR) and (smart.qty or 0) > 0:
+                chosen, priority = smart, smart.priority                   # above the minimum but running out soon
+            else:
+                continue
+            offers = _offers(con, by, item_id, end) if offers_visible else ()
+            row = Row(item_id, code, name, known, min_qty, max(0, sold.get(item_id, 0)), legacy,
+                      chosen.reason if chosen else reorder_plan.reason_text(legacy), offers,
+                      chosen.qty if chosen else legacy.qty, priority, chosen, flow.sound_net(item_id),
+                      smart.suggested_min)
+            (rows if item_id in shortages else risk).append(row)
+        risk.sort(key=lambda r: (reorder_plan.PRIORITIES.index(r.priority), r.plan.days_left or 0, r.code))
+    return ReorderList(start, end, days, cover_days, offers_visible, tuple(rows + risk))
+
+
+def _legacy_priority(on_hand: int | None) -> str:
+    """Rows kept on the old rule: unknown balance is unsure, an empty shelf is urgent, the rest is below the minimum."""
+    if on_hand is None:
+        return reorder_plan.UNSURE
+    return reorder_plan.URGENT if on_hand <= 0 else reorder_plan.NEAR
+
+
+class MinimumChangeError(ValueError):
+    pass
+
+
+def approve_minimums(con, by, changes) -> int:
+    """Set min_qty for the listed items only: [(item_id, minimum the screen saw, new minimum)].
+
+    Every item is checked inside one transaction against the value the screen showed, so a minimum
+    someone else changed meanwhile refuses the whole batch and nothing is written. Only `min_qty` changes.
+    """
+    changes = list(changes)
+    if not changes:
+        raise MinimumChangeError("لا توجد حدود لاعتمادها")
+    seen = set()
+    for item_id, seen_min, new_min in changes:
+        if any(type(v) is not int for v in (item_id, seen_min, new_min)) or new_min < 0 or seen_min < 0 \
+                or new_min > 2147483647 or item_id in seen:
+            raise MinimumChangeError("بيانات اعتماد الحد غير صالحة")
+        seen.add(item_id)
+    with transaction(con):
+        users.require(con, by, "items.manage", MinimumChangeError)
+        for item_id, seen_min, _new in changes:
+            row = con.execute("SELECT code, min_qty, active FROM items WHERE id=?", (item_id,)).fetchone()
+            if row is None or not row[2]:
+                raise MinimumChangeError("الصنف غير موجود أو غير نشط")
+            if row[1] != seen_min:
+                raise MinimumChangeError(f"تغيّر حد الصنف {row[0]} أثناء فتح النافذة؛ أعد فتح القائمة")
+        for item_id, seen_min, new_min in changes:
+            if new_min != seen_min:
+                con.execute("UPDATE items SET min_qty=?, updated_at=strftime('%Y-%m-%d %H:%M:%S','now','localtime') "
+                            "WHERE id=?", (new_min, item_id))
+                code = con.execute("SELECT code FROM items WHERE id=?", (item_id,)).fetchone()[0]
+                users.audit(con, by, "item.min_qty", "item", item_id, f"{code} · حد الطلب {seen_min} → {new_min}")
+    return sum(1 for _i, old, new in changes if old != new)

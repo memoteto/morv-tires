@@ -333,6 +333,8 @@ def update(con, by, it: Item) -> Item:
         if (old.price_retail, old.price_wholesale, old.price_super) != (it.price_retail, it.price_wholesale, it.price_super):
             detail += (f" · الأسعار {old.price_retail}/{old.price_wholesale}/{old.price_super} → "
                        f"{it.price_retail}/{it.price_wholesale}/{it.price_super}")
+        if old.min_qty != it.min_qty:
+            detail += f" · حد الطلب {old.min_qty} → {it.min_qty}"
         if vat is not None:
             con.execute("UPDATE items SET tax_treatment=?, tax_rate=? WHERE id=?", (*vat, it.id))
             detail += f" · ضريبة المخرجات: {old.tax_treatment}/{old.tax_rate} → {vat[0]}/{vat[1]}"
