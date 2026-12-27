@@ -309,7 +309,10 @@ class PosPage(QWidget):
         self.split_btn = QPushButton("تقسيم الدفع على وسيلتين")
         self.split_btn.setObjectName("link")
         self.split_btn.setCheckable(True)
-        method_row = QHBoxLayout()
+        self.method_row_box = QWidget()
+        method_row = QHBoxLayout(self.method_row_box)
+        self._method_layout = method_row
+        method_row.setContentsMargins(0, 0, 0, 0)
         method_row.setSpacing(tokens.LAYOUT["form_permission_gap"])
         method_row.addWidget(field_label("طريقة الدفع"))
         self.pay1_method = self._method_combo(first_blank=False)
@@ -320,15 +323,15 @@ class PosPage(QWidget):
         self.pay1_method.currentIndexChanged.connect(self._on_method_changed)
         method_row.addWidget(self.pay1_method, 1)
         method_row.addWidget(kbd("F8"))
-        body.addLayout(method_row)
-        split_row = QHBoxLayout()
+        body.addWidget(self.method_row_box)
+        split_row = self._split_row = QHBoxLayout()
         split_row.addStretch(1)
         split_row.addWidget(self.split_btn)
         body.addLayout(split_row)
         pbox = QFrame()
         self.pay_box = pbox
         pbox.setObjectName("payBox")
-        pb = QVBoxLayout(pbox)
+        pb = self._pay_layout = QVBoxLayout(pbox)
         pb.setContentsMargins(12, 12, 12, 12)
         pb.setSpacing(10)
         self.cash_box = QWidget()
@@ -380,20 +383,25 @@ class PosPage(QWidget):
         body.addWidget(self.instalment_hint)
 
         self.split = QFrame()
-        sp = QGridLayout(self.split)
+        sp = self._split_grid = QGridLayout(self.split)
         sp.setContentsMargins(0, 0, 0, 0)
+        sp.setHorizontalSpacing(6)
+        sp.setVerticalSpacing(4)
         self.pay1_amount = ltr_edit("فارغ = المتبقي")
         self.pay2_method = self._method_combo(first_blank=True)
+        self.pay2_method.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.pay2_method.setMinimumContentsLength(8)
         self.pay2_amount = ltr_edit("فارغ = المتبقي")
         self.pay1_amount.textChanged.connect(self._refresh_change)
         self.pay2_amount.textChanged.connect(self._refresh_change)
         self.pay2_method.currentIndexChanged.connect(self._on_method_changed)
-        sp.addWidget(field("مبلغ الوسيلة الأولى", self.pay1_amount), 0, 0, 1, 2)
-        sp.addWidget(field("الوسيلة الثانية", self.pay2_method), 1, 0)
-        sp.addWidget(field("مبلغها", self.pay2_amount), 1, 1)
+        for column, title in enumerate(("الوسيلة", "المبلغ", "المرجع")):
+            sp.addWidget(field_label(title), 0, column)
+        sp.addWidget(self.pay2_method, 2, 0)
+        sp.addWidget(self.pay2_amount, 2, 1)
         self.split.setVisible(False)
         self.split_btn.toggled.connect(self._on_split_toggled)
-        body.addWidget(self.split)
+        body.insertWidget(body.indexOf(self._split_row) + 1, self.split)      # the rows sit right under the toggle
 
         self.post_btn = QPushButton("اعتماد وتحصيل")
         self.post_btn.setObjectName("primary")
@@ -605,7 +613,36 @@ class PosPage(QWidget):
         second = self.pay2_method.currentData() if self.split_btn.isChecked() else None
         return first, second if first != "installment" else None
 
+    def _place_split_rows(self, enabled: bool) -> None:
+        """Split payment shows one row per method (method, amount, reference); single payment keeps its layout."""
+        grid, box = self._split_grid, self._pay_layout
+        for widget in (self.pay1_method, self.pay1_amount, self.pay1_ref, self.pay2_ref):
+            for layout in (self._method_layout, grid, box):
+                layout.removeWidget(widget)
+        if enabled:
+            grid.addWidget(self.pay1_method, 1, 0)
+            grid.addWidget(self.pay1_amount, 1, 1)
+            grid.addWidget(self.pay1_ref, 1, 2)
+            grid.addWidget(self.pay2_ref, 2, 2)
+            grid.setColumnStretch(0, 3)
+            grid.setColumnStretch(1, 2)
+            grid.setColumnStretch(2, 2)
+            self.pay1_method.setMinimumContentsLength(8)
+            self.pay2_method.setMinimumContentsLength(8)
+            self.pay1_ref.setPlaceholderText("المرجع")
+            self.pay2_ref.setPlaceholderText("المرجع")
+        else:
+            self._method_layout.insertWidget(1, self.pay1_method, 1)
+            box.insertWidget(1, self.pay1_ref)
+            box.insertWidget(2, self.pay2_ref)
+            self.pay1_method.setMinimumContentsLength(14)
+            self.pay1_ref.setPlaceholderText("رقم الإيصال / المرجع")
+            self.pay2_ref.setPlaceholderText("مرجع الوسيلة الثانية")
+        self.method_row_box.setVisible(not enabled)
+        self.pay1_method.setToolTip("F8: التركيز على طريقة الدفع")
+
     def _on_split_toggled(self, enabled: bool) -> None:
+        self._place_split_rows(enabled)
         self.split.setVisible(enabled)
         if not enabled:
             self.pay2_method.blockSignals(True)
@@ -693,7 +730,7 @@ class PosPage(QWidget):
         self.cash_box.setVisible(cash)
         self.pay1_ref.setVisible(ref1)
         self.pay2_ref.setVisible(ref2)
-        self.pay_box.setVisible(cash or ref1 or ref2)
+        self.pay_box.setVisible(cash or ((ref1 or ref2) and not self.split_btn.isChecked()))
         self.split_btn.setVisible(not on_instalments and self._sales_options.can_split)
         self.instalment_hint.setVisible(on_instalments)
         self.post_btn.setText("اعتماد البيع الآجل" if first == "credit" and second is None
