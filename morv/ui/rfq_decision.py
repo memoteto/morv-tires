@@ -22,6 +22,7 @@ from morv.ui.rfq_decision_advisory import AdvisoryMixin
 from morv.ui.rfq_decision_models import DecisionEditor, DecisionMatrix
 from morv.ui.rfq_decision_needs import NeedsMixin
 from morv.ui.rfq_decision_plan import PlanMixin
+from morv.ui.rfq_decision_timing import TimingMixin
 from morv.ui.rfq_references import RfqReferences
 from morv.ui.summary_widgets import read_only_table
 from morv.ui.table_model import TupleModel
@@ -30,18 +31,28 @@ from morv.ui.widgets import field, icon_button, menu_button, muted, space_button
 from morv.ui.workers import run_async
 
 
-class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
+class DecisionDialog(AdvisoryMixin, TimingMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
     release_on_close = True
 
-    def __init__(self, session, selection, parent=None, *, advisory=False, item=None):
+    def __init__(self, session, selection, parent=None, *, advisory=False, item=None, reference_date=None,
+                 basket=None, stockout_days=None):
         selection = tuple(sorted(selection))
         self.advisory = advisory
         # One item of the offers, matched by identity; the matrix then holds that single row.
         self.focus_item = item['id'] if item else None
-        super().__init__('مقارنة صنف بين عروض الموردين' if item else
+        self.reference_date = reference_date      # one date for the offers' validity and the comparison; None = today
+        self.stockout_days = dict(stockout_days or {})    # item id -> days until it runs out; absent = not known
+        self.timing_info, self.timing_warnings, self.timing_notes, self.timing_alert = [], [], [], False
+        super().__init__('مقارنة صنف بين عروض الموردين' if item else 'مقارنة سلة الشراء' if basket else
                          'حساب عرض المورد' if advisory and len(selection)==1 else
                          'شراء من عرض مورد' if len(selection)==1 else 'مقارنة عروض الموردين',parent)
         self._init_state(session, selection)
+        if item and item.get('qty'):              # the quantity a caller already needs; the user can still edit it
+            self.entries = [dict(item_id=item['id'], item=dict(id=item['id'], name=item['name']), qty=item['qty'],
+                                 year=None)]
+        if basket:                                # every ticked line of a purchase list compared as one basket
+            self.entries = [dict(item_id=b['id'], item=dict(id=b['id'], name=b['name']), qty=b['qty'], year=None)
+                            for b in basket if b.get('qty')]
         self._build_actions(session, advisory)
         self._build_table(advisory)
         self._build_fields()
@@ -258,6 +269,8 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
         self.total.setText('جار تحديث الحساب…')
         if self.advisory:
             self.result_card.hide()
+            self.clear_timing()                  # a refresh never shows the last comparison's lines
+            self.feedback = ''
             self.advisory_proven = False
             self.advisory_alert = False
             self.financial_button.setText('أفضل الأسعار')
@@ -284,6 +297,7 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
         serial, wanted, matches = self.serial, self.wanted(), tuple(sorted(self.matches.items()))
         operation, picks, direct_choice = self.operation, dict(self.picks), self.direct_choice
         selection, user, only_item = self.selection, self.session.user, self.focus_item
+        reference = self.reference_date
         origins = self.need_origins()
         cancelled = lambda:self._closed or self.serial!=serial
         for button in (self.best_button,self.suggest_button,self.reload_button):
@@ -292,7 +306,7 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
         def load(con):
             advisory = self.advisory
             data = rfq_comparison.load(con,user,selection,wanted,matches,source_needs=origins,advisory=advisory,
-                                       only_item=only_item)
+                                       only_item=only_item,today=reference)
             return (data, *decide(data,operation=operation,picks=picks,wanted=wanted,selection=selection,
                                   advisory=advisory,price=price_basket,cancelled=cancelled,direct_choice=direct_choice))
 
@@ -337,6 +351,9 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
         self.approve_button.setEnabled(False)
         self.set_feedback('تعذر تحديث المقارنة: '+error)
         if self.advisory:
+            self.result_card.hide()              # nothing from the previous result survives a failed refresh
+            self.clear_timing()
+            self.advisory_proven = False
             self.advisory_alert = True
             self.update_advisory_options()
 
@@ -429,7 +446,7 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
     def _advisory_tail(self, plan):
         if self.advisory:
             self.advisory_alert = bool(self.wanted() and (
-                self.data.payable_only or not plan or not plan.complete or plan.warnings or
+                self.data.payable_only or not plan or not plan.complete or plan.warnings or self.timing_alert or
                 any(self.dot_warnings.values()) or (self.operation=='suggestion' and not self.advisory_proven)))
             self.update_advisory_options()
 

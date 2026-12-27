@@ -73,7 +73,7 @@ def _last_sale(con: sqlite3.Connection, item_id: int, show_customer: bool) -> Qu
     return QuickSale(*row[:4], row[4] if show_customer else None, row[5]) if row else None
 
 
-def _last_purchase(con: sqlite3.Connection, item_id: int) -> QuickPurchase | None:
+def last_purchase(con: sqlite3.Connection, item_id: int) -> QuickPurchase | None:
     """Latest posted purchase line, the same order purchasing.last_cost uses for the entered price."""
     row = con.execute(
         "SELECT p.number, p.invoice_date, pl.qty, pl.unit_cost, sp.name, "
@@ -120,5 +120,5 @@ def load(con: sqlite3.Connection, item_id: int, *, show_cost: bool, show_custome
         _lots(con, item_id, tiers, base, show_cost) if stocked else (),
         {tier: lot_prices.tier_price(con, item_id, None, tier) for tier in tiers},
         _last_sale(con, item_id, show_customer),
-        _last_purchase(con, item_id) if show_cost and stocked else None, show_cost)
+        last_purchase(con, item_id) if show_cost and stocked else None, show_cost)
 

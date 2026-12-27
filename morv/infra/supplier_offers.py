@@ -34,9 +34,9 @@ def _compact(expression):
 
 
 def _scope(state, query, *, words=False, supplier_id=None, item_id=None, size=None, ah=None, reference=None,
-           offer_id=None, code=None):
+           offer_id=None, code=None, today=None):
     """WHERE clause and parameters for the latest sealed offers of a state, filter and typed text."""
-    today = date.today().isoformat()
+    today = today or date.today().isoformat()
     params = [state, state, today, state, today, state]
     sql = ("q.sealed=1 AND q.revision_no=(SELECT max(revision_no) FROM supplier_quote_revisions "
            "WHERE quote_id=s.id AND sealed=1) AND (?='all' OR (?='expired' AND q.state='offered' AND q.expires_on<?) "
@@ -128,7 +128,7 @@ def duplicate_candidates(con, by, supplier_id, terms, lines, *, exclude_offer_id
     return tuple(result)
 
 
-def offers_for_item(con, by, item_id, *, state='offered'):
+def offers_for_item(con, by, item_id, *, state='offered', today=None):
     """(offer, revision) of every latest sealed offer in the state that has this exact item.
 
     Matched by the identity saved on the line, never by name or size, and never paged: a comparison
@@ -139,7 +139,7 @@ def offers_for_item(con, by, item_id, *, state='offered'):
     if state not in STATES:
         raise RfqError('حالة العرض غير صالحة')
     search_sql.register(con)
-    where, params = _scope(state, '', words=True, item_id=item_id)
+    where, params = _scope(state, '', words=True, item_id=item_id, today=today)
     return [(row[0], row[1]) for row in con.execute(
         "SELECT s.id,q.id " + _FROM + "WHERE " + where + " ORDER BY s.id", params)]
 
@@ -316,3 +316,36 @@ def identity_for_revision(con, by, revision_id):
     if row is None:
         raise RfqError('العرض غير موجود')
     return row[0]
+
+
+@dataclass(frozen=True)
+class Excluded:
+    offer_id: int
+    supplier: str
+    reason: str
+
+
+CANCELLED_REQUEST = "مرتبط بطلب عروض ملغى"
+
+
+def comparison_offers(con, by, item_ids, *, today=None):
+    """(offers to compare, excluded): live offers of the items minus those tied to a cancelled request.
+
+    An excluded offer comes back with its reason, so one cancelled request never blocks the eligible ones.
+    """
+    found: dict[tuple[int, int], None] = {}
+    for item_id in item_ids:
+        for pair in offers_for_item(con, by, item_id, state='offered', today=today):
+            found[pair] = None
+    eligible, excluded = [], []
+    for offer_id, revision in sorted(found):
+        row = con.execute(
+            'SELECT p.name, cur.state FROM supplier_quote_revisions q JOIN supplier_quotes s ON s.id=q.quote_id '
+            'JOIN suppliers p ON p.id=s.supplier_id LEFT JOIN rfq_revisions r ON r.id=q.rfq_revision_id '
+            'LEFT JOIN rfq_requests req ON req.id=r.request_id '
+            'LEFT JOIN rfq_revisions cur ON cur.id=req.current_revision_id WHERE q.id=?', (revision,)).fetchone()
+        if row and row[1] == 'cancelled':
+            excluded.append(Excluded(offer_id, row[0], CANCELLED_REQUEST))
+        else:
+            eligible.append((offer_id, revision))
+    return eligible, excluded

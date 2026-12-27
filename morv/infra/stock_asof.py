@@ -154,3 +154,46 @@ def live_oldest_dot(con) -> dict[int, str]:
 
 def is_current(end: str) -> bool:
     return end >= date.today().isoformat()
+
+
+class Flow:
+    """Stock events of a window for every item, read in one pass: dated events and sellable demand."""
+
+    def __init__(self):
+        self.opening: dict[int, int] = {}                     # item -> quantity held before the window
+        self.events: dict[int, list[tuple[str, int]]] = {}    # item -> (event date, signed qty) inside the window
+        self.sold: dict[int, int] = {}                        # item -> units that left sellable stock through sales
+        self.returned: dict[int, int] = {}                    # item -> units a sale return put back as sellable
+        self.first_seen: dict[int, str] = {}                  # item -> date of its first stock movement ever
+        self.demand: dict[int, dict[str, int]] = {}           # item -> day -> sellable units consumed that day, net
+
+    def sound_net(self, item_id: int) -> int:
+        """Sellable units consumed by customers: sales out of sellable stock less sound returns, never below 0.
+
+        Defective sales never move sellable stock, a defective return never re-enters it, and adjustments,
+        write-offs and supplier returns are not customer demand.
+        """
+        return max(0, self.sold.get(item_id, 0) - self.returned.get(item_id, 0))
+
+
+def flow(con, start: str, end: str) -> Flow:
+    """One batch read of the dated stock movements up to `end`, split at `start`; no per-item queries."""
+    joins, event_date = _paths(con, "m")
+    out = Flow()
+    for item_id, day, kind, source, qty in con.execute(
+            f"SELECT m.item_id, coalesce({event_date}, (SELECT received_date FROM stock_lots WHERE id = m.lot_id)) d, "
+            f"m.kind, si.source_type, sum(m.qty) FROM stock_movements m {joins} "
+            "GROUP BY m.item_id, d, m.kind, si.source_type HAVING d <= ?", (end,)):
+        if item_id not in out.first_seen or day < out.first_seen[item_id]:
+            out.first_seen[item_id] = day
+        if day < start:
+            out.opening[item_id] = out.opening.get(item_id, 0) + qty
+            continue
+        out.events.setdefault(item_id, []).append((day, qty))
+        if kind == "issue" and source == "sale":
+            out.sold[item_id] = out.sold.get(item_id, 0) - qty
+            out.demand.setdefault(item_id, {})[day] = out.demand.get(item_id, {}).get(day, 0) - qty
+        elif kind == "return":
+            out.returned[item_id] = out.returned.get(item_id, 0) + qty
+            out.demand.setdefault(item_id, {})[day] = out.demand.get(item_id, {}).get(day, 0) - qty
+    return out

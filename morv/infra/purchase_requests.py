@@ -72,6 +72,38 @@ def needs(con, by, item_id=None):
     return inventory_report.reorder_items(con, item_id)
 
 
+@dataclass(frozen=True)
+class OpenNeed:
+    """An earlier request that already lists the item; whether it was ever carried out is not recorded."""
+    number: str
+    day: str
+    qty: int
+    supplier: str
+
+
+def earlier_requests(con, by, item_ids, exclude_request_id=None) -> dict:
+    """Item id -> earlier requests listing it, newest first, from each request's last sealed revision.
+
+    The result is a warning only: it never reduces a need and never blocks saving.
+    """
+    users.require(con, by, VIEW, RequestError)
+    wanted = {_id(i) for i in item_ids}
+    if not wanted:
+        return {}
+    marks = ",".join("?" * len(wanted))
+    rows = con.execute(
+        f"SELECT l.item_id, r.request_id, r.request_date, l.qty, r.supplier_name "
+        f"FROM purchase_request_lines l JOIN purchase_request_revisions r ON r.id = l.revision_id "
+        f"WHERE r.sealed = 1 AND l.item_id IN ({marks}) AND r.revision_no = ("
+        f"SELECT max(v.revision_no) FROM purchase_request_revisions v WHERE v.request_id = r.request_id AND v.sealed = 1) "
+        f"AND r.request_id IS NOT ? ORDER BY r.request_date DESC, r.request_id DESC",
+        (*sorted(wanted), exclude_request_id)).fetchall()
+    found: dict = {}
+    for item_id, request_id, day, qty, supplier in rows:
+        found.setdefault(item_id, []).append(OpenNeed(f"PR-{request_id:06d}", day, qty, supplier))
+    return found
+
+
 def _current(con, request_id):
     return con.execute(
         "SELECT id,revision_no,request_date,supplier_id,supplier_name,notes FROM purchase_request_revisions "
