@@ -3,7 +3,7 @@ import uuid
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QBrush, QColor
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QPushButton, QSpinBox, QWidget
+from PySide6.QtWidgets import QComboBox, QFrame, QHBoxLayout, QPushButton, QScrollArea, QSpinBox, QWidget
 
 from morv.core import item_kinds, reorder_plan
 from morv.core.money import fmt
@@ -237,8 +237,16 @@ class ReorderListDialog(DocumentTableDialog):
             empty_text="لا توجد أصناف تحت حد الطلب", multiline_rows=True)
         self.detail = muted("")
         self.detail.setTextFormat(Qt.TextFormat.PlainText)
-        self.detail.setMinimumHeight(self.detail.fontMetrics().lineSpacing() * HEIGHT_LINES)
-        self.body.addWidget(self.detail)
+        self.detail.setWordWrap(True)
+        # Long details scroll inside a bounded area, so the table always keeps its rows on small screens.
+        self.detail_area = QScrollArea()
+        self.detail_area.setWidget(self.detail)
+        self.detail_area.setWidgetResizable(True)
+        self.detail_area.setFrameShape(QFrame.Shape.NoFrame)
+        line = self.detail.fontMetrics().lineSpacing()
+        self.detail_area.setMinimumHeight(line * 4)
+        self.detail_area.setMaximumHeight(line * HEIGHT_LINES)
+        self.body.addWidget(self.detail_area)
         if self.can_create:
             self.create_btn = self.add_footer("إنشاء طلب شراء", self.create_request, "إغلاق")
             self.create_btn.setAutoDefault(False)
