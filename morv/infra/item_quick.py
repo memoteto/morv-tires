@@ -24,7 +24,6 @@ class QuickSale:
     qty: int
     unit_price: int
     customer: str | None        # None unless the reader may show customer names
-    basis: str = ""             # the sale price's tax basis; empty for a sale without tax
 
 
 @dataclass(frozen=True)
@@ -65,12 +64,10 @@ def _spec(attrs: dict) -> str:
 def _last_sale(con: sqlite3.Connection, item_id: int, show_customer: bool) -> QuickSale | None:
     """Posted sales only: a return is its own document and never counts as a sale."""
     row = con.execute(
-        "SELECT s.number, s.sale_date, sl.qty, sl.unit_price, coalesce(c.name, 'عميل نقدي'), "
-        "CASE WHEN sl.tax_rate = 0 THEN '' WHEN s.prices_tax_inclusive = 1 THEN 'شامل الضريبة' "
-        "ELSE 'قبل الضريبة' END FROM sale_lines sl "
+        "SELECT s.number, s.sale_date, sl.qty, sl.unit_price, coalesce(c.name, 'عميل نقدي') FROM sale_lines sl "
         "JOIN sales s ON s.id = sl.sale_id LEFT JOIN customers c ON c.id = s.customer_id "
         "WHERE sl.item_id = ? ORDER BY s.sale_date DESC, s.id DESC, sl.line_no DESC LIMIT 1", (item_id,)).fetchone()
-    return QuickSale(*row[:4], row[4] if show_customer else None, row[5]) if row else None
+    return QuickSale(*row[:4], row[4] if show_customer else None) if row else None
 
 
 def _last_purchase(con: sqlite3.Connection, item_id: int) -> QuickPurchase | None:

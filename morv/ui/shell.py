@@ -501,7 +501,6 @@ class MainWindow(QMainWindow):
     def _detail_available_size(self) -> QSize:
         # Reserve the natural widths even while the detail host is hidden.
         layout = self._topbar_layout
-        layout.activate()                       # Measure a laid-out bar, never the empty one of a just-shown window
         available = layout.contentsRect().size()
         widgets = (self.title, self.search_button, self.alert_button)
         if self.license_button is not None:
@@ -533,7 +532,6 @@ class MainWindow(QMainWindow):
         if active is not None:
             active.set_header_host(self._detail_layout)
         self._topbar_layout.setStretch(0, 0 if active is not None else 1)
-        self._topbar_layout.activate()
         if restore_focus:
             focus.setFocus()
 

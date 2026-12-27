@@ -190,14 +190,12 @@ class PosDraftReviewTest(ShopFixture):
         from morv.ui.session import Session
         from morv.ui.widgets import dispose
         users.set_permission(self.con, self.admin, self.cashier.id, "sales.discount", True, 50)
-        users.set_permission(self.con, self.admin, self.cashier.id, "sales.trade_in", True, 150000)
         page = PosPage(Session(self.con, self.cashier))
         self.addCleanup(dispose, page, self.app)
         page.show()
         self.add(page, "battery", 1, disc="100.00")
-        old = page.add_old_row("battery")
-        old.unit_value.setText("200.00")
-        old.description.setText("قديمة")
+        page.old_battery.unit_value.setText("200.00")
+        page.old_battery.description.setText("قديمة")
         page.drafts.suspend()
         users.set_permission(self.con, self.admin, self.cashier.id, "sales.discount", False)
         users.set_permission(self.con, self.admin, self.cashier.id, "sales.trade_in", False)

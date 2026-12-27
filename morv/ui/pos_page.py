@@ -30,9 +30,9 @@ from morv.ui.party_search import (FoldableDetails, InvoiceCounters, PartyInfoStr
                                   create_party_from_search, party_field)
 from morv.ui.notifications import notify
 from morv.ui.qty_stepper import QtyStepper
-from morv.ui.trade_in_dialog import OldGoodsRow, ask_forgotten_old_battery
+from morv.ui.trade_in_dialog import OldGoodsRow, TradeInControl, ask_forgotten_old_battery
 from morv.ui.sales_presentation import POS_PAYMENT_LABELS, TIER_LABELS, tier_price
-from morv.ui.widgets import (InvoiceFooter, InvoiceTotal, ask, confirm_discard_invoice, chip, deferred_button, field_label, inline_field, ICON_MUTED, ICON_PRIMARY, kbd, kv_row, ltr_edit, muted, Notice, section_card, trail_icon)
+from morv.ui.widgets import (InvoiceFooter, InvoiceTotal, ask, confirm_discard_invoice, chip, deferred_button, field, field_label, ICON_MUTED, ICON_PRIMARY, kbd, kv_row, ltr_edit, muted, Notice, section_card, trail_icon)
 
 PAYMENT_HINTS = {"cash": "استلام نقدية وحساب الباقي", "card": "يلزم رقم الإيصال", "transfer": "يلزم رقم المرجع",
                  "wallet": "يلزم رقم المرجع", "credit": "على حساب العميل",
@@ -81,6 +81,7 @@ class PosPage(QWidget):
         header = self._build_header()
         root.addWidget(header)
         self.header_placement = HeaderPlacement(header, root)
+        root.addWidget(self.notice)
         primary = QWidget()
         primary_layout = self._build_right_column()
         primary_layout.setContentsMargins(0, 0, 0, 0)
@@ -167,8 +168,8 @@ class PosPage(QWidget):
         self.plate = ltr_edit("رقم اللوحة")
         trail_icon(self.plate, "car")
         self._invoice_grid = grid
-        self._customer_field = party_field(self.customer, "F4", required=False, inline=True)
-        self.tier_field = inline_field("فئة السعر", self.tier_combo, pad=0, locked=True)
+        self._customer_field = party_field(self.customer, "F4", required=False)
+        self.tier_field = field("فئة السعر", self.tier_combo, locked=True)
         grid.addWidget(self.tier_field, 0, 2)
         self._place_tier_field()
         primary = QWidget()
@@ -231,13 +232,21 @@ class PosPage(QWidget):
             ("#", "الصنف / الخدمة", "DOT", "الكمية", "السعر", "الخصم", "الإجمالي", ""), dot_column=True)
         self._rows_container = self._line_table.rows
         body.addWidget(self._line_table, 1)
-        self.old_rows: list[OldGoodsRow] = []       # Old goods are rows of this table, added on request
+        self.old_battery = OldGoodsRow(self._line_table, "battery")
+        self.old_tire = OldGoodsRow(self._line_table, "tire")
+        self.trade_in = TradeInControl(self._total_or_zero, self, extra_provider=self._old_row_items)
+        self.trade_in.changed.connect(self._on_trade_in_changed)
+        for row in self._old_rows():
+            row.changed.connect(self._on_old_goods_changed)
+        body.addWidget(self.trade_in)
 
         self.empty_label = muted("الفاتورة فارغة. ابحث عن صنف أو امسح الباركود.")
         self._rows_container.addWidget(self.empty_label)
         # Trailing stretch absorbs leftover height so rows stay pinned at the
         # top of the card instead of stretching/centering when there are few.
         self._rows_container.addStretch(1)
+        for row in self._old_rows():
+            self._rows_container.insertWidget(self._rows_container.count() - 1, row)
         return box
 
     def _build_left_column(self) -> QVBoxLayout:
@@ -282,18 +291,11 @@ class PosPage(QWidget):
         body.addWidget(self.before_tax_row)
         self.before_tax_row.setVisible(self._tax_enabled)
         self.tax_value = QLabel()
-        self.tax_row = kv_row("ضريبة القيمة المضافة", self.tax_value)
+        self.tax_row = kv_row("منها ضريبة القيمة المضافة", self.tax_value)
         self.tax_caption = self.tax_row.layout().itemAt(0).widget()
         body.addWidget(self.tax_row)
         self.tax_row.setVisible(self._tax_enabled)
-        self.old_value_label, self.old_due_label = QLabel(), QLabel()
-        self.old_row = kv_row("قديم مستلم", self.old_value_label)             # Shown only while old goods are received
-        self.old_due_row = kv_row("المطلوب سداده بعد القديم", self.old_due_label)
-        for old_row in (self.old_row, self.old_due_row):
-            body.addWidget(old_row)
-            old_row.setVisible(False)
-        self.summary_footer = InvoiceFooter(pair_actions=True)
-        self.summary_footer.set_notice(self.notice)      # warnings dock under the approval buttons
+        self.summary_footer = InvoiceFooter()
         footer = self.summary_footer.layout()
         self.total_box = InvoiceTotal(
             "الإجمالي النهائي", self._fill_exact_cash, compact=True)
@@ -307,12 +309,12 @@ class PosPage(QWidget):
         self.split_btn = QPushButton("تقسيم الدفع على وسيلتين")
         self.split_btn.setObjectName("link")
         self.split_btn.setCheckable(True)
-        self.method_row_box = QWidget()
-        method_row = QHBoxLayout(self.method_row_box)
-        self._method_layout = method_row
-        method_row.setContentsMargins(0, 0, 0, 0)
-        method_row.setSpacing(tokens.LAYOUT["form_permission_gap"])
-        method_row.addWidget(field_label("طريقة الدفع"))
+        label_row = QHBoxLayout()
+        label_row.addWidget(field_label("طريقة الدفع"))
+        label_row.addStretch(1)
+        label_row.addWidget(self.split_btn)
+        body.addLayout(label_row)
+        method_row = QHBoxLayout()
         self.pay1_method = self._method_combo(first_blank=False)
         self.pay1_method.setObjectName("payMethod")
         # Sized to its longest hint, it forced the payment column wide enough to clip the page at 1366px
@@ -321,15 +323,11 @@ class PosPage(QWidget):
         self.pay1_method.currentIndexChanged.connect(self._on_method_changed)
         method_row.addWidget(self.pay1_method, 1)
         method_row.addWidget(kbd("F8"))
-        body.addWidget(self.method_row_box)
-        split_row = self._split_row = QHBoxLayout()
-        split_row.addStretch(1)
-        split_row.addWidget(self.split_btn)
-        body.addLayout(split_row)
+        body.addLayout(method_row)
         pbox = QFrame()
         self.pay_box = pbox
         pbox.setObjectName("payBox")
-        pb = self._pay_layout = QVBoxLayout(pbox)
+        pb = QVBoxLayout(pbox)
         pb.setContentsMargins(12, 12, 12, 12)
         pb.setSpacing(10)
         self.cash_box = QWidget()
@@ -381,26 +379,20 @@ class PosPage(QWidget):
         body.addWidget(self.instalment_hint)
 
         self.split = QFrame()
-        sp = self._split_grid = QGridLayout(self.split)
+        sp = QGridLayout(self.split)
         sp.setContentsMargins(0, 0, 0, 0)
-        sp.setHorizontalSpacing(6)
-        sp.setVerticalSpacing(4)
         self.pay1_amount = ltr_edit("فارغ = المتبقي")
-        self.pay1_amount.setParent(self.split)          # Owned from the start; the grid places it when split is on
         self.pay2_method = self._method_combo(first_blank=True)
-        self.pay2_method.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        self.pay2_method.setMinimumContentsLength(8)
         self.pay2_amount = ltr_edit("فارغ = المتبقي")
         self.pay1_amount.textChanged.connect(self._refresh_change)
         self.pay2_amount.textChanged.connect(self._refresh_change)
         self.pay2_method.currentIndexChanged.connect(self._on_method_changed)
-        for column, title in enumerate(("الوسيلة", "المبلغ", "المرجع")):
-            sp.addWidget(field_label(title), 0, column)
-        sp.addWidget(self.pay2_method, 2, 0)
-        sp.addWidget(self.pay2_amount, 2, 1)
+        sp.addWidget(field("مبلغ الوسيلة الأولى", self.pay1_amount), 0, 0, 1, 2)
+        sp.addWidget(field("الوسيلة الثانية", self.pay2_method), 1, 0)
+        sp.addWidget(field("مبلغها", self.pay2_amount), 1, 1)
         self.split.setVisible(False)
         self.split_btn.toggled.connect(self._on_split_toggled)
-        body.insertWidget(body.indexOf(self._split_row) + 1, self.split)      # the rows sit right under the toggle
+        body.addWidget(self.split)
 
         self.post_btn = QPushButton("اعتماد وتحصيل")
         self.post_btn.setObjectName("primary")
@@ -409,13 +401,9 @@ class PosPage(QWidget):
         self.post_btn.setIcon(icons.icon("check", tokens.ICON_ON_PRIMARY, 18))
         self.post_btn.setProperty("shortcutBadge", True)
         inner = QHBoxLayout(self.post_btn)
-        inner.setContentsMargins(8, 0, 8, 0)
+        inner.setContentsMargins(16, 0, 16, 0)
         inner.addStretch(1)
-        badge = kbd("F9", on_primary=True)
-        inner.addWidget(badge)
-        # The centred label must never run under the shortcut badge, which sits on the button's edge.
-        self.post_btn.setMinimumWidth(self.post_btn.fontMetrics().horizontalAdvance(self.post_btn.text()) + 24
-                                      + 2 * (badge.sizeHint().width() + 8))
+        inner.addWidget(kbd("F9", on_primary=True))
         self.post_btn.clicked.connect(self.post)
         self.summary_footer.add_action(self.post_btn)
         self.post_print_btn = QPushButton("اعتماد وطباعة")
@@ -511,7 +499,7 @@ class PosPage(QWidget):
                 and users.permission_limit(self.session.con, self.session.user, old_goods.PERMISSION) != 0)
 
     def _old_goods_entry(self) -> tuple:
-        return OLD_GOODS_KEYWORD, "استلام قديم (بطارية أو إطار) من العميل", lambda: self.request_old_row()
+        return OLD_GOODS_KEYWORD, "استلام قديم (بطارية أو إطار) من العميل", lambda: self.trade_in.open_dialog()
 
     def _sync_trade_in_right(self) -> None:
         """Re-read the valuation right and cap so a manager's grant or revoke applies without a restart."""
@@ -519,10 +507,6 @@ class PosPage(QWidget):
         if allowed != self._can_trade_in:
             self._can_trade_in = allowed
             self.item_search.extra = self._old_goods_entry() if allowed else None
-        if not allowed:
-            for row in self._old_rows():          # A filled row stays to be cleared; the engine refuses the post
-                if row.is_empty():
-                    self._drop_old_row(row)
         self._place_old_goods_rows()
 
     def _focus_last_quantity(self) -> None:
@@ -616,36 +600,7 @@ class PosPage(QWidget):
         second = self.pay2_method.currentData() if self.split_btn.isChecked() else None
         return first, second if first != "installment" else None
 
-    def _place_split_rows(self, enabled: bool) -> None:
-        """Split payment shows one row per method (method, amount, reference); single payment keeps its layout."""
-        grid, box = self._split_grid, self._pay_layout
-        for widget in (self.pay1_method, self.pay1_amount, self.pay1_ref, self.pay2_ref):
-            for layout in (self._method_layout, grid, box):
-                layout.removeWidget(widget)
-        if enabled:
-            grid.addWidget(self.pay1_method, 1, 0)
-            grid.addWidget(self.pay1_amount, 1, 1)
-            grid.addWidget(self.pay1_ref, 1, 2)
-            grid.addWidget(self.pay2_ref, 2, 2)
-            grid.setColumnStretch(0, 3)
-            grid.setColumnStretch(1, 2)
-            grid.setColumnStretch(2, 2)
-            self.pay1_method.setMinimumContentsLength(8)
-            self.pay2_method.setMinimumContentsLength(8)
-            self.pay1_ref.setPlaceholderText("المرجع")
-            self.pay2_ref.setPlaceholderText("المرجع")
-        else:
-            self._method_layout.insertWidget(1, self.pay1_method, 1)
-            box.insertWidget(1, self.pay1_ref)
-            box.insertWidget(2, self.pay2_ref)
-            self.pay1_method.setMinimumContentsLength(14)
-            self.pay1_ref.setPlaceholderText("رقم الإيصال / المرجع")
-            self.pay2_ref.setPlaceholderText("مرجع الوسيلة الثانية")
-        self.method_row_box.setVisible(not enabled)
-        self.pay1_method.setToolTip("F8: التركيز على طريقة الدفع")
-
     def _on_split_toggled(self, enabled: bool) -> None:
-        self._place_split_rows(enabled)
         self.split.setVisible(enabled)
         if not enabled:
             self.pay2_method.blockSignals(True)
@@ -677,70 +632,34 @@ class PosPage(QWidget):
             self.notice.show_message("تغيّر المستحق بعد القديم؛ راجع مبالغ تقسيم الدفع.", "warn")
 
     def _old_rows(self) -> tuple:
-        return tuple(self.old_rows)
+        return self.old_battery, self.old_tire
 
     def _old_row_items(self) -> list:
         return [item for row in self._old_rows() for item in row.items()]
-
-    def _old_value(self) -> int:
-        """Value of everything received on the invoice; it settles part of the due, never the invoice total."""
-        return sum(item.value for item in self._old_row_items())
-
-    def add_old_row(self, category: str | None = None, *, focus: bool = True) -> OldGoodsRow | None:
-        """The one way to receive old goods: a new row in the items table, never forced onto the invoice."""
-        if not self._can_trade_in or len(self.old_rows) >= old_rules.MAX_LINES:
-            return None
-        category = category or "battery"             # Most old goods are batteries; the row's own box switches kind
-        row = OldGoodsRow(self._line_table, category)
-        row.changed.connect(self._on_old_goods_changed)
-        row.removed.connect(self._drop_old_row)
-        self.old_rows.append(row)
-        self._rows_container.insertWidget(self._rows_container.count() - 1, row)
-        if self._line_table.sale_tax_visible:       # The row joins the VAT column already shown on its siblings
-            self._line_table.set_sale_tax_visible(True, [(row, row.tax_label)])
-        self._place_old_goods_rows()
-        if focus:
-            row.unit_value.setFocus()
-        self._on_old_goods_changed()
-        return row
-
-    def request_old_row(self, category: str | None = None) -> OldGoodsRow | None:
-        """Both entries (the search action and the forgotten-battery answer) land here: no empty rows stack up."""
-        waiting = next((r for r in self._old_rows() if r.is_empty() and category in (None, r.category)), None)
-        if waiting is None:
-            return self.add_old_row(category)
-        waiting.unit_value.setFocus()
-        return waiting
-
-    def _drop_old_row(self, row: OldGoodsRow) -> None:
-        if row in self.old_rows:
-            self.old_rows.remove(row)
-            self._rows_container.removeWidget(row)
-            row.hide()                               # It stays painted until the deferred delete runs
-            row.deleteLater()
-            self._on_old_goods_changed()
 
     def _on_old_goods_changed(self) -> None:
         self._place_old_goods_rows()
         self._on_trade_in_changed()
 
     def _place_old_goods_rows(self) -> None:
-        """Keep each old-goods row under the last item of its kind, else at the end of the table."""
+        """Keep each old-goods row under the last item of its kind; shown once asked for or holding data."""
         container = self._rows_container
         for row in self._old_rows():
             lines = [r["widget"] for r in self._rows if r["kind"] == row.category]
             container.removeWidget(row)
             index = container.indexOf(lines[-1]) + 1 if lines else container.count() - 1
             container.insertWidget(index, row)
-            row.show()
+            # A filled row stays visible after a revoke so the cashier can clear it; the engine refuses the post.
+            row.setVisible((self._can_trade_in and bool(lines) and row.requested) or not row.is_empty())
         self._line_table.sync_columns()
 
     def _has_old_goods(self) -> bool:
-        return any(not row.is_empty() for row in self._old_rows())
+        return bool(self.trade_in.items) or any(not row.is_empty() for row in self._old_rows())
 
     def _clear_old_goods(self) -> None:
+        self.trade_in.clear()
         for row in self._old_rows():
-            self._drop_old_row(row)
+            row.clear()
 
     def _on_method_changed(self, *_args) -> None:
         first, second = self._selected_methods()
@@ -769,7 +688,7 @@ class PosPage(QWidget):
         self.cash_box.setVisible(cash)
         self.pay1_ref.setVisible(ref1)
         self.pay2_ref.setVisible(ref2)
-        self.pay_box.setVisible(cash or ((ref1 or ref2) and not self.split_btn.isChecked()))
+        self.pay_box.setVisible(cash or ref1 or ref2)
         self.split_btn.setVisible(not on_instalments and self._sales_options.can_split)
         self.instalment_hint.setVisible(on_instalments)
         self.post_btn.setText("اعتماد البيع الآجل" if first == "credit" and second is None
@@ -861,15 +780,7 @@ class PosPage(QWidget):
 
         dot_btn = dot_pick_dialog.opener_button("—")
         dot_btn.setEnabled(False)
-        dot_cell = dot_btn
-        if kind == "battery":            # the DOT cell of a battery also hosts its optional warranty button
-            dot_cell = QWidget()
-            dot_layout = QVBoxLayout(dot_cell)      # stacked: both fit the narrow DOT column unclipped
-            dot_layout.setContentsMargins(0, 0, 0, 0)
-            dot_layout.setSpacing(2)
-            dot_layout.addWidget(dot_btn)
-            dot_btn.hide()
-        h.addWidget(dot_cell, 0, Qt.AlignmentFlag.AlignTop)
+        h.addWidget(dot_btn, 0, Qt.AlignmentFlag.AlignTop)
 
         qty_spin = QSpinBox()
         qty_spin.setRange(1, 100000)
@@ -915,7 +826,7 @@ class PosPage(QWidget):
               "dot_btn": dot_btn, "lot": None, "lot_id": None, "reason": None, "name_lbl": name_lbl,
               "auto_price": price_edit.text(), "warranty": []}
         if kind == "battery":
-            warranty_dialogs.attach_row_button(self, row, dot_layout)
+            warranty_dialogs.attach_row_button(self, row, iv)
         dot_btn.clicked.connect(lambda _=False, rw=row: self._pick_lot(rw))
         # Settling on every keystroke would rewrite a number while it is still being typed.
         qty_spin.editingFinished.connect(lambda: self._settle(item_id))
@@ -1036,8 +947,6 @@ class PosPage(QWidget):
         btn.setText(ltr(dot) if dot else "—")
         btn.setEnabled(lot is not None and has_dot)
         btn.setToolTip("اختيار دفعة DOT" if btn.isEnabled() else "")
-        if row["kind"] == "battery":     # without a usable DOT the cell holds the warranty button alone
-            btn.setVisible(btn.isEnabled())
 
     def _row_stock(self, row: dict) -> tuple[list, dict, int | None]:
         """Lots, what is still free for this row after the rows above it, and the automatic batch."""
@@ -1217,7 +1126,8 @@ class PosPage(QWidget):
         self.subtotal_label.setText(ltr(fmt(self.subtotal_minor())))
         self.subtotal_row.setVisible(self._has_discount())
         if enabled:
-            self.tax_caption.setText("ضريبة القيمة المضافة")
+            self.tax_caption.setText("منها ضريبة القيمة المضافة" if self.tax_inclusive.isChecked()
+                                     else "ضريبة القيمة المضافة")
             try:
                 discount = parse_money(self.invoice_disc.text() or "0")
                 if self._rows:
@@ -1261,7 +1171,7 @@ class PosPage(QWidget):
         self._refresh_change()
 
     def _payment_parts(self, total: int) -> list[tuple]:
-        total -= self._old_value()      # old goods settle part of the due; the invoice total is unchanged
+        total -= self.trade_in.value()      # old goods settle part of the due; the invoice total is unchanged
         first, second = self._selected_methods()
         if first == "installment" or not self.split_btn.isChecked():
             return [(first, total)]
@@ -1316,20 +1226,8 @@ class PosPage(QWidget):
         self.credit_hint.setText(f"حد الائتمان: {ltr(fmt(customer.credit_limit))} · المديونية: {ltr(fmt(debt))}"
                                  f"\nالمتاح: {ltr(fmt(available))} ج.م")
 
-    def _refresh_old_summary(self) -> None:
-        """State the value received and what is still due, so the old rows never hide the amount to collect."""
-        value = self._old_value()
-        for row in (self.old_row, self.old_due_row):
-            row.setVisible(value > 0)
-        if value > 0:
-            self.old_value_label.setText(ltr(fmt(value)))
-            try:
-                self.old_due_label.setText(ltr(fmt(max(self.total_minor() - value, 0))))
-            except (MoneyError, SaleError, sales_rules.SaleRuleError):
-                self.old_due_label.setText("—")
-
     def _refresh_change(self, *_args) -> None:
-        self._refresh_old_summary()
+        self.trade_in.refresh()
         try:
             due = self._cash_due()
         except (MoneyError, SaleError, sales_rules.SaleRuleError):
@@ -1414,7 +1312,7 @@ class PosPage(QWidget):
         except old_rules.OldGoodsError as e:
             self._fail(f"تحقق من المدخلات: {e}")
             return
-        old_items = row_items
+        old_items = [*self.trade_in.items, *row_items]
         if not self._old_battery_settled(old_items):
             return
         try:
@@ -1462,8 +1360,8 @@ class PosPage(QWidget):
         else:
             on_instalments = self.pay1_method.currentData() == "installment"
             sale_id = self.posted.id
-            received = self._old_value()
-            warranty_failure = warranty_dialogs.record_posted(self.session, sale_id, warranty_plan, self._request_key)
+            received = self.trade_in.value()
+            warranty_failure = warranty_dialogs.record_posted(self.session, sale_id, warranty_plan)
             self._reset_after_post()
             if warranty_failure:
                 self.notice.show_message(warranty_failure, "warn")
@@ -1490,7 +1388,9 @@ class PosPage(QWidget):
             return True
         answer = ask_forgotten_old_battery(self)
         if answer == "register" and self._can_trade_in:
-            self.request_old_row("battery")
+            self.old_battery.request()
+            self._place_old_goods_rows()
+            self.old_battery.unit_value.setFocus()
         elif answer == "register":
             # Asking never grants valuation: the sale waits until a manager or an authorised user records the old goods.
             self.notice.show_message("تقييم القديم للمدير فقط؛ لا يُعتمد البيع حتى يسجّله مدير أو مستخدم مخوّل بالتقييم.",

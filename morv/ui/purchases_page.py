@@ -6,7 +6,7 @@ from datetime import date
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QFrame, QHBoxLayout,
+    QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout,
     QLabel, QLineEdit, QPushButton,
     QSpinBox, QStackedWidget, QTabWidget, QVBoxLayout, QWidget,
 )
@@ -37,7 +37,7 @@ from morv.ui.notifications import notify, route_message
 from morv.ui.qty_stepper import QtyStepper
 from morv.ui.purchase_return_dialogs import PurchaseReturnDialog, SupplierReturnsDialog
 from morv.ui.purchase_vat import PurchaseVatDetails, VAT_MODES, invoice_vat_control
-from morv.ui.widgets import (DateEdit, InvoiceFooter, InvoiceTotal, chip, confirm_discard_invoice, deferred_button, field, ICON_MUTED, inline_field, kv_row, ltr_edit, muted, muted_icon, Notice, primary_button, section_card)
+from morv.ui.widgets import (DateEdit, InvoiceFooter, InvoiceTotal, chip, confirm_discard_invoice, deferred_button, field, ICON_MUTED, kv_row, ltr_edit, muted, muted_icon, Notice, primary_button, section_card)
 
 
 
@@ -361,6 +361,7 @@ class PurchaseForm(QWidget):
         header = self._header()
         root.addWidget(header)
         self.header_placement = HeaderPlacement(header, root)
+        root.addWidget(self.notice)
 
         # Shared adaptive invoice columns
         primary = QWidget()
@@ -397,7 +398,7 @@ class PurchaseForm(QWidget):
             "تفاصيل الفاتورة والملاحظة", self._extra_summary_text, stretches=(2, 2, 3))
         self.extra_toggle = self.extra_box.toggle
         self.extra_summary = self.extra_box.summary
-        self.party_tabs = PartyTabs(head, "المورد والفاتورة", party_field(self.sup_search, inline=True), self.extra_box)
+        self.party_tabs = PartyTabs(head, "المورد والفاتورة", party_field(self.sup_search), self.extra_box)
         head.addWidget(self.entry_no)
         head.addWidget(self.recv_date)
         self.counters = InvoiceCounters()
@@ -471,11 +472,11 @@ class PurchaseForm(QWidget):
 
         # Invoice discount: amount-or-percent, same pattern as the per-line discount.
         disc_field, self.disc_edit, self.disc_unit_btn = _amount_or_percent_row()
-        sbody.addWidget(inline_field("الخصم", disc_field))
+        sbody.addWidget(field("الخصم", disc_field))
 
         # Shipping amount + allocation basis (qty/value/manual, per P01).
         self.ship = ltr_edit("0.00")
-        sbody.addWidget(inline_field("نقل وتحميل", self.ship))
+        sbody.addWidget(field("نقل وتحميل", self.ship))
         basis_labels = {"qty": "بالكمية", "value": "بالقيمة", "manual": "توزيع يدوي"}
         self.freight_basis = QComboBox()
         for basis in FREIGHT_BASES:
@@ -484,8 +485,7 @@ class PurchaseForm(QWidget):
         self.freight_basis_field.hide()
         sbody.addWidget(self.freight_basis_field)
 
-        self.summary_footer = InvoiceFooter(pair_actions=True)
-        self.summary_footer.set_notice(self.notice)      # warnings dock under the approval button
+        self.summary_footer = InvoiceFooter()
         footer = self.summary_footer.layout()
         self._preview_payable: int | None = None
         self.total_box = InvoiceTotal("إجمالي الفاتورة", self._fill_exact_payment, compact=True)
@@ -496,6 +496,8 @@ class PurchaseForm(QWidget):
         footer.addWidget(self.total_box)
 
         # Payment row
+        pay_grid = QGridLayout()
+        pay_grid.setHorizontalSpacing(10)
         self.paid = ltr_edit("0.00")
         self.pay_method = QComboBox()
         # Keeps the approved summary column width regardless of the account names.
@@ -507,8 +509,9 @@ class PurchaseForm(QWidget):
             for locked in (self.paid, self.pay_method):
                 locked.setEnabled(False)
                 locked.setToolTip("الدفع عند الشراء يتطلب صلاحية الخزينة")
-        sbody.addWidget(inline_field("مدفوع الآن", self.paid))
-        sbody.addWidget(inline_field("طريقة الدفع", self.pay_method))
+        pay_grid.addWidget(field("مدفوع الآن", self.paid), 0, 0)
+        pay_grid.addWidget(field("من", self.pay_method), 0, 1)
+        sbody.addLayout(pay_grid)
 
         self._rem_lbl = QLabel()
         self._rem_lbl.setObjectName("fieldLabel")
