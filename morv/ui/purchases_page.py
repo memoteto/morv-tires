@@ -6,7 +6,7 @@ from datetime import date
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout,
+    QComboBox, QDialog, QFrame, QHBoxLayout,
     QLabel, QLineEdit, QPushButton,
     QSpinBox, QStackedWidget, QTabWidget, QVBoxLayout, QWidget,
 )
@@ -37,7 +37,7 @@ from morv.ui.notifications import notify, route_message
 from morv.ui.qty_stepper import QtyStepper
 from morv.ui.purchase_return_dialogs import PurchaseReturnDialog, SupplierReturnsDialog
 from morv.ui.purchase_vat import PurchaseVatDetails, VAT_MODES, invoice_vat_control
-from morv.ui.widgets import (DateEdit, InvoiceFooter, InvoiceTotal, chip, confirm_discard_invoice, deferred_button, field, ICON_MUTED, kv_row, ltr_edit, muted, muted_icon, Notice, primary_button, section_card)
+from morv.ui.widgets import (DateEdit, InvoiceFooter, InvoiceTotal, chip, confirm_discard_invoice, deferred_button, field, ICON_MUTED, inline_field, kv_row, ltr_edit, muted, muted_icon, Notice, primary_button, section_card)
 
 
 
@@ -472,11 +472,11 @@ class PurchaseForm(QWidget):
 
         # Invoice discount: amount-or-percent, same pattern as the per-line discount.
         disc_field, self.disc_edit, self.disc_unit_btn = _amount_or_percent_row()
-        sbody.addWidget(field("الخصم", disc_field))
+        sbody.addWidget(inline_field("الخصم", disc_field))
 
         # Shipping amount + allocation basis (qty/value/manual, per P01).
         self.ship = ltr_edit("0.00")
-        sbody.addWidget(field("نقل وتحميل", self.ship))
+        sbody.addWidget(inline_field("نقل وتحميل", self.ship))
         basis_labels = {"qty": "بالكمية", "value": "بالقيمة", "manual": "توزيع يدوي"}
         self.freight_basis = QComboBox()
         for basis in FREIGHT_BASES:
@@ -496,8 +496,6 @@ class PurchaseForm(QWidget):
         footer.addWidget(self.total_box)
 
         # Payment row
-        pay_grid = QGridLayout()
-        pay_grid.setHorizontalSpacing(10)
         self.paid = ltr_edit("0.00")
         self.pay_method = QComboBox()
         # Keeps the approved summary column width regardless of the account names.
@@ -509,9 +507,8 @@ class PurchaseForm(QWidget):
             for locked in (self.paid, self.pay_method):
                 locked.setEnabled(False)
                 locked.setToolTip("الدفع عند الشراء يتطلب صلاحية الخزينة")
-        pay_grid.addWidget(field("مدفوع الآن", self.paid), 0, 0)
-        pay_grid.addWidget(field("من", self.pay_method), 0, 1)
-        sbody.addLayout(pay_grid)
+        sbody.addWidget(inline_field("مدفوع الآن", self.paid))
+        sbody.addWidget(inline_field("طريقة الدفع", self.pay_method))
 
         self._rem_lbl = QLabel()
         self._rem_lbl.setObjectName("fieldLabel")

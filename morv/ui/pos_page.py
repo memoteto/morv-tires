@@ -309,12 +309,9 @@ class PosPage(QWidget):
         self.split_btn = QPushButton("تقسيم الدفع على وسيلتين")
         self.split_btn.setObjectName("link")
         self.split_btn.setCheckable(True)
-        label_row = QHBoxLayout()
-        label_row.addWidget(field_label("طريقة الدفع"))
-        label_row.addStretch(1)
-        label_row.addWidget(self.split_btn)
-        body.addLayout(label_row)
         method_row = QHBoxLayout()
+        method_row.setSpacing(tokens.LAYOUT["form_permission_gap"])
+        method_row.addWidget(field_label("طريقة الدفع"))
         self.pay1_method = self._method_combo(first_blank=False)
         self.pay1_method.setObjectName("payMethod")
         # Sized to its longest hint, it forced the payment column wide enough to clip the page at 1366px
@@ -324,6 +321,10 @@ class PosPage(QWidget):
         method_row.addWidget(self.pay1_method, 1)
         method_row.addWidget(kbd("F8"))
         body.addLayout(method_row)
+        split_row = QHBoxLayout()
+        split_row.addStretch(1)
+        split_row.addWidget(self.split_btn)
+        body.addLayout(split_row)
         pbox = QFrame()
         self.pay_box = pbox
         pbox.setObjectName("payBox")
@@ -780,7 +781,15 @@ class PosPage(QWidget):
 
         dot_btn = dot_pick_dialog.opener_button("—")
         dot_btn.setEnabled(False)
-        h.addWidget(dot_btn, 0, Qt.AlignmentFlag.AlignTop)
+        dot_cell = dot_btn
+        if kind == "battery":            # the DOT cell of a battery also hosts its optional warranty button
+            dot_cell = QWidget()
+            dot_layout = QVBoxLayout(dot_cell)      # stacked: both fit the narrow DOT column unclipped
+            dot_layout.setContentsMargins(0, 0, 0, 0)
+            dot_layout.setSpacing(2)
+            dot_layout.addWidget(dot_btn)
+            dot_btn.hide()
+        h.addWidget(dot_cell, 0, Qt.AlignmentFlag.AlignTop)
 
         qty_spin = QSpinBox()
         qty_spin.setRange(1, 100000)
@@ -826,7 +835,7 @@ class PosPage(QWidget):
               "dot_btn": dot_btn, "lot": None, "lot_id": None, "reason": None, "name_lbl": name_lbl,
               "auto_price": price_edit.text(), "warranty": []}
         if kind == "battery":
-            warranty_dialogs.attach_row_button(self, row, iv)
+            warranty_dialogs.attach_row_button(self, row, dot_layout)
         dot_btn.clicked.connect(lambda _=False, rw=row: self._pick_lot(rw))
         # Settling on every keystroke would rewrite a number while it is still being typed.
         qty_spin.editingFinished.connect(lambda: self._settle(item_id))
@@ -947,6 +956,8 @@ class PosPage(QWidget):
         btn.setText(ltr(dot) if dot else "—")
         btn.setEnabled(lot is not None and has_dot)
         btn.setToolTip("اختيار دفعة DOT" if btn.isEnabled() else "")
+        if row["kind"] == "battery":     # without a usable DOT the cell holds the warranty button alone
+            btn.setVisible(btn.isEnabled())
 
     def _row_stock(self, row: dict) -> tuple[list, dict, int | None]:
         """Lots, what is still free for this row after the rows above it, and the automatic batch."""

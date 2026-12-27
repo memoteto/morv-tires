@@ -326,6 +326,19 @@ def field(title: str, widget: QWidget, locked: bool = False) -> Field:
     return w
 
 
+def inline_field(title: str, widget: QWidget, *, pad: int = 2) -> Field:
+    """A label beside its input on one row, matching the summary's key-value rows."""
+    w = Field(widget)
+    h = QHBoxLayout(w)
+    h.setContentsMargins(0, pad, 0, pad)
+    h.setSpacing(tokens.LAYOUT["form_permission_gap"])
+    label = field_label(title)
+    label.setWordWrap(False)
+    h.addWidget(label)
+    h.addWidget(widget, 1)
+    return w
+
+
 def ro_field(title: str, text: str, is_ltr: bool = False) -> QWidget:
     """A field() for a locked display value, boxed like an input so it doesn't read as plain text."""
     e = ltr_edit() if is_ltr else QLineEdit()

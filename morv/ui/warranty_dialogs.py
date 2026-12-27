@@ -1,9 +1,9 @@
 """Battery warranty UI: serial entry dialog, POS row hooks, search screen and the return panel."""
 from datetime import date
 
-from PySide6.QtCore import QEvent, QObject, QTimer, Qt, Signal
+from PySide6.QtCore import QTimer, Qt, Signal
 from PySide6.QtGui import QBrush, QColor
-from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 from morv.core.text import ltr
 from morv.infra import warranties
@@ -145,60 +145,14 @@ class WarrantyEntryDialog(Modal):
 
 
 # ---------- POS rows ----------
-class _ButtonPlacement(QObject):
-    """The button sits beside the name while the cell keeps a readable name; a narrower cell puts it below.
-
-    When the whole name fits on one line the button follows it directly; a longer name keeps the cell's width.
-    """
-
-    MIN_NAME = 120
-
-    def __init__(self, cell: QWidget, name_row, column, button: QPushButton, name_label: QLabel):
-        super().__init__(cell)
-        self.cell, self.name_row, self.column, self.button, self.label = cell, name_row, column, button, name_label
-        self.filler = QWidget()
-        self.filler.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
-        self.state = None
-        cell.installEventFilter(self)
-        self.place()
-
-    def eventFilter(self, watched, event):
-        if watched is self.cell and event.type() == QEvent.Type.Resize:
-            self.place()
-        return False
-
-    def place(self) -> None:
-        gap = self.name_row.spacing()
-        room = self.cell.width() >= self.button.sizeHint().width() + gap + self.MIN_NAME
-        natural = self.label.fontMetrics().horizontalAdvance(self.label.text()) + self.label.contentsMargins().left() + 4
-        snug = room and self.cell.width() >= natural + self.button.sizeHint().width() + 2 * gap + 16
-        state = (room, snug, natural if snug else None)
-        if state == self.state:
-            return
-        self.state = state
-        for widget in (self.button, self.filler):
-            self.name_row.removeWidget(widget)
-            self.column.removeWidget(widget)
-        self.filler.setParent(None)
-        self.label.setMaximumWidth(natural if snug else 16777215)
-        if room:
-            self.name_row.addWidget(self.button, 0)
-            if snug:
-                self.name_row.addWidget(self.filler, 1)
-        else:
-            self.column.addWidget(self.button, 0, Qt.AlignmentFlag.AlignLeading)
-
-
-def attach_row_button(page, row: dict, layout) -> None:
-    """Optional per-row warranty button of a battery line, beside its name when room allows."""
+def attach_row_button(page, row: dict, cell_layout) -> None:
+    """Optional per-row warranty button of a battery line, in the row's DOT cell."""
     button = QPushButton("ضمان")
     button.setObjectName("link")
     button.setToolTip("ضمان وأرقام تسلسلية للبطارية (اختياري)")
     button.clicked.connect(lambda _=False: edit_row(page, row))
     row["warranty_btn"] = button
-    name_cell = layout.itemAt(0).widget()      # keep the name cell as tall as the field beside it
-    name_cell.setMinimumHeight(row["price_edit"].sizeHint().height())
-    _ButtonPlacement(layout.parentWidget(), name_cell.layout(), layout, button, row["name_lbl"])
+    cell_layout.addWidget(button)
 
 
 def set_row_entries(row: dict, entries) -> None:

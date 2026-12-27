@@ -487,18 +487,26 @@ class WarrantyLayoutTest(WarrantyUiFixture):
                     self.assertTrue(dlg.post_btn.isVisibleTo(dlg), info)
         theme.apply(self.app, dark=False)
 
-    def test_the_pos_row_button_sits_beside_the_battery_name_at_laptop_width(self):
-        from PySide6.QtCore import QPoint
-        from PySide6.QtWidgets import QLabel
-        form = self.page(1100, 700)
-        battery = self.add(form, "BT-A")
-        form.show()
-        self.app.processEvents()
-        button = battery["warranty_btn"]
-        label = next(w for w in battery["widget"].findChildren(QLabel) if "BT-A" in w.text())
-        top = lambda w: w.mapTo(form, QPoint(0, 0)).y()
-        centre = top(button) + button.height() // 2
-        self.assertTrue(top(label) <= centre <= top(label) + label.height(), "the button shares the name's line")
+    def test_the_warranty_button_lives_in_the_dot_cell_and_never_hides_the_name_or_the_dot(self):
+        for width in (1100, 1500):
+            with self.subTest(width=width):
+                form = self.page(width, 700)
+                battery = self.add(form, "BT-A")
+                form.show()
+                self.app.processEvents()
+                cell = battery["widget"]._invoice_cells[2]
+                button, dot = battery["warranty_btn"], battery["dot_btn"]
+                self.assertIs(button.parentWidget(), cell)
+                self.assertTrue(button.isVisibleTo(form))
+                self.assertFalse(dot.isVisibleTo(form), "no usable DOT: the cell shows the warranty alone")
+                self.assertTrue(battery["name_lbl"].isVisibleTo(form))
+                self.assertNotIn(button.text(), battery["name_lbl"].text())
+                form._show_dot(battery, 1, True, "2424")          # a real DOT: both stay available, not clipped
+                self.app.processEvents()
+                self.app.processEvents()
+                self.assertTrue(dot.isVisibleTo(form) and button.isVisibleTo(form))
+                self.assertGreaterEqual(cell.width(), max(dot.sizeHint().width(), button.sizeHint().width()))
+                self.assertFalse(dot.geometry().intersects(button.geometry()), (dot.geometry(), button.geometry(), cell.size()))
 
     def test_the_pos_row_button_exists_only_for_batteries_and_fits_the_row(self):
         form = self.page(1024, 640)

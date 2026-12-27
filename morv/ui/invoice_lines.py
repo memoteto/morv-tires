@@ -323,7 +323,10 @@ class InvoiceLineTable(QWidget):
         elif self.sale_tax_visible:
             labels += (cells[5 + self.lead],)
         if self.lead:
-            labels += (cells[2],)                    # The DOT button keeps the height of the price field
+            dot_cell = cells[2]
+            if dot_cell.layout() is not None:        # a cell hosting DOT and warranty grows; only the DOT button is fixed
+                dot_cell = dot_cell.layout().itemAt(0).widget()
+            labels += (dot_cell,)                    # The DOT button keeps the height of the price field
         for label in labels:
             if label.minimumHeight() != height or label.maximumHeight() != height:
                 label.setFixedHeight(height)
