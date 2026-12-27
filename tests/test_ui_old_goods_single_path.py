@@ -75,9 +75,10 @@ class OldGoodsSinglePathTest(ShopFixture):
         self.invoice(page)
         pos_drafts.restore(page, self.legacy(page))
         self.assertEqual([(i.category, i.qty, i.value) for i in page._old_row_items()],
-                         [("battery", 2, 20000), ("tire", 1, 1001), ("tire", 2, 1500)])
+                         [("battery", 2, 20000), ("tire", 2, 668), ("tire", 1, 333), ("tire", 2, 1500)])
         self.assertEqual(page._old_value(), 22501)
-        self.assertEqual(page.old_rows[1].description.text(), "إطار 205 × 3")  # an odd total stays exact, count kept
+        self.assertEqual(sum(i.qty for i in page._old_row_items() if i.description == "إطار 205"), 3)
+        self.assertEqual([r.description.text() for r in page.old_rows[1:3]], ["إطار 205"] * 2)   # text never altered
         again = pos_drafts.capture(page)
         self.assertIn("rows", again["old"])
         self.assertNotIn("items", again["old"])                            # saved again in the one shape
@@ -92,8 +93,8 @@ class OldGoodsSinglePathTest(ShopFixture):
         self.addCleanup(dispose, other, self.app)
         other.show()
         self.invoice(other)
-        for category, text, qty, unit in (("battery", "بطارية قديمة", "2", "100.00"), ("tire", "إطار 205 × 3", "1", "10.01"),
-                                          ("tire", "إطار صف", "2", "7.50")):
+        for category, text, qty, unit in (("battery", "بطارية قديمة", "2", "100.00"), ("tire", "إطار 205", "2", "3.34"),
+                                          ("tire", "إطار 205", "1", "3.33"), ("tire", "إطار صف", "2", "7.50")):
             row = other.add_old_row(category)
             row.description.setText(text)
             row.qty.setText(qty)
@@ -110,8 +111,50 @@ class OldGoodsSinglePathTest(ShopFixture):
         page.post()
         self.assertIsNotNone(page.posted, page.notice.text())
         self.assertEqual((posted_signature(self.con), self.con.execute(TRADE_ROWS).fetchall()), expected)
-        self.assertEqual(self.con.execute("SELECT count(*) FROM sale_trade_ins").fetchone()[0], 3)   # none received twice
+        self.assertEqual(self.con.execute("SELECT count(*) FROM sale_trade_ins").fetchone()[0], 4)   # none received twice
         self.assertEqual(page.old_rows, [])
+
+    def odd_legacy(self, page, *lines):
+        payload = copy.deepcopy(pos_drafts.capture(page))
+        payload["old"] = {"items": [{"category": "tire", "description": d, "qty": q, "value": v} for d, q, v in lines],
+                          "battery": {"description": "", "qty": "1", "unit": ""},
+                          "tire": {"description": "", "qty": "1", "unit": ""}}
+        return payload
+
+    def test_an_odd_total_keeps_the_real_piece_count_and_exact_value_through_posting_resale_and_reversal(self):
+        from morv.infra import old_goods
+        page = self.page()
+        self.invoice(page)
+        pos_drafts.restore(page, self.odd_legacy(page, ("إطار 205", 3, 1001), ("إطار 195", 7, 1000), ("إطار 185", 5, 7)))
+        self.assertEqual([(i.description, i.qty, i.value) for i in page._old_row_items()],
+                         [("إطار 205", 2, 668), ("إطار 205", 1, 333), ("إطار 195", 6, 858), ("إطار 195", 1, 142),
+                          ("إطار 185", 2, 4), ("إطار 185", 3, 3)])
+        pos_drafts.restore(page, pos_drafts.capture(page))                 # resuming again changes nothing
+        self.assertEqual(len(page.old_rows), 6)
+        page.pay1_received.setText("2979.92")
+        page.post()
+        self.assertIsNotNone(page.posted, page.notice.text())
+        con = self.con
+        recorded = con.execute("SELECT description, sum(qty), sum(value) FROM sale_trade_ins GROUP BY description "
+                               "ORDER BY description").fetchall()
+        self.assertEqual(recorded, [("إطار 185", 5, 7), ("إطار 195", 7, 1000), ("إطار 205", 3, 1001)])
+        held = old_goods.stock(con)
+        self.assertEqual((sum(r.qty for r in held), old_goods.stock_value(con)), (15, 2008))
+        debit, credit = con.execute("SELECT sum(debit), sum(credit) FROM journal_lines").fetchone()
+        self.assertEqual(debit, credit)
+        sold = old_goods.sell(con, self.admin, request_key="odd-resale-001", method="cash",
+                              lines=[(r.id, r.qty, r.value + 500) for r in held])
+        self.assertEqual(sold.cost_total, 2008)                             # the cost is the recorded value, no drift
+        self.assertEqual(old_goods.stock(con), [])
+        old_goods.reverse_sale(con, self.admin, request_key="odd-reverse-01", sale_id=sold.id, reason="اختبار العكس")
+        back = old_goods.stock(con)
+        self.assertEqual((sum(r.qty for r in back), old_goods.stock_value(con)), (15, 2008))
+        self.assertEqual(con.execute("SELECT count(*) FROM sale_trade_ins").fetchone()[0], 6)
+
+    def test_the_delete_button_names_the_old_item_not_a_line(self):
+        page = self.page()
+        row = page.add_old_row("battery")
+        self.assertEqual(row.clear_btn.toolTip(), "حذف صنف القديم")
 
     def test_an_unreadable_old_draft_is_refused_whole_before_any_widget_changes(self):
         page = self.page()

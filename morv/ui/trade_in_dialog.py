@@ -131,7 +131,7 @@ class OldGoodsRow(QFrame):
         self.clear_btn.setFlat(True)
         self.clear_btn.setIcon(icons.icon("trash", ICON_MUTED, 16))
         self.clear_btn.setFixedSize(30, 30)
-        self.clear_btn.setToolTip("حذف سطر القديم")
+        self.clear_btn.setToolTip("حذف صنف القديم")
         h.addWidget(self.clear_btn, 0, top)
         line_table.register_sale_row(self, self.tax_label)
         self._invoice_blank_cells = (dot_cell, discount_cell)

@@ -1,7 +1,7 @@
 """Invoice header simplification and customer lookup regression tests."""
 from morv.core.text import norm_ar
 from tests.qt_app import require_qt
-from tests.test_ui_notice_docking import NoticeDockingTest
+from tests import test_ui_notice_docking          # the module, not the class: a class here is discovered twice
 from tests.test_ui_pos_customer_lookup import PosFixture
 
 
@@ -97,8 +97,8 @@ class InvoiceHeaderTest(PosFixture):
 class PartyRowLayoutTest(PosFixture):
     """The customer and supplier label sit beside their search box, and the data card is spread evenly."""
 
-    open_page = NoticeDockingTest.open_page                  # the real window, so the themed sizes are the real ones
-    settle = NoticeDockingTest.settle
+    open_page = test_ui_notice_docking.NoticeDockingTest.open_page                  # the real window, so the themed sizes are the real ones
+    settle = test_ui_notice_docking.NoticeDockingTest.settle
 
     def measure(self, page, field, search):
         from PySide6.QtCore import QPoint

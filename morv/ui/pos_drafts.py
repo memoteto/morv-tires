@@ -3,7 +3,7 @@ from PySide6.QtCore import QSignalBlocker
 
 from morv.core import item_kinds
 from morv.core import old_goods as old_rules
-from morv.core.money import MoneyError, fmt, parse_money
+from morv.core.money import MoneyError, allocate, fmt, parse_money
 from morv.core.text import ltr
 from morv.infra import customer_receipts, customers, items, lot_prices, sales, settings, users
 from morv.ui import warranty_dialogs
@@ -78,6 +78,12 @@ def _parse_old(raw) -> dict:
             "qty": as_text(raw.get("qty"), 10), "unit": as_text(raw.get("unit"), 30)}
 
 
+def _pieces_by_value(qty: int, value: int) -> list[tuple[int, int]]:
+    """(unit value, pieces) pairs: exact count and total, rounding spread by the central allocator."""
+    shares = allocate([1] * qty, value)
+    return [(unit, shares.count(unit)) for unit in sorted(set(shares), reverse=True)]
+
+
 def _legacy_old(old: dict) -> list:
     """Drafts saved before old goods became table rows: dialog lines plus the two fixed rows, now all rows."""
     rows = []
@@ -87,10 +93,9 @@ def _legacy_old(old: dict) -> list:
             as_whole(raw.get("value"), 0, 10**12)
         need(category in old_rules.CATEGORIES)
         description = as_text(raw.get("description"), 120)
-        if value % qty:                             # The row holds a unit value; keep the exact total as one piece
-            description, qty = f"{description} × {qty}"[:120], 1
-        rows.append({"category": category, "description": description, "qty": str(qty),
-                     "unit": money_text(value // qty)})
+        for unit, pieces in _pieces_by_value(qty, value):
+            rows.append({"category": category, "description": description, "qty": str(pieces),
+                         "unit": money_text(unit)})
     for category in ("battery", "tire"):
         saved = _parse_old({**as_map(old.get(category)), "category": category})
         if saved["description"].strip() or saved["unit"].strip() or saved["qty"].strip() not in ("", "1"):
