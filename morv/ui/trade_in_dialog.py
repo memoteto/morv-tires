@@ -100,7 +100,6 @@ class OldGoodsRow(QFrame):
         self.number = muted("")
         h.addWidget(self.number, 0, top)
         self.kind = QComboBox()                          # The kind is chosen here, in the row itself
-        self.kind.setObjectName("oldGoodsKind")
         self.kind.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
         for key, texts in self.TEXTS.items():
             self.kind.addItem(texts[1], key)
