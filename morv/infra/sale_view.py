@@ -119,7 +119,7 @@ def customer_stats(con: sqlite3.Connection, customer_id: int) -> tuple[int, str 
 
 
 def _warranty_nos(con: sqlite3.Connection, sale_id: int, line_no: int) -> tuple[tuple, tuple]:
-    """(all numbers, returned numbers): a return closes a warranty but never removes it from the invoice's record."""
+    """(all numbers, returned numbers); a return closes a warranty but the invoice record keeps it."""
     if not warranties.numbered(con):
         return (), ()
     rows = con.execute(

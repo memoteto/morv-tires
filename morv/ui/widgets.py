@@ -4,7 +4,7 @@ import re
 from PySide6.QtCore import QDate, QEvent, QLocale, QModelIndex, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap, QPalette, QStandardItem, QStandardItemModel, QTextCharFormat
 from PySide6.QtWidgets import (QApplication, QCalendarWidget, QCompleter, QDateEdit, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout, QLineEdit,
-                               QMenu, QPlainTextEdit, QPushButton, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableView, QToolButton, QVBoxLayout,
+                               QMenu, QPlainTextEdit, QPushButton, QSizePolicy, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableView, QToolButton, QVBoxLayout,
                                QWidget)
 
 from morv.core.money import to_latin
@@ -115,7 +115,22 @@ class InvoiceFooter(QFrame):
         """Persistent messages dock under the actions: nothing above them moves or is covered."""
         self._notice = notice
         self.layout().addWidget(notice, self.layout().rowCount(), 0)
+        notice.dock_single_line()
+        notice._apply_wanted()                  # Joining a layout shows a widget: an empty message must stay hidden
         self._place(self._horizontal)
+
+    def notice_room(self) -> int:
+        """Height the docked message needs (with its gap) when it shows; 0 without one."""
+        return self._notice.slot_height() + self.layout().spacing() if self._notice is not None else 0
+
+    def notice_shown(self) -> bool:
+        return self._notice is not None and not self._notice.isHidden()
+
+    def reserve_notice(self, on: bool) -> None:
+        """Hold the message slot open when the layout cannot grow, so a message never moves anything."""
+        if self._notice is not None:
+            self._notice.reserve(on)
+            self.updateGeometry()
 
     def _widgets(self):
         layout = self.layout()
@@ -836,20 +851,89 @@ def set_financial_difference(label: QLabel, difference: int | None, text: str) -
 
 
 class Notice(QLabel):
+    """A persistent message; docked under invoice actions it is one fixed line with a details dialog."""
+
     def __init__(self):
         super().__init__()
         self.setWordWrap(True)
         self.setObjectName("noticeError")
         self._wanted = False
+        self._single = False
+        self._full = ""
         self.hide()
+
+    def dock_single_line(self) -> None:
+        self._single = True
+        self.setWordWrap(False)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self._fit_height()
+
+    def _fit_height(self) -> None:
+        """One line of the current font and theme padding: measured, never a fixed pixel count."""
+        probe = QLabel("ا" if not self._full else "ا")
+        probe.setObjectName(self.objectName())
+        probe.ensurePolished()
+        self.setFixedHeight(max(probe.sizeHint().height(), self.fontMetrics().height() + 2))
+        probe.deleteLater()
+
+    def slot_height(self) -> int:
+        return self.height() if self._single else 0
+
+    def reserve(self, on: bool) -> None:
+        """Keep the slot while hidden, so showing a message moves nothing."""
+        policy = self.sizePolicy()
+        if policy.retainSizeWhenHidden() != on:
+            policy.setRetainSizeWhenHidden(on)
+            self.setSizePolicy(policy)
+            if self.parentWidget() is not None and self.parentWidget().layout() is not None:
+                self.parentWidget().layout().invalidate()
+
+    def text(self) -> str:
+        """The whole message, even while a docked one shows an elided line."""
+        return self._full if self._single else super().text()
+
+    def is_elided(self) -> bool:
+        return self._single and bool(self._full) and QLabel.text(self) != self._full
 
     def show_message(self, text: str, level: str = "error") -> None:
         self.setObjectName({"error": "noticeError", "success": "noticeSuccess", "warn": "noticeWarn"}[level])
         self.style().unpolish(self)
         self.style().polish(self)
-        self.setText(text)
+        self._full = text
         self._wanted = bool(text)
+        self._show_text()
         self._apply_wanted()
+
+    def _show_text(self) -> None:
+        if self._single and self._full:
+            self.setText(self.fontMetrics().elidedText(self._full, Qt.TextElideMode.ElideRight,
+                                                       max(0, self.width() - 26)))
+            self.setToolTip(self._full)
+        else:
+            self.setText(self._full)
+            self.setToolTip("")
+
+    def show_details(self) -> None:
+        if self._full:
+            from morv.ui import modal
+            modal.Message("تفاصيل الرسالة", self._full, self.window(),
+                          error=self.objectName() == "noticeError").exec()
+
+    def mouseReleaseEvent(self, event) -> None:
+        super().mouseReleaseEvent(event)
+        if self.is_elided() and event.button() == Qt.MouseButton.LeftButton:
+            self.show_details()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if self._single and self._full:
+            self._show_text()
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if self._single and event.type() in (QEvent.Type.FontChange, QEvent.Type.StyleChange):
+            self._fit_height()
 
     def _apply_wanted(self) -> None:
         # A parentless widget turned visible is a native top-level window, which flashes a title bar on screen
