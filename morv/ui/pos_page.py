@@ -1375,7 +1375,7 @@ class PosPage(QWidget):
             on_instalments = self.pay1_method.currentData() == "installment"
             sale_id = self.posted.id
             received = self.trade_in.value()
-            warranty_failure = warranty_dialogs.record_posted(self.session, sale_id, warranty_plan)
+            warranty_failure = warranty_dialogs.record_posted(self.session, sale_id, warranty_plan, self._request_key)
             self._reset_after_post()
             if warranty_failure:
                 self.notice.show_message(warranty_failure, "warn")

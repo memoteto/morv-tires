@@ -365,6 +365,9 @@ def sale_document(sale, shop) -> print_doc.Document:
     lines = []
     for line in sale.lines:
         detail = line.tax_label if sale.tax_enabled else ""
+        if line.warranty_nos:
+            numbers = "، ".join(line.warranty_nos)
+            detail = f"{detail} · ضمان {numbers}" if detail else f"ضمان {numbers}"
         lines.append(print_doc.Line(
             line.item_name, detail, str(line.qty), line.unit_price,
             line.net_total if sale.tax_enabled else line.qty * line.unit_price,

@@ -1,4 +1,5 @@
 """Battery warranty UI: serial entry dialog, POS row hooks, search screen and the return panel."""
+import uuid
 from datetime import date
 
 from PySide6.QtCore import QTimer, Qt, Signal
@@ -35,7 +36,7 @@ def replace_choices(con, customer_id) -> list[tuple[int, str]]:
 
 
 class WarrantyEntryDialog(Modal):
-    """One serial per unit with shared dates, terms and source; the item's months are only a suggestion."""
+    """One warranty per ticked unit: internal number made on posting, maker serial optional."""
 
     def __init__(self, con, *, item_name, capacity, sale_day, months=None, existing=(), others=(),
                  choices=(), parent=None):
@@ -44,7 +45,8 @@ class WarrantyEntryDialog(Modal):
         self.entries: list[dict] | None = None
         self._accepted = bool(existing) and existing[0].get("source") == "item"
         shown = min(capacity, MAX_UNITS)
-        hint = f"{item_name} — الكمية {ltr(str(capacity))}. كل البيانات اختيارية؛ الوحدة بلا رقم تسلسلي لا يُسجَّل لها ضمان."
+        hint = (f"{item_name} — الكمية {ltr(str(capacity))}. اختر الوحدات التي يُسجَّل لها ضمان؛ رقم الضمان "
+                "الداخلي يُولَّد تلقائيًا عند اعتماد الفاتورة، والرقم التسلسلي للمصنّع اختياري.")
         self.body.addWidget(muted(hint, plain=True))
         self.start, self.end = DateEdit(optional=True, allow_future=True), DateEdit(optional=True, allow_future=True)
         self.amount = QSpinBox()
@@ -81,10 +83,17 @@ class WarrantyEntryDialog(Modal):
         self.terms.setPlaceholderText("شروط الضمان (اختياري)")
         self.body.addWidget(field("شروط الضمان", self.terms))
         self.serials: list[QLineEdit] = []
+        self.units: list[QCheckBox] = []
         self.replaces: list[QComboBox | None] = []
-        for _ in range(shown):
+        for number in range(1, shown + 1):
             line = QHBoxLayout()
-            edit = ltr_edit("الرقم التسلسلي (اختياري)")
+            unit = QCheckBox(f"وحدة {ltr(str(number))}" if shown > 1 else "ضمان")
+            unit.setChecked(True)
+            self.units.append(unit)
+            line.addWidget(unit)
+            edit = ltr_edit("الرقم التسلسلي للمصنّع (اختياري)")
+            edit.setEnabled(True)
+            unit.toggled.connect(edit.setEnabled)
             self.serials.append(edit)
             line.addWidget(edit, 1)
             combo = None
@@ -94,10 +103,14 @@ class WarrantyEntryDialog(Modal):
                 for wid, label in choices:
                     combo.addItem(f"يستبدل {label}", wid)
                 line.addWidget(combo, 1)
+                unit.toggled.connect(combo.setEnabled)
             self.replaces.append(combo)
             self.body.addLayout(line)
         if capacity > shown:
             self.body.addWidget(muted(f"يظهر أول {ltr(str(shown))} وحدة؛ أكمل الباقي من الفاتورة لاحقًا."))
+        if existing:
+            for unit in self.units[len(existing):]:
+                unit.setChecked(False)         # only the units already recorded stay ticked when reopening
         for i, entry in enumerate(existing):
             if i >= shown:
                 break
@@ -115,7 +128,7 @@ class WarrantyEntryDialog(Modal):
         self.add_footer("اعتماد", self.save)
 
     def _set_amount_limit(self) -> None:
-        self.amount.setMaximum({"day": 3650, "month": 120, "year": 10}.get(self.unit.currentData(), 0))
+        self.amount.setMaximum(warranties.MAX_DURATION.get(self.unit.currentData(), 0))
 
     def _custom(self) -> bool:
         return self.unit.currentData() == "custom"
@@ -127,7 +140,13 @@ class WarrantyEntryDialog(Modal):
 
     def _recalc(self, *_args) -> None:
         """A duration (or a new start) rewrites the end date; a custom period leaves both dates alone."""
-        if self._busy or self._custom() or not self.amount.value() or not self.start.text():
+        if self._busy or self._custom():
+            return
+        if not self.amount.value() or not self.start.text():
+            if self.end.text():                       # a cleared duration leaves no stale end date behind
+                self._busy = True
+                self.end.setText("")
+                self._busy = False
             return
         try:
             end = warranties.end_for(self.start.text(), self.amount.value(), self.unit.currentData())
@@ -154,6 +173,8 @@ class WarrantyEntryDialog(Modal):
             self.unit.setCurrentIndex(self.unit.findData(found[1]))
             self._set_amount_limit()
             self.amount.setValue(found[0])
+            if self.amount.value() != found[0]:       # never show a different duration than the dates hold
+                self.unit.setCurrentIndex(self.unit.findData("custom"))
         self.amount.setEnabled(not self._custom())
         self._busy = False
 
@@ -173,14 +194,14 @@ class WarrantyEntryDialog(Modal):
         self.notice.show_message("")
 
     def save(self) -> None:
-        typed = [(i, e.text().strip()) for i, e in enumerate(self.serials) if e.text().strip()]
+        typed = [(i, self.serials[i].text().strip()) for i, unit in enumerate(self.units) if unit.isChecked()]
         if not typed:
             self.entries = []
             self.accept()
             return
         start, end = self.start.text(), self.end.text()
         if not start or not end:
-            self.notice.show_message("حدّد بداية الضمان ونهايته، أو امسح الأرقام التسلسلية.")
+            self.notice.show_message("حدّد بداية الضمان ونهايته، أو ألغِ اختيار الوحدات.")
             return
         if start < self.sale_day:
             self.notice.show_message("بداية الضمان قبل تاريخ الفاتورة")
@@ -254,7 +275,7 @@ def plan_for_post(con, rows, sale_day: str) -> tuple[list, str | None]:
             continue
         label = f"الصنف {line_no} ({row['name']})"
         if len(entries) > row["qty_spin"].value():
-            return [], f"{label}: عدد الأرقام التسلسلية أكبر من الكمية؛ عدّل الضمان أو الكمية."
+            return [], f"{label}: عدد وحدات الضمان أكبر من الكمية؛ عدّل الضمان أو الكمية."
         try:
             shaped = warranties.check(con, [*taken, *as_entries(entries)])
         except WarrantyError as exc:
@@ -266,12 +287,14 @@ def plan_for_post(con, rows, sale_day: str) -> tuple[list, str | None]:
     return plan, None
 
 
-def record_posted(session, sale_id: int, plan: list) -> str | None:
-    """Record after the sale posted; a failure never undoes the sale and comes back as a notice."""
+def record_posted(session, sale_id: int, plan: list, record_key: str | None = None) -> str | None:
+    """Record after the sale posted; a failure never undoes the sale and comes back as a notice.
+
+    The invoice's own request key makes a repeated approval find these rows again instead of recording twice."""
     if not plan:
         return None
     try:
-        warranties.record_sale(session.con, session.user, sale_id=sale_id, per_line=dict(plan))
+        warranties.record_sale(session.con, session.user, sale_id=sale_id, per_line=dict(plan), record_key=record_key)
     except WarrantyError as exc:
         reason = str(exc)
     except Exception:
@@ -279,9 +302,10 @@ def record_posted(session, sale_id: int, plan: list) -> str | None:
         reason = "خطأ غير متوقع"
     else:
         return None
-    serials = "، ".join(ltr(e.serial) for _line, entries in plan for e in entries)
-    return (f"رُحِّلت الفاتورة لكن لم يُسجَّل الضمان ({reason}). الأرقام التسلسلية: {serials}. "
-            "سجّله من الفاتورة في قائمة فواتير البيع.")
+    entered = [e for _line, entries in plan for e in entries]
+    serials = "، ".join(ltr(e.serial) for e in entered if e.serial)
+    detail = f"وحدات الضمان: {ltr(str(len(entered)))}" + (f". الأرقام التسلسلية: {serials}" if serials else "")
+    return f"رُحِّلت الفاتورة لكن لم يُسجَّل الضمان ({reason}). {detail}. سجّله من الفاتورة في قائمة فواتير البيع."
 
 
 # ---------- Register on an existing invoice ----------
@@ -301,7 +325,7 @@ def register_for_sale(parent, session, sale_id: int) -> int:
                 continue
             try:
                 warranties.record_sale(con, session.user, sale_id=sale_id,
-                                       per_line={ln.line_no: as_entries(dialog.entries)})
+                                       per_line={ln.line_no: as_entries(dialog.entries)}, record_key=uuid.uuid4().hex)
             except WarrantyError as exc:
                 from morv.ui.widgets import info
                 info(parent, "تسجيل الضمان", str(exc), error=True)
@@ -315,7 +339,7 @@ def register_for_sale(parent, session, sale_id: int) -> int:
 # ---------- Search screen ----------
 class _FoundModel(TupleModel):
     def data(self, index, role=Qt.ItemDataRole.DisplayRole):
-        if index.isValid() and index.column() == 7 and role == Qt.ItemDataRole.ForegroundRole:
+        if index.isValid() and index.column() == 8 and role == Qt.ItemDataRole.ForegroundRole:
             return QBrush(QColor(theme.current_colors()[STATUS_TONE[self.rows[index.row()].status]]))
         return super().data(index, role)
 
@@ -329,7 +353,7 @@ class WarrantySearchDialog(DocumentTableDialog):
         super().__init__("الضمان", parent)
         self.session = session
         self.search = QLineEdit()
-        self.search.setPlaceholderText("رقم الفاتورة أو الرقم التسلسلي أو موبايل العميل أو اسمه")
+        self.search.setPlaceholderText("رقم الضمان أو الرقم التسلسلي للمصنّع أو رقم الفاتورة أو موبايل العميل أو اسمه")
         self.search.setClearButtonEnabled(True)
         self.search.addAction(icons.icon("fa6-magnifying-glass", tokens.ICON_MUTED, 16),
                               QLineEdit.ActionPosition.LeadingPosition)
@@ -337,12 +361,14 @@ class WarrantySearchDialog(DocumentTableDialog):
         self.note = muted("")
         self.body.addWidget(self.note)
         self.model = _FoundModel([
-            ("الرقم التسلسلي", lambda f: ltr(f.serial)), ("الصنف", lambda f: f.item),
+            ("رقم الضمان", lambda f: ltr(f.warranty_no)),
+            ("الرقم التسلسلي للمصنّع", lambda f: ltr(f.maker_serial) if f.maker_serial else "—"),
+            ("الصنف", lambda f: f.item),
             ("الفاتورة", lambda f: ltr(f.invoice)), ("العميل", lambda f: f.customer or "—"),
             ("البداية", lambda f: ltr(f.start_date)), ("النهاية", lambda f: ltr(f.end_date)),
             ("الشروط", lambda f: f.terms or "—"), ("الحالة", lambda f: STATUS_LABELS[f.status]),
             ("المصدر", lambda f: SOURCE_LABELS.get(f.source, f.source))])
-        self.view = self.read_only_table(self.model, self.body, {0: 2, 1: 3, 2: 2, 3: 2, 4: 2, 5: 2, 6: 3, 7: 2, 8: 2})
+        self.view = self.read_only_table(self.model, self.body, {0: 2, 1: 2, 2: 3, 3: 2, 4: 2, 5: 2, 6: 2, 7: 3, 8: 2, 9: 2})
         status_row = QHBoxLayout()
         self.status_chip = chip("")
         self.status_chip.hide()
@@ -362,7 +388,7 @@ class WarrantySearchDialog(DocumentTableDialog):
         found = warranties.search(self.session.con, text) if text else []
         self.model.reset_rows(found)
         self.status_chip.hide()
-        self.note.setText("اكتب رقم الفاتورة أو الرقم التسلسلي أو الموبايل للبحث." if not text else
+        self.note.setText("اكتب رقم الضمان أو الرقم التسلسلي أو رقم الفاتورة أو الموبايل للبحث." if not text else
                           f"{ltr(str(len(found)))} ضمان" if found else
                           "لا توجد ضمانات مطابقة. لتسجيل ضمان لفاتورة افتحها من قائمة الفواتير واختر «تسجيل الضمان».")
 
@@ -388,16 +414,17 @@ class ReturnWarranties(QWidget):
         self._sold = {r.sale_line_id: r for r in rows}
         self._open = warranties.open_for_lines(con, self._sold)
         self._quantities: dict[int, int] = {}
-        self.model = TupleModel([("الرقم التسلسلي", lambda w: ltr(w[2])),
+        self.model = TupleModel([("رقم الضمان", lambda w: ltr(w[2])),
+                                 ("الرقم التسلسلي للمصنّع", lambda w: ltr(w[3]) if w[3] else "—"),
                                  ("الصنف", lambda w: self._sold[w[1]].item_name)])
         self.model.checked_ids = set()
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        title = QLabel("ضمان البطاريات المرتجعة: حدّد الأرقام التسلسلية المستردة")
+        title = QLabel("ضمان البطاريات المرتجعة: حدّد أرقام الضمان المستردة")
         title.setObjectName("cardTitle")
         layout.addWidget(title)
         from morv.ui.summary_widgets import read_only_table
-        self.view = read_only_table(self.model, layout, {0: 2, 1: 4})
+        self.view = read_only_table(self.model, layout, {0: 2, 1: 2, 2: 4})
         self.view.setMaximumHeight(tokens.LAYOUT["document_table_min"] + 3 * tokens.LAYOUT["adaptive_table_row_min"])
         self._confirm = {}
         for line_id in sorted({w[1] for w in self._open}):

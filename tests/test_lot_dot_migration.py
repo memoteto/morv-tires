@@ -31,7 +31,7 @@ class LotDotMigrationTest(unittest.TestCase):
         before = {t: tuple(con.execute(f"SELECT * FROM {t} ORDER BY id")) for t in tables}
         with self.assertRaises(sqlite3.DatabaseError):
             con.execute("UPDATE stock_lots SET dot='2324', mfg_key=2423")
-        migrate(con, migrations)
+        migrate(con, [m for m in migrations if m.version <= target.version])
         self.assertEqual(current_version(con), target.version)
         self.assertEqual({t: tuple(con.execute(f"SELECT * FROM {t} ORDER BY id")) for t in tables}, before)
         with self.assertRaises(sqlite3.DatabaseError):

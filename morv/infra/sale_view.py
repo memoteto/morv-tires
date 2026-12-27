@@ -2,7 +2,7 @@
 import sqlite3
 from dataclasses import dataclass
 from morv.core.money import fmt
-from morv.infra import customer_receipts, items, old_goods
+from morv.infra import customer_receipts, items, old_goods, warranties
 
 
 
@@ -19,6 +19,7 @@ class SaleLineView:
     tax_rate: int = 0
     tax_amount: int = 0
     prices_tax_inclusive: bool = False
+    warranty_nos: tuple = ()        # internal numbers of the line's open warranties, for printing
 
     @property
     def tax_label(self) -> str:
@@ -116,6 +117,15 @@ def customer_stats(con: sqlite3.Connection, customer_id: int) -> tuple[int, str 
     return r[0], r[1]
 
 
+def _warranty_nos(con: sqlite3.Connection, sale_id: int, line_no: int) -> tuple:
+    if not warranties.numbered(con):
+        return ()
+    return tuple(r[0] for r in con.execute(
+        "SELECT w.warranty_no FROM battery_warranties w JOIN sale_lines l ON l.id = w.sale_line_id "
+        "WHERE l.sale_id=? AND l.line_no=? AND w.closed_return_id IS NULL AND w.warranty_no IS NOT NULL ORDER BY w.id",
+        (sale_id, line_no)))
+
+
 def get_sale(con: sqlite3.Connection, sale_id: int) -> SaleView:
     h = con.execute(
         "SELECT s.id, s.number, coalesce(c.name, 'عميل نقدي'), s.sale_date, s.subtotal, s.line_discount, "
@@ -136,7 +146,8 @@ def get_sale(con: sqlite3.Connection, sale_id: int) -> SaleView:
     rets = con.execute("SELECT number, return_date, total, reason, refund_method FROM sale_returns "
                        "WHERE sale_id=? ORDER BY id", (sale_id,)).fetchall()
     return SaleView(*h[:10], payments=tuple(pays),
-                    lines=tuple(SaleLineView(*r[:10], prices_tax_inclusive=bool(r[10])) for r in lines),
+                    lines=tuple(SaleLineView(*r[:10], prices_tax_inclusive=bool(r[10]),
+                                             warranty_nos=_warranty_nos(con, sale_id, r[0])) for r in lines),
                     returned=sum(r[2] for r in rets), returns=tuple(rets),
                     tax_enabled=bool(h[10]), prices_tax_inclusive=bool(h[11]), tax_total=h[12],
                     customer_mobile=h[13], customer_address=h[14], customer_tax_id=h[15],

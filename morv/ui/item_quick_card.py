@@ -72,7 +72,6 @@ class ItemQuickCard(QFrame):
         self.setObjectName("card")
         self.setWindowFlags(Qt.WindowType.ToolTip)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
-        self.setLayoutDirection(page.layoutDirection())      # a tool window starts left-to-right otherwise
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         self._scroll = QScrollArea()
@@ -132,9 +131,11 @@ class ItemQuickCard(QFrame):
         lay.setContentsMargins(14, 12, 14, 12)
         lay.setSpacing(8)
         lay.addWidget(_text(data.name, name="cardTitle"))
-        facts = " · ".join(part for part in (ltr(data.code), ltr(data.spec) if data.spec else "", data.brand,
-                                             data.brand_country, data.origin) if part)
-        lay.addWidget(muted(facts))
+        lay.addWidget(muted(" · ".join(part for part in (ltr(data.code), ltr(data.spec) if data.spec else "")
+                                       if part)))
+        origin = self._origin(data)
+        if origin is not None:
+            lay.addLayout(origin)
         if data.on_hand is not None:
             self._add_stock(lay, data)
         lay.addLayout(self._prices(data))
@@ -148,6 +149,22 @@ class ItemQuickCard(QFrame):
                                 purchase.supplier if purchase else None, purchase.basis if purchase else ""))
         lay.addStretch(1)
         return body
+
+    @staticmethod
+    def _origin(data: item_quick.QuickItem) -> QGridLayout | None:
+        """Brand, the brand's country and the country of manufacture, each under its own label."""
+        facts = [(label, value) for label, value in (("الماركة", data.brand), ("بلد العلامة", data.brand_country),
+                                                      ("بلد التصنيع", data.origin)) if value]
+        if not facts:
+            return None
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(12)
+        grid.setVerticalSpacing(1)
+        for column, (label, value) in enumerate(facts):
+            grid.addWidget(_cell(label, name="fieldLabel", align=START), 0, column)
+            grid.addWidget(_cell(value, align=START), 1, column)
+            grid.setColumnStretch(column, 1)
+        return grid
 
     @staticmethod
     def _add_stock(lay: QVBoxLayout, data: item_quick.QuickItem) -> None:

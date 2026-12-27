@@ -134,6 +134,55 @@ class WarrantiesTest(unittest.TestCase):
         warranties.record(self.con, self.cashier, sale_line_id=later,
                           entries=[Entry("E-1", "2026-12-10", "2027-12-10", "", "manual")])
 
+    def test_each_unit_gets_a_unique_internal_number_without_any_maker_serial(self):
+        sale, line = self.sell(qty=3)
+        before = self.accounting()
+        ids = warranties.record(self.con, self.cashier, sale_line_id=line,
+                                entries=[self.entry(""), self.entry("  "), self.entry("mk-77")])
+        self.assertEqual(len(set(ids)), 3)
+        rows = self.con.execute("SELECT warranty_no, maker_serial, serial FROM battery_warranties ORDER BY id").fetchall()
+        self.assertEqual([r[0] for r in rows], ["WR-000001", "WR-000002", "WR-000003"])
+        self.assertEqual([r[1] for r in rows], [None, None, "MK-77"])         # the maker's serial stays separate
+        self.assertEqual([r[2] for r in rows], ["WR-000001", "WR-000002", "MK-77"])
+        found = warranties.search(self.con, "wr-000002", today="2026-12-01")          # by internal number
+        self.assertEqual((len(found), found[0].warranty_no, found[0].maker_serial), (1, "WR-000002", ""))
+        by_maker = warranties.search(self.con, "mk-77", today="2026-12-01")           # by maker serial
+        self.assertEqual((by_maker[0].warranty_no, by_maker[0].maker_serial), ("WR-000003", "MK-77"))
+        self.assertEqual([f.warranty_no for f in warranties.for_sale(self.con, sale.id)],
+                         ["WR-000001", "WR-000002", "WR-000003"])
+        self.assertEqual(self.accounting(), before)
+        self.assertEqual(self.con.execute("SELECT count(DISTINCT warranty_no) FROM battery_warranties").fetchone()[0], 3)
+
+    def test_a_retried_posting_finds_its_own_rows_instead_of_recording_twice(self):
+        sale, line = self.sell(qty=2)
+        entries = [self.entry(""), self.entry("")]
+        first = warranties.record_sale(self.con, self.cashier, sale_id=sale.id, per_line={1: entries}, record_key="k1")
+        again = warranties.record_sale(self.con, self.cashier, sale_id=sale.id, per_line={1: entries}, record_key="k1")
+        self.assertEqual(first, again)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM battery_warranties").fetchone()[0], 2)
+        with self.assertRaises(WarrantyError):                     # another attempt cannot exceed the quantity
+            warranties.record_sale(self.con, self.cashier, sale_id=sale.id, per_line={1: [self.entry("")]},
+                                   record_key="k2")
+        self.assertEqual(self.con.execute("SELECT count(*) FROM battery_warranties").fetchone()[0], 2)
+
+    def test_a_repeated_maker_serial_is_still_refused_but_blank_ones_never_collide(self):
+        _sale, line = self.sell(qty=3)
+        with self.assertRaises(WarrantyError):
+            warranties.record(self.con, self.cashier, sale_line_id=line, entries=[self.entry("dup-1"), self.entry("dup-1")])
+        warranties.record(self.con, self.cashier, sale_line_id=line, entries=[self.entry(""), self.entry("")])
+        self.assertEqual(self.con.execute("SELECT count(*) FROM battery_warranties").fetchone()[0], 2)
+
+    def test_numbers_cannot_be_changed_or_left_out_and_a_return_still_closes_by_number(self):
+        _sale, line = self.sell(qty=1)
+        (wid,) = warranties.record(self.con, self.cashier, sale_line_id=line, entries=[self.entry("")])
+        for column, value in (("warranty_no", "WR-999999"), ("maker_serial", "X-1"), ("unit_no", 5)):
+            with self.assertRaises(sqlite3.DatabaseError):
+                self.con.execute(f"UPDATE battery_warranties SET {column}=?, closed_return_id=NULL WHERE id=?", (value, wid))
+        with self.assertRaises(sqlite3.DatabaseError):
+            self.con.execute("INSERT INTO battery_warranties (sale_line_id, serial, start_date, end_date, source) "
+                             "VALUES (?, 'NO-NUM', '2026-11-10', '2027-11-10', 'manual')", (line,))
+        self.assertEqual(warranties.open_for_lines(self.con, [line]), [(wid, line, "WR-000001", "")])
+
     def test_duration_rules_for_days_month_ends_and_leap_years(self):
         end = warranties.end_for
         self.assertEqual(end("2026-12-31", 1, "day"), "2027-01-01")          # days add exactly, across a year
@@ -155,6 +204,8 @@ class WarrantiesTest(unittest.TestCase):
         self.assertEqual(back("2026-01-15", "2026-07-15"), (6, "month"))
         self.assertEqual(back("2026-01-31", "2026-02-28"), (1, "month"))
         self.assertEqual(back("2026-01-01", "2026-01-11"), (10, "day"))
+        self.assertEqual(back("2026-03-15", "2037-03-15"), (11, "year"))                 # beyond ten years still maps
+        self.assertIsNone(back("2026-03-15", "2150-03-16"))                               # past every limit: custom
         self.assertIsNone(back("2026-01-01", "2026-01-01"))
         self.assertIsNone(back("2026-01-02", "2026-01-01"))
 

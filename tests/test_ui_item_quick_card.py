@@ -85,7 +85,8 @@ class ItemQuickCardTest(PosFixture):
         self.assertTrue(search.hasFocus())
         self.assertTrue(page._item_popup.isVisible())
         text = self.card_text(card)
-        for expected in ("إطار كارت", "برند", "اليابان", "تايلاند", "205/55R16", "2424", "2324"):
+        for expected in ("إطار كارت", "برند", "اليابان", "تايلاند", "205/55R16", "2424", "2324",
+                         "الماركة", "بلد العلامة", "بلد التصنيع"):      # every value keeps its own label
             self.assertIn(expected, text)
         self.assertEqual(self.snapshot(), before)
         self.assertEqual(page._rows, [])

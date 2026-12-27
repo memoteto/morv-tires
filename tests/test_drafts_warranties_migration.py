@@ -81,3 +81,25 @@ class BackupRestoreTest(test_backup_crypto._Device):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WarrantyNumbersUpgradeTest(unittest.TestCase):
+    def test_existing_warranties_get_numbers_and_keep_their_serial_as_the_maker_serial(self):
+        temp = tempfile.TemporaryDirectory(prefix="morv_mig85_")
+        self.addCleanup(temp.cleanup)
+        con = open_db(Path(temp.name) / "old.db", create=True)
+        self.addCleanup(con.close)
+        migrations = load_migrations()
+        target = next(m for m in migrations if m.name == "warranty_numbers")
+        migrate(con, [m for m in migrations if m.version < target.version])
+        admin = users.create_user(con, None, "mg_admin", "مدير", "Admin12345", "manager")
+        _sale, line = buy_and_sell(con, admin)
+        con.execute("INSERT INTO battery_warranties (sale_line_id, serial, start_date, end_date, source, user_id) "
+                    "VALUES (?, 'OLD-001', '2026-11-02', '2027-11-02', 'manual', ?)", (line, admin.id))
+        con.execute("INSERT INTO battery_warranties (sale_line_id, serial, start_date, end_date, source, user_id) "
+                    "VALUES (?, 'OLD-002', '2026-11-02', '2027-11-02', 'manual', ?)", (line, admin.id))
+        self.assertEqual(migrate(con, [m for m in migrations if m.version <= target.version]), [target.version])
+        rows = con.execute("SELECT warranty_no, maker_serial, serial FROM battery_warranties ORDER BY id").fetchall()
+        self.assertEqual(rows, [("WR-000001", "OLD-001", "OLD-001"), ("WR-000002", "OLD-002", "OLD-002")])
+        found = warranties.search(con, "wr-000002")
+        self.assertEqual((found[0].warranty_no, found[0].maker_serial), ("WR-000002", "OLD-002"))
