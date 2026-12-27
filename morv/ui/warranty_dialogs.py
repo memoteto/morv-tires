@@ -3,7 +3,7 @@ from datetime import date
 
 from PySide6.QtCore import QTimer, Qt, Signal
 from PySide6.QtGui import QBrush, QColor
-from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSpinBox, QVBoxLayout, QWidget
 
 from morv.core.text import ltr
 from morv.infra import warranties
@@ -18,6 +18,7 @@ from morv.ui.widgets import DateEdit, chip, field, ltr_edit, muted
 MAX_UNITS = 50      # serial boxes one dialog shows; more units are completed from the invoice later
 STATUS_LABELS = {"active": "ساري", "expired": "منتهٍ", "closed": "مغلق بمرتجع"}
 STATUS_TONE = {"active": "success", "expired": "warn", "closed": "danger"}
+UNIT_LABELS = (("day", "يوم"), ("month", "شهر"), ("year", "سنة"), ("custom", "فترة مخصصة"))
 SOURCE_LABELS = {"manual": "يدوي", "item": "من بيانات الصنف", "supplier": "المورد"}
 
 
@@ -46,10 +47,28 @@ class WarrantyEntryDialog(Modal):
         hint = f"{item_name} — الكمية {ltr(str(capacity))}. كل البيانات اختيارية؛ الوحدة بلا رقم تسلسلي لا يُسجَّل لها ضمان."
         self.body.addWidget(muted(hint, plain=True))
         self.start, self.end = DateEdit(optional=True, allow_future=True), DateEdit(optional=True, allow_future=True)
+        self.amount = QSpinBox()
+        self.amount.setSpecialValueText("—")
+        self.amount.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.unit = QComboBox()
+        for unit, label in UNIT_LABELS:
+            self.unit.addItem(label, unit)
+        self.unit.setCurrentIndex(self.unit.findData("month"))
+        self._busy = False
+        self._set_amount_limit()
+        duration = QHBoxLayout()
+        duration.addWidget(field("مدة الضمان", self.amount), 1)
+        duration.addWidget(field("الوحدة", self.unit), 1)
+        self.body.addLayout(duration)
         row = QHBoxLayout()
         row.addWidget(field("بداية الضمان", self.start), 1)
         row.addWidget(field("نهاية الضمان", self.end), 1)
         self.body.addLayout(row)
+        self.start.setText(sale_day)
+        self.amount.valueChanged.connect(self._recalc)
+        self.unit.currentIndexChanged.connect(self._unit_changed)
+        self.start.textChanged.connect(self._recalc)
+        self.end.textChanged.connect(self._end_edited)
         if months:
             self.suggestion = QHBoxLayout()
             self.suggestion_text = muted(f"المدة المسجلة للصنف: {ltr(str(months))} شهرًا (للمراجعة فقط)")
@@ -87,10 +106,56 @@ class WarrantyEntryDialog(Modal):
             if combo is not None and entry.get("replaces_id") is not None:
                 combo.setCurrentIndex(max(0, combo.findData(entry["replaces_id"])))
         if existing:
+            self._busy = True
             self.start.setText(existing[0]["start"])
             self.end.setText(existing[0]["end"])
+            self._busy = False
+            self._show_duration(existing[0]["start"], existing[0]["end"])
             self.terms.setText(existing[0].get("terms", ""))
         self.add_footer("اعتماد", self.save)
+
+    def _set_amount_limit(self) -> None:
+        self.amount.setMaximum({"day": 3650, "month": 120, "year": 10}.get(self.unit.currentData(), 0))
+
+    def _custom(self) -> bool:
+        return self.unit.currentData() == "custom"
+
+    def _unit_changed(self) -> None:
+        self.amount.setEnabled(not self._custom())
+        self._set_amount_limit()
+        self._recalc()
+
+    def _recalc(self, *_args) -> None:
+        """A duration (or a new start) rewrites the end date; a custom period leaves both dates alone."""
+        if self._busy or self._custom() or not self.amount.value() or not self.start.text():
+            return
+        try:
+            end = warranties.end_for(self.start.text(), self.amount.value(), self.unit.currentData())
+        except (ValueError, OverflowError):
+            self.notice.show_message("بداية الضمان أو المدة غير صالحة")
+            return
+        self.notice.show_message("")
+        self._busy = True
+        self.end.setText(end)
+        self._busy = False
+
+    def _end_edited(self, *_args) -> None:
+        """Typing an end date by hand turns the period into a custom one."""
+        if self._busy or self._custom():
+            return
+        self.unit.setCurrentIndex(self.unit.findData("custom"))
+
+    def _show_duration(self, start: str, end: str) -> None:
+        found = warranties.duration_of(start, end)
+        self._busy = True
+        if found is None:
+            self.unit.setCurrentIndex(self.unit.findData("custom"))
+        else:
+            self.unit.setCurrentIndex(self.unit.findData(found[1]))
+            self._set_amount_limit()
+            self.amount.setValue(found[0])
+        self.amount.setEnabled(not self._custom())
+        self._busy = False
 
     def apply_suggestion(self) -> None:
         start = self.start.text() or self.sale_day
@@ -100,7 +165,10 @@ class WarrantyEntryDialog(Modal):
             self.notice.show_message("بداية الضمان غير صالحة")
             return
         self.start.setText(start)
+        self._busy = True
         self.end.setText(end)
+        self._busy = False
+        self._show_duration(start, end)
         self._accepted = True
         self.notice.show_message("")
 

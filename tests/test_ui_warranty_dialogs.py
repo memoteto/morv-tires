@@ -160,6 +160,66 @@ class PosWarrantyFlowTest(WarrantyUiFixture):
         self.assertEqual(self.shape(plain.id), self.shape(form.posted.id))
         self.assertEqual(inventory.reconcile(self.con), [])
 
+    def test_the_duration_drives_the_end_date_from_an_editable_invoice_start(self):
+        form = self.page()
+        row = self.add(form, "BT-A")
+        dialog = self.dialog_for(form, row)
+        today = self.pos_today()
+        self.assertEqual(dialog.start.text(), today)                      # invoice date by default
+        dialog.amount.setValue(6)                                         # month is the default unit
+        self.assertEqual(dialog.end.text(), warranties.add_months(today, 6))
+        dialog.unit.setCurrentIndex(dialog.unit.findData("year"))
+        self.assertEqual(dialog.end.text(), warranties.end_for(today, 6, "year"))
+        dialog.unit.setCurrentIndex(dialog.unit.findData("day"))
+        dialog.amount.setValue(30)
+        self.assertEqual(dialog.end.text(), warranties.end_for(today, 30, "day"))
+        dialog.start.setText("2099-01-31")                                # the start stays editable
+        dialog.unit.setCurrentIndex(dialog.unit.findData("month"))
+        dialog.amount.setValue(1)
+        self.assertEqual(dialog.end.text(), "2099-02-28")
+        dialog.start.setText("2099-03-31")                                # a new start moves the end
+        self.assertEqual(dialog.end.text(), "2099-04-30")
+
+    def test_a_custom_period_keeps_both_dates_manual_and_typing_an_end_selects_it(self):
+        form = self.page()
+        dialog = self.dialog_for(form, self.add(form, "BT-A"))
+        dialog.amount.setValue(3)
+        dialog.end.setText("2099-05-05")                                  # by hand: becomes a custom period
+        self.assertEqual(dialog.unit.currentData(), "custom")
+        self.assertFalse(dialog.amount.isEnabled())
+        dialog.start.setText("2099-01-01")
+        self.assertEqual(dialog.end.text(), "2099-05-05")                 # nothing recalculates it
+        dialog.serials[0].setText("cus-001")
+        dialog.save()
+        self.assertEqual((dialog.entries[0]["start"], dialog.entries[0]["end"]), ("2099-01-01", "2099-05-05"))
+
+    def test_the_item_suggestion_still_applies_and_keeps_its_item_source(self):
+        self.con.execute("INSERT INTO item_attrs (item_id, field_key, value) VALUES (?, 'war', '18')",
+                         (self.ids["BT-A"],))
+        form = self.page()
+        dialog = self.dialog_for(form, self.add(form, "BT-A"))
+        dialog.apply_suggestion()
+        self.assertEqual((dialog.amount.value(), dialog.unit.currentData()), (18, "month"))
+        dialog.serials[0].setText("sug-001")
+        dialog.save()
+        self.assertEqual(dialog.entries[0]["source"], "item")
+        dialog.amount.setValue(20)                                        # changing the duration drops the item source
+        dialog.save()
+        self.assertEqual(dialog.entries[0]["source"], "manual")
+
+    def test_reopening_a_saved_period_shows_its_duration(self):
+        from morv.ui.warranty_dialogs import WarrantyEntryDialog
+        form = self.page()
+        today = self.pos_today()
+        saved = [self.entry("re-001", today, warranties.add_months(today, 24))]
+        dialog = WarrantyEntryDialog(self.con, item_name="x", capacity=1, sale_day=today, existing=saved, parent=form)
+        self.addCleanup(dialog.deleteLater)
+        self.assertEqual((dialog.amount.value(), dialog.unit.currentData()), (2, "year"))
+        odd = [self.entry("re-002", today, warranties.end_for(today, 45, "day"))]
+        other = WarrantyEntryDialog(self.con, item_name="x", capacity=1, sale_day=today, existing=odd, parent=form)
+        self.addCleanup(other.deleteLater)
+        self.assertEqual((other.amount.value(), other.unit.currentData()), (45, "day"))
+
     def dialog_for(self, form, row):
         from morv.ui.warranty_dialogs import WarrantyEntryDialog
         dialog = WarrantyEntryDialog(
@@ -174,7 +234,7 @@ class PosWarrantyFlowTest(WarrantyUiFixture):
         form = self.page()
         row = self.add(form, "BT-A")
         dialog = self.dialog_for(form, row)
-        self.assertEqual((dialog.start.text(), dialog.end.text()), ("", ""))
+        self.assertEqual((dialog.start.text(), dialog.end.text()), (self.pos_today(), ""))
         dialog.serials[0].setText("sug-1")
         dialog.save()
         self.assertIsNone(dialog.entries)
@@ -192,7 +252,7 @@ class PosWarrantyFlowTest(WarrantyUiFixture):
         # An item with no recorded months offers nothing and fills nothing.
         other = self.dialog_for(form, self.add(form, "BT-B"))
         self.assertFalse(hasattr(other, "suggestion_btn"))
-        self.assertEqual((other.start.text(), other.end.text()), ("", ""))
+        self.assertEqual((other.start.text(), other.end.text()), (self.pos_today(), ""))
 
     def test_a_failure_after_posting_keeps_the_sale_and_tells_the_user(self):
         form = self.page()

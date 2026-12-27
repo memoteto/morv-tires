@@ -134,6 +134,30 @@ class WarrantiesTest(unittest.TestCase):
         warranties.record(self.con, self.cashier, sale_line_id=later,
                           entries=[Entry("E-1", "2026-12-10", "2027-12-10", "", "manual")])
 
+    def test_duration_rules_for_days_month_ends_and_leap_years(self):
+        end = warranties.end_for
+        self.assertEqual(end("2026-12-31", 1, "day"), "2027-01-01")          # days add exactly, across a year
+        self.assertEqual(end("2028-02-28", 2, "day"), "2028-03-01")          # 2028 is a leap year
+        self.assertEqual(end("2027-02-28", 2, "day"), "2027-03-02")
+        self.assertEqual(end("2026-01-31", 1, "month"), "2026-02-28")        # clamped to the month's last day
+        self.assertEqual(end("2028-01-31", 1, "month"), "2028-02-29")
+        self.assertEqual(end("2026-08-31", 6, "month"), "2027-02-28")
+        self.assertEqual(end("2026-03-15", 12, "month"), end("2026-03-15", 1, "year"))
+        self.assertEqual(end("2028-02-29", 1, "year"), "2029-02-28")         # leap day lands on 28 Feb
+        self.assertEqual(end("2028-02-29", 4, "year"), "2032-02-29")
+        for bad in ((0, "day"), (-1, "month"), (1, "week")):
+            with self.assertRaises(ValueError):
+                end("2026-01-01", *bad)
+
+    def test_a_stored_period_maps_back_to_its_duration_or_stays_custom(self):
+        back = warranties.duration_of
+        self.assertEqual(back("2026-01-15", "2027-01-15"), (1, "year"))
+        self.assertEqual(back("2026-01-15", "2026-07-15"), (6, "month"))
+        self.assertEqual(back("2026-01-31", "2026-02-28"), (1, "month"))
+        self.assertEqual(back("2026-01-01", "2026-01-11"), (10, "day"))
+        self.assertIsNone(back("2026-01-01", "2026-01-01"))
+        self.assertIsNone(back("2026-01-02", "2026-01-01"))
+
     def test_defaults_are_only_suggestions_and_inputs_are_validated(self):
         sale, line = self.sell()
         self.assertIsNone(warranties.default_months(self.con, self.battery))
@@ -141,6 +165,7 @@ class WarrantiesTest(unittest.TestCase):
         self.assertEqual(warranties.default_months(self.con, self.battery), 12)
         self.assertEqual(warranties.add_months("2026-01-31", 1), "2026-02-28")
         self.assertEqual(warranties.add_months("2026-11-10", 14), "2028-01-10")
+
         for bad in (Entry("A", "2026-11-10", "2027-01-01"), Entry("OK-1", "2026-11-10", "2026-11-09"),
                     Entry("OK-1", "2026-13-10", "2027-01-01"), Entry("OK-1", "2026-11-10", "2027-01-01", source="x"),
                     Entry("OK-1", "2026-11-09", "2027-01-01"), Entry("OK-1", "2026-11-10", "2027-01-01", "ي" * 1001)):

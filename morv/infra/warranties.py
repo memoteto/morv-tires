@@ -1,7 +1,7 @@
 """Battery warranty records tied to a posted sale line; they never change an invoice, entry or stock."""
 import sqlite3
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 
 from morv.core.text import norm_ar
 from morv.infra.db.connection import transaction
@@ -102,6 +102,35 @@ def add_months(day: str, months: int) -> str:
     year, month = start.year + total // 12, total % 12 + 1
     last = (date(year + (month == 12), month % 12 + 1, 1) - date.resolution).day
     return date(year, month, min(start.day, last)).isoformat()
+
+
+DURATION_UNITS = ("day", "month", "year")
+
+
+def end_for(start: str, amount: int, unit: str) -> str:
+    """Warranty end for a start date: days add exactly, months and years reuse add_months.
+
+    A month or year keeps the start's day-of-month, clamped to the target month's last day
+    (31 Jan + 1 month = 28/29 Feb; 29 Feb + 1 year = 28 Feb, + 4 years = 29 Feb). The end date
+    itself is still covered, so 1 day from 1 Jan ends on 2 Jan, like the month rule.
+    """
+    if amount < 1 or unit not in DURATION_UNITS:
+        raise ValueError("duration")
+    if unit == "day":
+        return (date.fromisoformat(start) + timedelta(days=amount)).isoformat()
+    return add_months(start, amount * (12 if unit == "year" else 1))
+
+
+def duration_of(start: str, end: str) -> tuple[int, str] | None:
+    """The (amount, unit) that end_for turns into this exact end, preferring years, then months; else None."""
+    try:
+        for months in range(1, 1201):
+            if add_months(start, months) == end:
+                return (months // 12, "year") if months % 12 == 0 else (months, "month")
+        days = (date.fromisoformat(end) - date.fromisoformat(start)).days
+    except ValueError:
+        return None
+    return (days, "day") if 0 < days <= 3650 else None
 
 
 def _allow(con: sqlite3.Connection, by) -> None:
