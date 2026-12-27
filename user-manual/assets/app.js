@@ -1162,11 +1162,13 @@ function addCoach(f,points){
  const img=f.querySelector('img');if(!img||!points.length)return;
  const area=el('div','','coach-image');img.before(area);area.append(img);
  const layer=svg('svg',{class:'coach-arrows',viewBox:'0 0 1000 1000',preserveAspectRatio:'none','aria-hidden':'true'});area.append(layer);
- const note=el('div','','coach-note'),options=el('div','','coach-choices'),feedback=el('p','اختر رقمًا على الصورة أو من القائمة لقراءة وظيفته.','coach-feedback');feedback.setAttribute('aria-live','polite');note.append(el('strong','شرح الصورة خطوة بخطوة'),options,feedback,el('p','لقطة تاريخية ببيانات اختبار؛ الأرقام لا تنفذ إجراءً داخل البرنامج.','coach-small'));f.append(note);feedback.textContent=points[0].slice(2).join(" — ");
+ const note=el('div','','coach-note'),options=el('div','','coach-choices'),feedback=el('p','اختر رقمًا على الصورة أو من القائمة لقراءة وظيفته.','coach-feedback');feedback.setAttribute('aria-live','polite');note.append(el('strong','شرح الصورة خطوة بخطوة'),options,feedback,el('p',f.closest('section').id.startsWith('r-')?'هذه الأرقام تشرح الأدوات ولا تنفذ التصدير.':'لقطة تاريخية ببيانات اختبار؛ الأرقام لا تنفذ إجراءً داخل البرنامج.','coach-small'));f.append(note);feedback.textContent=points[0].slice(2).join(" — ");
  const next=control("الخطوة التالية","coach-next");
  next.dataset.advance="1";note.append(next);
  points.forEach(([x,y,title,desc],i)=>{
-  const px=x>.5?x-.10:x+.10,py=y>.89?y-.058:y+.058;
+  const report=f.closest('section').id.startsWith('r-');
+  const px=report?[.88,.32,.14,.61,.46][i]:(x>.5?x-.10:x+.10);
+  const py=report ? .235 :(y>.89?y-.058:y+.058);
   layer.append(svg('line',{x1:px*1000,y1:py*1000,x2:x*1000,y2:y*1000,stroke:'#a61b1b','stroke-width':'3','vector-effect':'non-scaling-stroke'}));
   const dx=px-x,dy=py-y,len=Math.hypot(dx,dy),ux=dx/len,uy=dy/len;
   const ax=x+ux*.017,ay=y+uy*.017;
@@ -1176,22 +1178,23 @@ function addCoach(f,points){
   for(const b of [pin,choice]){b.dataset.coach=String(i+1);b.dataset.explanation=title+' — '+desc;b.setAttribute('aria-pressed',String(i===0));}
  });
 }
-const reportGeometry={"income":["76752c44",0.1048,0.48],"balance_sheet":["fa724eae",0.1362,0.48],"cash_flow":["91f8cce5",0.1362,0.48],"trial":["d0a201ab",0.1048,0.48],"journal":["b3ddb51c",0.1332,0.48],"ledger":["001e2a59",0.1332,0.21],"partner":["ffb3221d",0.1362,0.35],"suspended":["dc65f922",0.1332,0.48],"vat":["9379af17",0.1362,0.48],"vat_differences":["59868be2",0.1362,0.48],"partner_distributions":["901d110a",0.1362,0.48],"daily_sales":["4708cdd9",0.1362,0.48],"sales_profit":["ad660a7e",0.1362,0.31],"top_items":["e734da63",0.1362,0.48],"returns":["020ae8e8",0.1362,0.48],"purchases":["abb9213c",0.1362,0.31],"purchase_returns":["3e2b69da",0.1362,0.48],"supplier_performance":["45672815",0.1662,0.48],"stock_valuation":["3f460f82",0.1362,0.48],"reorder_level":["fe0b7ad4",0.1362,0.48],"slow_moving":["41d187c0",0.1362,0.38],"dot_ages":["94d374bd",0.1362,0.48],"inventory_turnover":["3db7ff3c",0.1662,0.48],"count_variances":["cf8cf636",0.1362,0.48],"item_card":["953986f5",0.1362,0.33],"credit_aging":["b5533794",0.1362,0.35],"aging":["40e0e86b",0.1332,0.48],"installment_expected":["b94a453b",0.1362,0.48],"installment_efficiency":["000d6ac8",0.1362,0.48],"installment_late":["c1c3039e",0.1362,0.48],"installment_interest":["f5d440ed",0.1362,0.48],"deposit_balances":["1f9f1023",0.1332,0.48],"suppliers":["b3f38e77",0.1332,0.48],"supplier_aging":["58969b17",0.1362,0.35],"collections":["05fd9eb4",0.1332,0.48],"expenses":["17e5cb8f",0.1362,0.48],"cash_count_history":["81224ad3",0.1662,0.48],"bank_reconciliations":["520b5f79",0.1362,0.3]};
+const reportTools=[
+ ["اختيار التقرير","طابق اسم التقرير مع السؤال الذي تريد الإجابة عنه، ثم راجع الفترة."],
+ ["تصدير Excel","صدّر النتيجة للمراجعة الحسابية. طابق الفترة والإجمالي قبل استخدام الملف."],
+ ["تحميل PDF","احفظ نسخة للقراءة. راجع العنوان والتاريخ قبل إرسالها."],
+ ["تحديد نطاق التقرير","اختر الحساب أو الطرف أو الصنف المطلوب، وراجع الاسم قبل قراءة النتائج."],
+ ["مقارنة بالفترة السابقة","فعّل المقارنة لمراجعة التغير بين الفترتين. راجع تواريخ الفترتين قبل تفسير الفرق."]
+];
+const reportGeometry={"income":["04cc3405",[[0,0.86384,0.12027],[1,0.30966,0.04865],[2,0.2101,0.04865],[4,0.35432,0.12027]]],"balance_sheet":["5de0c36d",[[0,0.86384,0.12027],[1,0.30966,0.04865],[2,0.2101,0.04865]]],"cash_flow":["06928cb3",[[0,0.86384,0.12027],[1,0.30966,0.04865],[2,0.2101,0.04865]]],"trial":["4f30e20f",[[0,0.86384,0.12027],[1,0.30966,0.04865],[2,0.2101,0.04865]]],"journal":["de2de946",[[0,0.86384,0.12027],[1,0.30966,0.04865],[2,0.2101,0.04865]]],"ledger":["970b1bcd",[[0,0.86384,0.12027],[1,0.30966,0.04865],[2,0.2101,0.04865],[3,0.54685,0.12027]]],"partner":["48a62520",[[0,0.86384,0.12297],[1,0.30966,0.05],[2,0.2101,0.05],[3,0.54685,0.12297]]],"suspended":["7101560f",[[0,0.86384,0.12027],[1,0.30966,0.04865],[2,0.2101,0.04865]]],"vat":["cbe5f808",[[0,0.86384,0.12297],[1,0.30966,0.05],[2,0.2101,0.05]]],"vat_differences":["3a145630",[[0,0.86384,0.12297],[1,0.30966,0.05],[2,0.2101,0.05]]],"partner_distributions":["28c2d551",[[0,0.86384,0.12027],[1,0.30966,0.04865],[2,0.2101,0.04865]]],"daily_sales":["59bbb00b",[[0,0.86384,0.15135],[1,0.30966,0.06351],[2,0.2101,0.06351]]],"sales_profit":["ecb9ac86",[[0,0.86384,0.12297],[1,0.30966,0.05],[2,0.2101,0.05],[3,0.54685,0.12297],[4,0.10615,0.12297]]],"top_items":["8c231ec4",[[0,0.86384,0.12297],[1,0.30966,0.05],[2,0.2101,0.05]]],"returns":["67540e81",[[0,0.86384,0.12027],[1,0.30966,0.04865],[2,0.2101,0.04865]]],"purchases":["2a302819",[[0,0.86384,0.12027],[1,0.30966,0.04865],[2,0.2101,0.04865],[3,0.54685,0.12027],[4,0.10615,0.12027]]],"purchase_returns":["dba7cd98",[[0,0.86384,0.12297],[1,0.30966,0.05],[2,0.2101,0.05]]],"supplier_performance":["ea5d4add",[[0,0.86384,0.12297],[1,0.30966,0.05],[2,0.2101,0.05]]],"stock_valuation":["cd5b41bf",[[0,0.86384,0.12027],[1,0.30966,0.04865],[2,0.2101,0.04865]]],"reorder_level":["61660ed2",[[0,0.86384,0.12297],[1,0.30966,0.05],[2,0.2101,0.05]]],"slow_moving":["6b084d47",[[0,0.86384,0.12027],[1,0.30966,0.04865],[2,0.2101,0.04865],[3,0.54685,0.12027]]],"dot_ages":["e16e6a65",[[0,0.86384,0.12297],[1,0.30966,0.05],[2,0.2101,0.05]]],"inventory_turnover":["34352ddc",[[0,0.86384,0.12297],[1,0.30966,0.05],[2,0.2101,0.05]]],"count_variances":["ed5a2cba",[[0,0.86384,0.12297],[1,0.30966,0.05],[2,0.2101,0.05]]],"item_card":["30554a65",[[0,0.86384,0.12297],[1,0.30966,0.05],[2,0.2101,0.05],[3,0.54685,0.12297]]],"credit_aging":["dc6ca357",[[0,0.86384,0.12027],[1,0.30966,0.04865],[2,0.2101,0.04865],[3,0.54685,0.12027]]],"aging":["2a55add4",[[0,0.86384,0.12027],[1,0.30966,0.04865],[2,0.2101,0.04865]]],"installment_expected":["38a92a0b",[[0,0.86384,0.12297],[1,0.30966,0.05],[2,0.2101,0.05]]],"installment_efficiency":["1ab3eca1",[[0,0.86384,0.12297],[1,0.30966,0.05],[2,0.2101,0.05]]],"installment_late":["8bcdb38b",[[0,0.86384,0.12297],[1,0.30966,0.05],[2,0.2101,0.05]]],"installment_interest":["00ee3600",[[0,0.86384,0.12297],[1,0.30966,0.05],[2,0.2101,0.05]]],"deposit_balances":["617b0cf6",[[0,0.86384,0.12027],[1,0.30966,0.04865],[2,0.2101,0.04865]]],"suppliers":["48153743",[[0,0.86384,0.12027],[1,0.30966,0.04865],[2,0.2101,0.04865]]],"supplier_aging":["ed84f0c7",[[0,0.86384,0.12027],[1,0.30966,0.04865],[2,0.2101,0.04865],[3,0.54685,0.12027]]],"collections":["5e385ea7",[[0,0.86384,0.12027],[1,0.30966,0.04865],[2,0.2101,0.04865]]],"expenses":["f0cea5ed",[[0,0.86384,0.12027],[1,0.30966,0.04865],[2,0.2101,0.04865]]],"cash_count_history":["2c6fdf08",[[0,0.86384,0.12297],[1,0.30966,0.05],[2,0.2101,0.05]]],"bank_reconciliations":["8486103d",[[0,0.86384,0.12297],[1,0.30966,0.05],[2,0.2101,0.05],[3,0.54685,0.12297]]]};
 for(const p of pages){
  for(const f of p.querySelectorAll('figure.shot')){
   const im=f.querySelector("img"), decision=decisions[p.id.slice(2)];
   const report=p.id.startsWith("r-"), key=sig(im.src.split(",")[1]);
   const geometry=reportGeometry[p.id.slice(2)];
-  const points=report?(geometry&&key===geometry[0]?[
-    [.86,geometry[1],"اختيار التقرير","اختر «"+p.dataset.title+"». "+p.querySelector(".lead").textContent],
-    [geometry[2],geometry[1],"تاريخ نهاية التقرير","اضبط تاريخ القطع أو نهاية الفترة، وراجع بدايتها والمرشحات الظاهرة قبل مقارنة الأرقام."],
-    [.86,geometry[1]+.081,"البحث في البنود","اكتب كلمة للبحث في النتائج المعروضة. لا تخلط بين البحث داخل التقرير وتغيير نطاقه."],
-    [.95,geometry[1]+.146,"عناوين الأعمدة",decision+" راجع معنى الأعمدة وجدول محل التدريب أسفل الصورة."]
-  ]:null):data[key];
+  const points=report
+    ? (geometry && key===geometry[0] ? geometry[1].map(([i,x,y])=>[x,y,...reportTools[i]]) : null)
+    : data[key];
   if(!points)continue;
-  const caption=f.querySelector("figcaption");
-  caption.prepend("صورة للتعرّف على المواضع · ");
-  if(report)caption.textContent="مواضع الأدوات في صورة سابقة. استخدم جدول محل التدريب أدناه للحساب، فالأرقام في الصورة تخص محلًا آخر.";
   addCoach(f,points);
  }
  const decision=decisions[p.id.slice(2)];

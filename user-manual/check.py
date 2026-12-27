@@ -1,5 +1,6 @@
 """Checks the manual: headers, unique ids, internal links, no external resources, report coverage."""
 import html
+import json
 import re
 import sys
 from pathlib import Path
@@ -9,10 +10,40 @@ sys.path.insert(0, str(HERE))
 import build  # noqa: E402
 
 
+def report_pin_problems(pages):
+    """Match the offline viewer's image signature and its per-report callouts."""
+    script = (HERE / "assets/app.js").read_text(encoding="utf-8")
+    match = re.search(r"const reportGeometry=(.*?);", script, re.S)
+    if not match:
+        return ["report callout map missing"]
+    mapping = json.loads(match[1])
+    problems = []
+    for page in pages:
+        if not page["id"].startswith("r-"):
+            continue
+        key = page["id"][2:]
+        image = re.search(r'<img [^>]*src="data:image/[^;]+;base64,([^"]+)"', page["body"])
+        if not image or key not in mapping:
+            problems.append(f"{key}: missing report screenshot or callout map")
+            continue
+        signature = 2166136261
+        for byte in image[1].encode("ascii"):
+            signature = ((signature ^ byte) * 16777619) & 0xffffffff
+        expected, points = mapping[key]
+        if f"{signature:08x}" != expected:
+            problems.append(f"{key}: image changed, recheck callout positions")
+        ids = [i for i, x, y in points]
+        if (len(set(ids)) != len(ids) or not {0, 1, 2} <= set(ids) <= set(range(5))
+                or any(not (0 <= x <= 1 and 0 <= y <= 1) for i, x, y in points)):
+            problems.append(f"{key}: invalid report callouts")
+    return problems
+
+
 def main(check_repo: bool, check_published: bool = False) -> int:
     problems = []
     pages = build.load()
     build.prepare_lessons(pages)
+    problems.extend(report_pin_problems(pages))
     ids = [p["id"] for p in pages]
     problems += [f"duplicate page id {i}" for i in {i for i in ids if ids.count(i) > 1}]
     anchors = set(ids)
