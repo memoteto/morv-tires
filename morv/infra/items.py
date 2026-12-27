@@ -469,5 +469,28 @@ def search(con, query: str = "", kind: str | None = None, include_inactive: bool
     return con.execute(sql, (*params, limit, offset)).fetchall()
 
 
+def with_marking(con, kind: str, *, size: str | None = None, ah: int | None = None) -> list[Item]:
+    """Active items of a kind whose stored size (or ampere-hour) equals the marking, however it was typed.
+
+    Legacy cards may hold "235/65 r16" or Arabic digits, which a text search for the clean marking misses,
+    so the stored value is normalised here exactly as the card validator would.
+    """
+    field = "size" if size is not None else "ah"
+    found = []
+    for item_id, raw in con.execute(
+            "SELECT i.id, a.value FROM items i JOIN item_attrs a ON a.item_id=i.id AND a.field_key=? "
+            "WHERE i.active=1 AND i.kind=? ORDER BY i.name_norm, i.id", (field, kind)).fetchall():
+        if field == "size":
+            try:
+                same = validate.tire_size(raw)["size"] == size
+            except validate.ValidationError:
+                same = False
+        else:
+            same = norm_ar(str(raw)) == str(ah)
+        if same:
+            found.append(get(con, item_id))
+    return found
+
+
 def count(con) -> int:
     return con.execute("SELECT count(*) FROM items WHERE active=1").fetchone()[0]

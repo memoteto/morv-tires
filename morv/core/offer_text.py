@@ -3,7 +3,7 @@ from dataclasses import dataclass
 import re
 import unicodedata
 
-from morv.core import brand_catalog, dot, validate
+from morv.core import brand_catalog, countries, dot, validate
 from morv.core.money import MoneyError, parse_money, to_latin
 from morv.core.text import norm_ar, strip_marks
 
@@ -521,29 +521,66 @@ def _brand_key(kind, brand):
     return norm_ar(entry.brand if entry else brand)
 
 
+ORIGIN_MISSING = "origin_missing"
+ORIGIN_DIFFERS = "origin_differs"
+
+
+@dataclass(frozen=True)
+class Near:
+    """An item that matches the offer line except for a manufacturing country the card cannot confirm."""
+    item_id: int
+    reason: str            # ORIGIN_MISSING or ORIGIN_DIFFERS
+    card_origin: str = ""
+
+    def text(self, offered: str) -> str:
+        if self.reason == ORIGIN_MISSING:
+            return "بلد الصنع غير مسجل في بطاقة الصنف"
+        return f"بلد الصنع في بطاقة الصنف {self.card_origin} والعرض {offered}"
+
+
+def _same_item_spec(line: ParsedLine, item) -> bool:
+    """Kind, brand, marking, PR and model agree: every fact except the country is compatible."""
+    if not item.active or item.kind != line.kind or _brand_key(item.kind, item.brand) != _brand_key(
+            line.kind, line.brand):
+        return False
+    attrs = item.attrs
+    if line.size:
+        try:
+            if validate.tire_size(attrs.get("size", ""))["size"] != line.size:
+                return False
+        except validate.ValidationError:
+            return False
+    if line.ah is not None and norm_ar(str(attrs.get("ah", ""))) != str(line.ah):
+        return False
+    if line.pr and norm_ar(attrs.get("pr", "")).replace(" ", "") != norm_ar(line.pr):
+        return False
+    return not (line.unresolved_specs and (not line.model or norm_ar(item.model) != norm_ar(line.model)))
+
+
 def match_candidates(line: ParsedLine, items) -> tuple[int, ...]:
+    """Items confirmed by every stated fact, the manufacturing country included (spelling-insensitive)."""
     if line.status != "item" or not line.brand or not line.kind:
         return ()
-    matches = []
-    for item in items:
-        if not item.active or item.kind != line.kind or _brand_key(item.kind, item.brand) != _brand_key(
-                line.kind, line.brand):
-            continue
-        attrs = item.attrs
-        if line.size:
-            try:
-                size = validate.tire_size(attrs.get("size", ""))["size"]
-            except validate.ValidationError:
-                continue
-            if size != line.size:
-                continue
-        if line.ah is not None and norm_ar(str(attrs.get("ah", ""))) != str(line.ah):
-            continue
-        if line.origin and norm_ar(attrs.get("origin", "")) != norm_ar(line.origin):
-            continue
-        if line.pr and norm_ar(attrs.get("pr", "")).replace(" ", "") != norm_ar(line.pr):
-            continue
-        if line.unresolved_specs and (not line.model or norm_ar(item.model) != norm_ar(line.model)):
-            continue
-        matches.append(item.id)
+    matches = [item.id for item in items if _same_item_spec(line, item) and (
+        not line.origin or countries.same(item.attrs.get("origin", ""), line.origin))]
     return tuple(dict.fromkeys(matches))
+
+
+def near_matches(line: ParsedLine, items) -> tuple[Near, ...]:
+    """Items that fit the line except for the country, for review: never confirmed, never chosen silently.
+
+    A card with no manufacturing country cannot confirm the offer's country, and a card with another one
+    contradicts it. The brand's own country is not consulted: it is a different fact.
+    """
+    if line.status != "item" or not line.brand or not line.kind or not line.origin:
+        return ()
+    found = {}
+    for item in items:
+        if not _same_item_spec(line, item):
+            continue
+        card = str(item.attrs.get("origin") or "").strip()
+        if not card:
+            found[item.id] = Near(item.id, ORIGIN_MISSING)
+        elif not countries.same(card, line.origin):
+            found[item.id] = Near(item.id, ORIGIN_DIFFERS, card)
+    return tuple(found.values())

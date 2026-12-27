@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QAbstractItemView, QApplication, QHBoxLayout, QLab
 
 from morv.core import item_kinds
 from morv.core.money import fmt, parse_money, to_latin
-from morv.core.offer_text import match_candidates, parse_offer_text
+from morv.core.offer_text import ORIGIN_MISSING, match_candidates, near_matches, parse_offer_text
 from morv.core.rfq import QuoteLine, QuoteTerms, RfqError, offer_content_key
 from morv.core.text import ltr, norm_ar
 from morv.infra import items
@@ -51,6 +51,8 @@ class ReviewRow:
     excluded: bool = False
     duplicate: bool = False
     duplicate_confirmed: bool = False
+    suggestion: str = ''          # why a preselected item still needs the user's confirmation
+    near: tuple = ()              # (item, reason) the card cannot confirm: shown for review, never chosen silently
 
     def is_heading(self):
         return self.parsed.status == 'context'
@@ -89,8 +91,13 @@ class ReviewRow:
         if self.item is None:
             if self.candidate_count > 1:
                 return 'مطابقات متعددة'
+            if self.near:
+                return 'أصناف قريبة تحتاج مراجعة'
             return 'لا يوجد صنف مطابق' if self.parsed.brand and self.parsed.kind else 'اختر الصنف'
-        return 'راجع البيانات'
+        return f'راجع: {self.suggestion}' if self.suggestion else 'راجع البيانات'
+
+    def near_text(self):
+        return ' · '.join(f'{item.name}: {reason}' for item, reason in self.near)
 
     def commercial_notes(self):
         return commercial_text(self.parsed.notes)
@@ -162,7 +169,7 @@ class OfferReviewModel(TupleModel):
                 if role == Qt.ItemDataRole.AccessibleTextRole:
                     return 'اعتماد الصنف' if col == self.CONFIRM else 'استبعاد الصنف'
             if role == Qt.ItemDataRole.ToolTipRole and col == self.STATUS:
-                return ' · '.join(filter(None, (row.status(), *row.parsed.issues, row.origin_warning())))
+                return ' · '.join(filter(None, (row.status(), *row.parsed.issues, row.origin_warning(), row.near_text())))
             if role == Qt.ItemDataRole.EditRole:
                 if col in self.FIELDS:
                     return getattr(row, self.FIELDS[col])
@@ -335,24 +342,25 @@ class OfferTextDialog(DocumentTableDialog):
             for parsed in parsed_lines:
                 if parsed.status == 'blank':
                     continue
-                key = parsed.kind, parsed.size or (str(parsed.ah) if parsed.ah is not None else '')
-                if parsed.status == 'item' and key[0] and key[1] and key not in cache:
-                    catalog, offset = [], 0
-                    while True:
-                        page = items.search(self.session.con, key[1], kind=key[0], limit=300, offset=offset)
-                        catalog.extend(items.get(self.session.con, r[0]) for r in page)
-                        if len(page) < 300:
-                            break
-                        offset += len(page)
-                    cache[key] = catalog
+                key = parsed.kind, parsed.size, parsed.ah
+                if parsed.status == 'item' and key[0] and (key[1] or key[2] is not None) and key not in cache:
+                    cache[key] = items.with_marking(self.session.con, key[0], size=key[1], ah=key[2])
                 catalog = cache.get(key, ())
                 matches = match_candidates(parsed, catalog) if parsed.status == 'item' else ()
+                near = () if matches else near_matches(parsed, catalog)
                 selected = next((i for i in catalog if len(matches) == 1 and i.id == matches[0]), None)
+                suggestion = ''
+                if selected is None and len(near) == 1 and near[0].reason == ORIGIN_MISSING:
+                    selected = next(i for i in catalog if i.id == near[0].item_id)      # shown, never confirmed
+                    suggestion = near[0].text(parsed.origin)
                 row = ReviewRow(parsed, len(matches), selected,
                                 '' if parsed.price is None else fmt(parsed.price),
                                 '' if parsed.qty is None else str(parsed.qty),
-                                parsed.dot or '', bool(selected and parsed.price is not None and not parsed.issues),
-                                excluded=parsed.status in ('condition', 'context'))
+                                parsed.dot or '', bool(selected and parsed.price is not None and not parsed.issues
+                                                       and not suggestion),
+                                excluded=parsed.status in ('condition', 'context'), suggestion=suggestion,
+                                near=tuple((next(i for i in catalog if i.id == n.item_id), n.text(parsed.origin or ''))
+                                           for n in near))
                 if row.confirmed:
                     try:
                         row.line()
@@ -452,13 +460,14 @@ class OfferTextDialog(DocumentTableDialog):
                      row.parsed.brand, row.parsed.origin]
         self.details.setText(' · '.join(str(v) for v in
                              [f"{'شرط' if row.parsed.status == 'condition' else 'عنوان' if row.parsed.status == 'context' else 'صنف'} {row.parsed.line_no}",
-                              row.status(), *extracted, *row.parsed.issues, row.origin_warning(),
+                              row.status(), *extracted, *row.parsed.issues, row.origin_warning(), row.near_text(),
                               'صنف مكرر؛ اعتمد صراحة أو استبعد' if row.duplicate else ''] if v))
 
     def pick_item(self, item_id, _kind, _name, *, row=None):
         row = self.current() if row is None else row
         if row and row.editable() and self.session.can('purchases.rfq.quotes'):
             row.item = items.get(self.session.con, item_id)
+            row.suggestion = ''
             row.confirmed = row.excluded = row.duplicate_confirmed = False
             self.refresh_row()
 
