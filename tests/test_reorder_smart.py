@@ -279,3 +279,27 @@ class ReviewFindingsTest(NrvBase):
                        lines=(QuoteLine(None, "lead-find", 10, 11000, offered_item_id=item, dot="2324"),))
         row = next(r for r in reorder_list.build(self.con, self.admin, today=today.isoformat()).rows if r.item_id == item)
         self.assertEqual([o.lead_days for o in row.offers], [14])
+
+
+class MovementListTest(SmartBase):
+    def test_rows_carry_the_movement_from_real_sales_and_availability(self):
+        reorder_settings.set_general(self.con, self.admin, 10, 5)
+        result = self.build()
+        a, b = self.row(result, self.a), self.row(result, self.b)
+        self.assertEqual((a.movement.kind, a.movement.new, a.movement.speed), (rp.FAST, False, 2))
+        self.assertEqual((b.movement.kind, b.movement.new), (rp.FAST, True))       # received inside the window
+        self.assertEqual(b.movement.trend, rp.TREND_UNKNOWN)                        # only 11 available days
+
+    def test_a_new_item_with_a_short_history_is_not_classified(self):
+        item = self.item("W-2")
+        self.buy(item, 10, 100000, "2124", "mv-buy-w", day="2026-11-28")
+        self.sell(6, "mv-sale-w", day="2026-11-30", item=item)
+        self.con.execute("UPDATE items SET min_qty=10 WHERE id=?", (item,))
+        row = self.row(self.build(), item)
+        self.assertEqual((row.movement.kind, row.movement.speed), (rp.MOVE_UNSURE, None))
+        self.assertIn("بيانات غير كافية", row.movement.reason)
+
+    def test_reading_the_movement_writes_nothing(self):
+        before = self.snapshot()
+        self.build()
+        self.assertEqual(self.snapshot(), before)

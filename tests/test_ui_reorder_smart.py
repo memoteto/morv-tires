@@ -378,3 +378,15 @@ class SmartListUiTest(NrvBase):
         self.assertTrue(dlg.refresh_btn.isHidden())
         self.assertEqual(self.rows(dlg)[self.c][4], self.minimum(self.c))
         self.assertTrue(dlg.create_btn.isEnabled())
+
+    def test_the_movement_filter_and_detail_use_the_real_classification(self):
+        from morv.core import reorder_plan
+        dlg = self.dialog()
+        dlg.view.setCurrentIndex(dlg.model.index(self.position(dlg, self.c), 1))
+        dlg.show_detail()
+        self.assertIn("سريع", dlg.detail.text())                 # C sells 1.5 a day over 30 available days
+        self.assertIn("يومًا متاحة", dlg.detail.text())
+        dlg.move_filter.setCurrentIndex(dlg.move_filter.findData(reorder_plan.DEAD))
+        self.assertEqual(dlg.model.hidden_ids, {self.c})          # B sold nothing: dead stock
+        dlg.move_filter.setCurrentIndex(dlg.move_filter.findData(reorder_plan.FAST))
+        self.assertEqual(dlg.model.hidden_ids, {self.b})

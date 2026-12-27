@@ -196,3 +196,68 @@ def _basis(speed, avail_days, window_days, cover_days, lead, safety, suggested, 
         parts.append("مدة التوريد أو أيام الأمان غير محددة فلا حد مقترح")
     parts.append(f"الحد الفعّال {ltr(effective)}" + (f" (المعتمد {ltr(approved)})" if approved != effective else ""))
     return "، ".join(parts)
+
+
+FAST, NORMAL_MOVE, SLOW, DEAD, MOVE_UNSURE = "fast", "normal", "slow", "dead", "unsure"
+MOVE_TEXT = {FAST: "سريع", NORMAL_MOVE: "عادي", SLOW: "بطيء", DEAD: "راكد", MOVE_UNSURE: "بيانات غير كافية"}
+TREND_UP, TREND_DOWN, TREND_FLAT, TREND_UNKNOWN = "up", "down", "flat", "unknown"
+TREND_TEXT = {TREND_UP: "ارتفاع", TREND_DOWN: "انخفاض", TREND_FLAT: "ثبات", TREND_UNKNOWN: "غير محدد"}
+FAST_FROM = Fraction(1)             # a unit a day or more
+SLOW_BELOW = Fraction(1, 5)         # under a unit every five available days
+MIN_HALF_DAYS = 4                   # available days each half of the window needs before a trend is stated
+MIN_TREND_UNITS = 6                 # units sold in the whole window below which a trend means nothing
+
+
+@dataclass(frozen=True)
+class Movement:
+    """How the item moves, from its real sales over the days it was available, and where sales are heading."""
+    kind: str
+    trend: str
+    new: bool                       # first received inside the window: its history is short by nature
+    speed: Fraction | None
+    older_rate: Fraction | None
+    recent_rate: Fraction | None
+    reason: str
+
+
+def _half_available(opening: int, events: list[tuple[str, int]], start: str, first_days: int, days: int):
+    """Available days of each half; the later half starts with the balance the earlier one left."""
+    mid = (date.fromisoformat(start) + timedelta(days=first_days)).isoformat()
+    carried = opening + sum(q for d, q in events if d < mid)
+    older = available_days(opening, [e for e in events if e[0] < mid], start, first_days)
+    recent = available_days(carried, [e for e in events if e[0] >= mid], mid, days - first_days)
+    return older, recent, mid
+
+
+def movement(opening: int, events: list[tuple[str, int]], demand: dict[str, int], start: str, days: int) -> Movement:
+    """Classify the item and its sales trend from dated events and dated sellable demand of the window.
+
+    Not enough available days, or too few sales, is said as such: it is never read as slow or as flat.
+    """
+    avail = available_days(opening, events, start, days)
+    sold = max(0, sum(demand.values()))
+    first_arrival = min((d for d, q in events if q > 0), default=None)
+    new = opening <= 0 and first_arrival is not None and first_arrival > start
+    if avail < RELIABLE_DAYS:
+        return Movement(MOVE_UNSURE, TREND_UNKNOWN, new, None, None, None,
+                        f"بيانات غير كافية: متاح {ltr(avail)} يومًا فقط من {ltr(days)}؛ لا تصنيف ولا اتجاه")
+    speed = Fraction(sold, avail)
+    kind = DEAD if sold == 0 else FAST if speed >= FAST_FROM else SLOW if speed < SLOW_BELOW else NORMAL_MOVE
+    first_days = days // 2
+    older_days, recent_days, mid = _half_available(opening, events, start, first_days, days)
+    older_units = max(0, sum(q for d, q in demand.items() if d < mid))
+    recent_units = max(0, sum(q for d, q in demand.items() if d >= mid))
+    base = f"{MOVE_TEXT[kind]}: بيع {ltr(sold)} خلال {ltr(avail)} يومًا متاحة ({ltr(_num(speed))} يوميًا)"
+    if sold < MIN_TREND_UNITS or min(older_days, recent_days) < MIN_HALF_DAYS:
+        why = ("مبيعات قليلة" if sold < MIN_TREND_UNITS else
+               f"الأيام المتاحة في نصفي الفترة {ltr(older_days)} و{ltr(recent_days)} أقل من {ltr(MIN_HALF_DAYS)}")
+        return Movement(kind, TREND_UNKNOWN, new, speed, None, None, f"{base}؛ الاتجاه غير محدد: {why}")
+    older, recent = Fraction(older_units, older_days), Fraction(recent_units, recent_days)
+    if recent > older and recent * 4 >= older * 5:
+        trend = TREND_UP
+    elif recent < older and recent * 5 <= older * 4:
+        trend = TREND_DOWN
+    else:
+        trend = TREND_FLAT
+    return Movement(kind, trend, new, speed, older, recent,
+                    f"{base}؛ الاتجاه {TREND_TEXT[trend]}: {ltr(_num(older))} ثم {ltr(_num(recent))} يوميًا")

@@ -164,6 +164,7 @@ class Flow:
         self.events: dict[int, list[tuple[str, int]]] = {}    # item -> (event date, signed qty) inside the window
         self.sold: dict[int, int] = {}                        # item -> units that left sellable stock through sales
         self.returned: dict[int, int] = {}                    # item -> units a sale return put back as sellable
+        self.demand: dict[int, dict[str, int]] = {}           # item -> day -> sellable units consumed that day, net
 
     def sound_net(self, item_id: int) -> int:
         """Sellable units consumed by customers: sales out of sellable stock less sound returns, never below 0.
@@ -188,6 +189,8 @@ def flow(con, start: str, end: str) -> Flow:
         out.events.setdefault(item_id, []).append((day, qty))
         if kind == "issue" and source == "sale":
             out.sold[item_id] = out.sold.get(item_id, 0) - qty
+            out.demand.setdefault(item_id, {})[day] = out.demand.get(item_id, {}).get(day, 0) - qty
         elif kind == "return":
             out.returned[item_id] = out.returned.get(item_id, 0) + qty
+            out.demand.setdefault(item_id, {})[day] = out.demand.get(item_id, {}).get(day, 0) - qty
     return out

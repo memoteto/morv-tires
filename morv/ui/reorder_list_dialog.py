@@ -22,7 +22,8 @@ from morv.ui.widgets import field, muted
 UNKNOWN = "غير معروف"
 CUSTOM = -1
 MAX_OFFER_LINES = 3
-ALL_TEXT = {"priority": "كل الأولويات", "kind": "كل الأنواع", "brand": "كل الماركات", "supplier": "كل الموردين"}
+ALL_TEXT = {"priority": "كل الأولويات", "kind": "كل الأنواع", "brand": "كل الماركات", "supplier": "كل الموردين",
+            "move": "كل الحركات"}
 SORT_RISK, SORT_CODE = 0, 1
 HEIGHT_LINES = MAX_OFFER_LINES + 3
 R_ITEM, R_ON_HAND, R_MIN, R_SOLD, R_QTY, R_REASON, R_OFFER, R_SOURCE = 2, 3, 4, 5, 6, 7, 8, 9
@@ -203,6 +204,11 @@ class ReorderListDialog(DocumentTableDialog):
         self.priority_filter.addItem(ALL_TEXT["priority"], "")
         for key in reorder_plan.PRIORITIES:
             self.priority_filter.addItem(reorder_plan.PRIORITY_TEXT[key], key)
+        self.move_filter = QComboBox()
+        self.move_filter.addItem(ALL_TEXT["move"], "")
+        for key in (reorder_plan.FAST, reorder_plan.NORMAL_MOVE, reorder_plan.SLOW, reorder_plan.DEAD,
+                    reorder_plan.MOVE_UNSURE):
+            self.move_filter.addItem(reorder_plan.MOVE_TEXT[key], key)
         self.sort = QComboBox()
         self.sort.addItem("الأقرب نفادًا أولًا", SORT_RISK)
         self.sort.addItem("حسب الكود", SORT_CODE)
@@ -211,7 +217,8 @@ class ReorderListDialog(DocumentTableDialog):
         bar_row = QHBoxLayout(bar)
         bar_row.setContentsMargins(0, 0, 0, 0)
         for combo, name in ((self.priority_filter, "الأولوية"), (self.kind_filter, "النوع"),
-                            (self.brand_filter, "الماركة"), (self.supplier_filter, "المورد"), (self.sort, "الترتيب")):
+                            (self.brand_filter, "الماركة"), (self.supplier_filter, "المورد"), (self.move_filter, "الحركة"),
+                            (self.sort, "الترتيب")):
             combo.setAccessibleName(name)
             combo.setToolTip(name)
             if combo is not self.supplier_filter or offers_visible:
@@ -255,7 +262,7 @@ class ReorderListDialog(DocumentTableDialog):
         self.add_footer_widget(self.supply_btn, trailing=True)
         self.add_footer_widget(self.approve_btn, trailing=True)
         self._controls = self._control_state()
-        for combo in (self.priority_filter, self.kind_filter, self.brand_filter, self.supplier_filter):
+        for combo in (self.priority_filter, self.kind_filter, self.brand_filter, self.supplier_filter, self.move_filter):
             combo.currentIndexChanged.connect(self.apply_filters)
         self.sort.currentIndexChanged.connect(self.reload_keep_edits)
         self.period.currentIndexChanged.connect(self._period_changed)
@@ -393,6 +400,8 @@ class ReorderListDialog(DocumentTableDialog):
     def row_matches(self, row) -> bool:
         source = row[R_SOURCE]
         return ((not self.priority_filter.currentData() or source.priority == self.priority_filter.currentData())
+                and (not self.move_filter.currentData() or (source.movement is not None
+                                                            and source.movement.kind == self.move_filter.currentData()))
                 and (self.kind_filter.currentData() is None or source.kind == self.kind_filter.currentData())
                 and (self.brand_filter.currentData() is None or source.brand == self.brand_filter.currentData())
                 and (self.supplier_filter.currentData() is None
@@ -417,13 +426,20 @@ class ReorderListDialog(DocumentTableDialog):
             return
         row = self.model.rows[index.row()]
         # The first line must start with Arabic: one paragraph takes its direction from its first strong letter.
-        lines = [priority_reason(row)]
+        lines = [priority_reason(row), *self.movement_lines(row[R_SOURCE])]
         if row[R_SOURCE].offers:
             lines += ["العروض السارية اليوم:", *offer_lines(row[R_SOURCE])]
         if self.model.columnCount() > C_OFFER:                 # the same right as the offers: it is cost data
             lines += self.last_purchase_lines(row[0])
         lines += self.earlier_lines(row[0])
         self.detail.setText("\n".join(lines))
+
+    def movement_lines(self, source) -> list[str]:
+        """Movement class and trend with their basis; a new item says so, and thin data is stated as thin."""
+        move = source.movement
+        if move is None:
+            return []
+        return [move.reason + (" · صنف جديد دخل خلال الفترة فتاريخه قصير" if move.new else "")]
 
     def last_purchase_lines(self, item_id) -> list[str]:
         try:
