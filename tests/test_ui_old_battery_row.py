@@ -95,7 +95,7 @@ class OldBatteryRowTest(unittest.TestCase):
         row = page.request_old_row("battery")
         self.assertEqual(container.indexOf(row), container.indexOf(page._rows[0]["widget"]) + 1)
         self.assertIs(row.parentWidget(), page._line_table)
-        self.assertEqual(row.kind.currentText(), "استلام بطارية قديمة")
+        self.assertEqual(row.kind.currentText(), "بطارية قديمة")
         self.assertTrue(row.is_empty())
         self.assertEqual(page._old_row_items(), [])
         page._add_row(self.acc, "accessory", "دعاسة أرضية")                 # a later line stays below the row
@@ -366,7 +366,7 @@ class OldBatteryRowTest(unittest.TestCase):
         self.assertEqual(page.old_rows, [])
         row = page.request_old_row("tire")
         self.assertIsInstance(row, OldGoodsRow)
-        self.assertEqual(row.kind.currentText(), "استلام إطار قديم")
+        self.assertEqual(row.kind.currentText(), "إطار قديم")
         self.assertEqual(container.indexOf(row), container.indexOf(page._rows[0]["widget"]) + 1)
         battery = page.request_old_row("battery")                         # one component for both kinds, side by side
         self.assertIs(type(battery), type(row))

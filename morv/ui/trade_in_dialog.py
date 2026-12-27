@@ -2,8 +2,8 @@
 import uuid
 from datetime import date
 
-from PySide6.QtCore import QEvent, QSignalBlocker, QSize, Qt, Signal
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+from PySide6.QtCore import QSignalBlocker, QSize, Qt, Signal
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QGridLayout, QLabel, QLineEdit,
                                QPushButton, QWidget)
 
 from morv.core import old_goods as rules
@@ -32,13 +32,8 @@ def read_count(edit, label: str, maximum: int = MAX_PIECES) -> int:
     return count
 
 
-class _DescriptionSlot(QWidget):
-    """Discount-column cell of an old-goods row: measures like an editor, may hold the description."""
-
-    def __init__(self):
-        super().__init__()
-        self.setLayout(QHBoxLayout())
-        self.layout().setContentsMargins(0, 0, 0, 0)
+class _BlankCell(QWidget):
+    """A cell of an old-goods row that has no content in its column but measures like an editor."""
 
     @staticmethod
     def placeholderText() -> str:
@@ -49,61 +44,41 @@ class _DescriptionSlot(QWidget):
         return ""
 
 
-class _TitleAndDescription(QWidget):
-    """Title and description share the row's line: beside the title when the name cell allows it,
-    else in the row's own Discount cell; only a row with neither room stacks them."""
+class _KindAndDescription(QWidget):
+    """The kind and its description share the name cell's line; only a cell too narrow for both stacks them."""
 
-    MIN_DESCRIPTION = 150
+    MIN_DESCRIPTION = 96
 
-    def __init__(self, title: QLabel, description: QWidget, slot: _DescriptionSlot):
+    def __init__(self, kind: QWidget, description: QWidget):
         super().__init__()
-        self._title, self._description, self._slot = title, description, slot
+        self._kind, self._description = kind, description
         self._grid = QGridLayout(self)
         self._grid.setContentsMargins(0, 0, 0, 0)
         self._grid.setHorizontalSpacing(8)
         self._grid.setVerticalSpacing(2)
         self._grid.setColumnStretch(1, 1)
         self._mode = None
-        slot.installEventFilter(self)
         self._arrange("inline")
 
     def minimumSizeHint(self):
-        hint = super().minimumSizeHint()
-        return QSize(self._title.minimumSizeHint().width(), hint.height())
+        return QSize(self._kind.minimumSizeHint().width(), super().minimumSizeHint().height())
 
     def _arrange(self, mode: str) -> None:
         if mode == self._mode:
             return
         self._mode = mode
-        self._slot.layout().removeWidget(self._description)
-        self._grid.removeWidget(self._title)
+        self._grid.removeWidget(self._kind)
         self._grid.removeWidget(self._description)
-        self._grid.addWidget(self._title, 0, 0)
-        if mode == "slot":
-            self._slot.layout().addWidget(self._description)
-        elif mode == "stacked":
+        self._grid.addWidget(self._kind, 0, 0)
+        if mode == "stacked":
             self._grid.addWidget(self._description, 1, 0, 1, 2)
         else:
             self._grid.addWidget(self._description, 0, 1)
-        self._description.show()               # a re-parented widget starts hidden; it is never meant to stay so
-
-    def _fit(self) -> None:
-        room = self._title.sizeHint().width() + self._grid.horizontalSpacing() + self.MIN_DESCRIPTION
-        if self.width() >= room:
-            self._arrange("inline")
-        elif not self._slot.isHidden():
-            self._arrange("slot")
-        else:
-            self._arrange("stacked")
-
-    def eventFilter(self, watched, event):
-        if watched is self._slot and event.type() in (QEvent.Type.Show, QEvent.Type.Hide):
-            self._fit()
-        return super().eventFilter(watched, event)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self._fit()
+        room = self._kind.sizeHint().width() + self._grid.horizontalSpacing() + self.MIN_DESCRIPTION
+        self._arrange("inline" if self.width() >= room else "stacked")
 
 
 class OldGoodsRow(QFrame):
@@ -128,13 +103,13 @@ class OldGoodsRow(QFrame):
         self.kind.setObjectName("oldGoodsKind")
         self.kind.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
         for key, texts in self.TEXTS.items():
-            self.kind.addItem(texts[0], key)
+            self.kind.addItem(texts[1], key)
         self.kind.setCurrentIndex(max(self.kind.findData(category), 0))
         self.description = QLineEdit()
         self.description.setPlaceholderText("وصف (اختياري)")
         self.description.setMaxLength(120)
-        discount_cell = _DescriptionSlot()               # Discount column: a valuation is not a discount
-        h.addWidget(_TitleAndDescription(self.kind, self.description, discount_cell), 1, top)
+        discount_cell = _BlankCell()                     # Discount column: a valuation is not a discount
+        h.addWidget(_KindAndDescription(self.kind, self.description), 1, top)
         dot_cell = QLabel("")                            # DOT column: old goods carry no DOT
         h.addWidget(dot_cell, 0, top)
         self.qty = int_edit("1")
@@ -160,6 +135,7 @@ class OldGoodsRow(QFrame):
         h.addWidget(self.clear_btn, 0, top)
         line_table.register_sale_row(self, self.tax_label)
         self._invoice_blank_cells = (dot_cell, discount_cell)
+        self._invoice_merge_dot = True                   # Old goods carry no DOT: the name cell takes its width
         self.clear_btn.clicked.connect(lambda: self.removed.emit(self))
         self.kind.currentIndexChanged.connect(self._kind_changed)
         self.qty.textChanged.connect(self._edited)

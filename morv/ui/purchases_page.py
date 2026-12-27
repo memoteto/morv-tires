@@ -397,7 +397,7 @@ class PurchaseForm(QWidget):
             "تفاصيل الفاتورة والملاحظة", self._extra_summary_text, stretches=(2, 2, 3))
         self.extra_toggle = self.extra_box.toggle
         self.extra_summary = self.extra_box.summary
-        self.party_tabs = PartyTabs(head, "المورد والفاتورة", party_field(self.sup_search), self.extra_box)
+        self.party_tabs = PartyTabs(head, "المورد والفاتورة", party_field(self.sup_search, inline=True), self.extra_box)
         head.addWidget(self.entry_no)
         head.addWidget(self.recv_date)
         self.counters = InvoiceCounters()

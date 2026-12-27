@@ -381,8 +381,8 @@ def field(title: str, widget: QWidget, locked: bool = False) -> Field:
     return w
 
 
-def inline_field(title: str, widget: QWidget, *, pad: int = 2) -> Field:
-    """A label beside its input on one row, matching the summary's key-value rows."""
+def inline_field(title: str, widget: QWidget, *, pad: int = 2, locked: bool = False) -> Field:
+    """A label beside its input on one row like the summary's key-value rows; locked adds a key icon."""
     w = Field(widget)
     h = QHBoxLayout(w)
     h.setContentsMargins(0, pad, 0, pad)
@@ -390,6 +390,11 @@ def inline_field(title: str, widget: QWidget, *, pad: int = 2) -> Field:
     label = field_label(title)
     label.setWordWrap(False)
     h.addWidget(label)
+    if locked:                                      # Changed only with permission; the tooltip says so
+        key = QLabel()
+        key.setPixmap(icons.icon("lock", ICON_MUTED, 13).pixmap(13, 13))
+        key.setToolTip("يتغيّر بصلاحية")
+        h.addWidget(key)
     h.addWidget(widget, 1)
     return w
 

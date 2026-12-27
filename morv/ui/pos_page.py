@@ -32,7 +32,7 @@ from morv.ui.notifications import notify
 from morv.ui.qty_stepper import QtyStepper
 from morv.ui.trade_in_dialog import OldGoodsRow, ask_forgotten_old_battery
 from morv.ui.sales_presentation import POS_PAYMENT_LABELS, TIER_LABELS, tier_price
-from morv.ui.widgets import (InvoiceFooter, InvoiceTotal, ask, confirm_discard_invoice, chip, deferred_button, field, field_label, ICON_MUTED, ICON_PRIMARY, kbd, kv_row, ltr_edit, muted, Notice, section_card, trail_icon)
+from morv.ui.widgets import (InvoiceFooter, InvoiceTotal, ask, confirm_discard_invoice, chip, deferred_button, field_label, inline_field, ICON_MUTED, ICON_PRIMARY, kbd, kv_row, ltr_edit, muted, Notice, section_card, trail_icon)
 
 PAYMENT_HINTS = {"cash": "استلام نقدية وحساب الباقي", "card": "يلزم رقم الإيصال", "transfer": "يلزم رقم المرجع",
                  "wallet": "يلزم رقم المرجع", "credit": "على حساب العميل",
@@ -167,8 +167,8 @@ class PosPage(QWidget):
         self.plate = ltr_edit("رقم اللوحة")
         trail_icon(self.plate, "car")
         self._invoice_grid = grid
-        self._customer_field = party_field(self.customer, "F4", required=False)
-        self.tier_field = field("فئة السعر", self.tier_combo, locked=True)
+        self._customer_field = party_field(self.customer, "F4", required=False, inline=True)
+        self.tier_field = inline_field("فئة السعر", self.tier_combo, pad=0, locked=True)
         grid.addWidget(self.tier_field, 0, 2)
         self._place_tier_field()
         primary = QWidget()
@@ -690,9 +690,7 @@ class PosPage(QWidget):
         """The one way to receive old goods: a new row in the items table, never forced onto the invoice."""
         if not self._can_trade_in or len(self.old_rows) >= old_rules.MAX_LINES:
             return None
-        if category is None:
-            last = self._rows[-1]["kind"] if self._rows else "battery"
-            category = last if last in old_rules.CATEGORIES else "battery"
+        category = category or "battery"             # Most old goods are batteries; the row's own box switches kind
         row = OldGoodsRow(self._line_table, category)
         row.changed.connect(self._on_old_goods_changed)
         row.removed.connect(self._drop_old_row)

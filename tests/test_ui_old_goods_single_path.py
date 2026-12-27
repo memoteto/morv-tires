@@ -139,3 +139,41 @@ class OldGoodsSinglePathTest(ShopFixture):
         self.assertIn("2,750.00", page.old_due_label.text())
         row.clear_btn.click()
         self.assertTrue(page.old_row.isHidden() and page.old_due_row.isHidden())
+
+    @staticmethod
+    def box(page, widget):
+        from PySide6.QtCore import QPoint
+        corner = widget.mapTo(page, QPoint(0, 0))
+        return corner.x(), corner.y(), corner.x() + widget.width(), corner.y() + widget.height()
+
+    def settle(self):
+        for _ in range(4):
+            self.app.processEvents()
+
+    def test_the_description_sits_beside_the_kind_in_one_line_at_every_size(self):
+        from morv.ui.widgets import dispose
+        from tests.test_ui_notice_docking import NoticeDockingTest
+        for size in ((1093, 614), (1366, 768), (1920, 1080)):
+            with self.subTest(size=size):
+                window, page = NoticeDockingTest.open_page(self, "sales", size)
+                try:
+                    page._add_row(self.ids["tire"], "tire", "إطار")
+                    row = page.request_old_row("tire")
+                    row.description.setText("إطار قديم 195/65R15")
+                    for _ in range(4):
+                        self.app.processEvents()
+
+                    kind, text, qty = (self.box(page, w) for w in (row.kind, row.description, row.qty))
+                    self.assertTrue(kind[1] <= (text[1] + text[3]) // 2 <= kind[3], (kind, text))      # one line
+                    self.assertLessEqual(abs(kind[0] - text[2]), 24, (kind, text))                      # side by side
+                    self.assertGreater(text[0], qty[2], (text, qty))        # never in the discount or count columns
+                    self.assertGreaterEqual(row.description.width(), 96)
+                finally:
+                    dispose(window, self.app)
+
+    def test_the_search_action_offers_a_battery_row_by_default(self):
+        page = self.page()
+        self.add(page, "tire", 1)                                          # even beside a tire line
+        page.item_search.extra[2]()
+        self.assertEqual(page.old_rows[0].category, "battery")
+        self.assertEqual(page.old_rows[0].kind.currentData(), "battery")

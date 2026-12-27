@@ -213,7 +213,9 @@ class InvoiceLineTable(QWidget):
             unused.add(dot_cell)
         for cell, label, compact in moves:
             if cell in unused:           # a DOT button of an item without batches never opens a second line
-                self._place_blank_cell(widget, cell, label, compact)
+                # A row that merges its blank DOT cell into the name cell gives the name the DOT width
+                merged = getattr(widget, "_invoice_merge_dot", False) and cell is dot_cell
+                self._place_blank_cell(widget, cell, label, compact or merged)
                 continue
             label.setVisible(compact)
             if compact == (secondary.indexOf(cell) >= 0):
