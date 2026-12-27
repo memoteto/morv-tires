@@ -1,4 +1,5 @@
 """Battery warranty records tied to a posted sale line; they never change an invoice, entry or stock."""
+import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -44,6 +45,9 @@ class Found:
     status: str          # active, expired or closed
 
 
+_INTERNAL_NO = re.compile(r"WR-?\d{4,}")      # the shape of generated numbers; a maker serial may not use it
+
+
 def normalize_serial(text) -> str:
     serial = " ".join(str(text or "").translate(_DIGITS).split()).upper()
     if not 3 <= len(serial) <= 60:
@@ -63,7 +67,12 @@ def _day(value, label) -> str:
 
 def _optional_serial(text) -> str:
     """The manufacturer's serial is optional: blank stays blank, anything typed is normalised like before."""
-    return normalize_serial(text) if str(text or "").strip() else ""
+    if not str(text or "").strip():
+        return ""
+    serial = normalize_serial(text)
+    if _INTERNAL_NO.fullmatch(serial):
+        raise WarrantyError(f"الصيغة {serial} محجوزة لأرقام الضمان الداخلية؛ أدخل الرقم التسلسلي المطبوع على البطارية")
+    return serial
 
 
 def _shape(entry: Entry) -> Entry:
@@ -88,8 +97,9 @@ def check(con: sqlite3.Connection, entries) -> list[Entry]:
         if e.serial in seen:
             raise WarrantyError(f"الرقم التسلسلي {e.serial} مكرر في الفاتورة")
         seen.add(e.serial)
-        if con.execute("SELECT 1 FROM battery_warranties WHERE serial=? AND closed_return_id IS NULL "
-                       "AND end_date >= ?", (e.serial, e.start_date)).fetchone():
+        same = "(serial=?1 OR maker_serial=?1 OR warranty_no=?1)" if numbered(con) else "serial=?1"
+        if con.execute(f"SELECT 1 FROM battery_warranties WHERE {same} AND closed_return_id IS NULL "
+                       "AND end_date >= ?2", (e.serial, e.start_date)).fetchone():
             raise WarrantyError(f"الرقم التسلسلي {e.serial} مسجّل بضمان فعال")
     return shaped
 
@@ -198,7 +208,11 @@ def _check_replacement(con: sqlite3.Connection, replaced_id: int, sale_line_id: 
 def _next_number(con: sqlite3.Connection) -> tuple[int, str]:
     """The next row id (rows are never deleted) and its internal number; call inside a transaction."""
     new_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM battery_warranties").fetchone()[0]
-    return new_id, f"WR-{new_id:06d}"
+    counter = new_id
+    while con.execute("SELECT 1 FROM battery_warranties WHERE warranty_no=?1 OR serial=?1 OR maker_serial=?1",
+                      (f"WR-{counter:06d}",)).fetchone():
+        counter += 1                    # an older record already uses this text as its serial; never reuse it
+    return new_id, f"WR-{counter:06d}"
 
 
 def _insert(con: sqlite3.Connection, by, sale_line_id: int, entries, record_key: str | None = None) -> list[int]:

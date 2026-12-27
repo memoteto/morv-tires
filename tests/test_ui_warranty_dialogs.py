@@ -187,6 +187,15 @@ class PosWarrantyFlowTest(WarrantyUiFixture):
         doc = printing.sale_document(sale_view.get_sale(self.con, form.posted.id), shop=None)
         self.assertIn("WR-000001", doc.lines[0].detail)
         self.assertIn("WR-000002", doc.lines[0].detail)
+        first = self.con.execute("SELECT id FROM battery_warranties WHERE warranty_no='WR-000001'").fetchone()[0]
+        line_id = self.con.execute("SELECT id FROM sale_lines WHERE sale_id=?", (form.posted.id,)).fetchone()[0]
+        sale_returns.post_return(self.con, self.session.user, request_key="ret-reprint-0001", sale_id=form.posted.id,
+                                 reason="عيب", return_date=self.pos_today(), lines=[ReturnLineIn(line_id, 1, "sound")],
+                                 close_warranties=(first,))
+        again = printing.sale_document(sale_view.get_sale(self.con, form.posted.id), shop=None).lines[0].detail
+        self.assertIn("WR-000001 (مرتجع)", again)                  # the original invoice keeps its history after a return
+        self.assertIn("WR-000002", again)
+        self.assertNotIn("WR-000002 (مرتجع)", again)
 
     def test_the_duration_drives_the_end_date_from_an_editable_invoice_start(self):
         form = self.page()

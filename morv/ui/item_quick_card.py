@@ -92,11 +92,17 @@ class ItemQuickCard(QFrame):
     def context_menu(self, watched, event) -> bool:
         if event.type() != QEvent.Type.ContextMenu or not isinstance(watched, QWidget):
             return False
-        if not self.page.isVisible() or not (self.page.isAncestorOf(watched) or watched is self.page):
-            return False
         popup = self.search.popup
-        if popup.isVisible() and (watched is popup or popup.isAncestorOf(watched)):
-            item_id, anchor = popup.highlighted_item_id(), popup.frameGeometry()
+        # The result list is its own window, so isAncestorOf (which stops at windows) cannot tell it from other popups.
+        in_popup = popup.isVisible() and (watched is popup or popup.isAncestorOf(watched))
+        if not in_popup and not (self.page.isVisible() and (watched is self.page or self.page.isAncestorOf(watched))):
+            return False
+        if in_popup:
+            button = watched
+            while button is not None and button is not popup and button.property("item_id") is None:
+                button = button.parentWidget()
+            item_id = button.property("item_id") if button is not None and button is not popup else None
+            anchor = popup.frameGeometry()
         else:
             hit = next((r for r in self.rows() if r["widget"] is watched or r["widget"].isAncestorOf(watched)), None)
             if hit is None:

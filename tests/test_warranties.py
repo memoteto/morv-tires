@@ -172,6 +172,19 @@ class WarrantiesTest(unittest.TestCase):
         warranties.record(self.con, self.cashier, sale_line_id=line, entries=[self.entry(""), self.entry("")])
         self.assertEqual(self.con.execute("SELECT count(*) FROM battery_warranties").fetchone()[0], 2)
 
+    def test_a_maker_serial_may_not_use_the_internal_number_shape_nor_steal_a_generated_one(self):
+        _sale, line = self.sell(qty=2)
+        for typed in ("WR-000002", "wr-000002", "WR000002"):       # would collide with the next generated number
+            with self.assertRaises(WarrantyError):
+                warranties.record(self.con, self.cashier, sale_line_id=line, entries=[self.entry(""), self.entry(typed)])
+        self.assertEqual(self.con.execute("SELECT count(*) FROM battery_warranties").fetchone()[0], 0)
+        # An older record may already hold such text as its serial: the generator skips it instead of repeating it.
+        self.con.execute("INSERT INTO battery_warranties (sale_line_id, serial, start_date, end_date, source, warranty_no) "
+                         "VALUES (?, 'WR-000002', '2026-11-10', '2027-11-10', 'manual', 'WR-000001')", (line,))
+        (new,) = warranties.record(self.con, self.cashier, sale_line_id=line, entries=[self.entry("")])
+        self.assertEqual(self.con.execute("SELECT warranty_no FROM battery_warranties WHERE id=?", (new,)).fetchone()[0],
+                         "WR-000003")
+
     def test_numbers_cannot_be_changed_or_left_out_and_a_return_still_closes_by_number(self):
         _sale, line = self.sell(qty=1)
         (wid,) = warranties.record(self.con, self.cashier, sale_line_id=line, entries=[self.entry("")])

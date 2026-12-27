@@ -2,6 +2,8 @@
 import unittest
 from unittest.mock import Mock, patch
 
+from PySide6.QtWidgets import QLabel
+
 from morv.core.text import norm_ar
 from tests.qt_app import own_widget, require_qt
 from tests.test_ui_pos_customer_lookup import PosFixture
@@ -164,6 +166,30 @@ class ItemQuickCardTest(PosFixture):
         self.assertTrue(page.quick_card.isVisible())
         self.assertIn("70 أمبير", self.card_text(page.quick_card))
         self.assertEqual((page._row_snapshot(row), len(page._rows), self.snapshot()), (before, 1, snapshot))
+
+    def test_right_click_on_the_clicked_search_result_opens_its_card_not_the_highlighted_one(self):
+        from PySide6.QtCore import QPoint
+        from PySide6.QtGui import QContextMenuEvent
+        from PySide6.QtWidgets import QApplication, QPushButton
+
+        page = self.pos()
+        search = self.search(page, "كارت")
+        popup = search.popup
+        self.assertTrue(popup.isVisible())
+        buttons = [b for b in popup.findChildren(QPushButton) if b.property("item_id") is not None]
+        by_id = {b.property("item_id"): b for b in buttons}
+        self.assertGreaterEqual(len(by_id), 2)
+        target = self.battery if self.battery in by_id else next(iter(by_id))
+        self.key(search, "Down")                                      # the highlight stays on another result
+        shown = []
+        with patch("morv.ui.item_quick_card._run_menu",
+                   lambda menu, _pos: shown.append([a.text() for a in menu.actions()]) or menu.actions()[0].trigger()):
+            QApplication.sendEvent(by_id[target].findChild(QLabel) or by_id[target],
+                                   QContextMenuEvent(QContextMenuEvent.Reason.Mouse, QPoint(3, 3), QPoint(3, 3)))
+        self.assertEqual(shown, [["بطاقة الصنف السريعة (F1)"]])
+        self.assertTrue(page.quick_card.isVisible())
+        wanted = "بطارية كارت" if target == self.battery else "إطار كارت"
+        self.assertIn(wanted, self.card_text(page.quick_card))
 
     def test_cost_and_supplier_only_for_a_session_that_may_see_cost(self):
         for session, sees_cost in ((self.session, True), (self.cashier_session, False)):
