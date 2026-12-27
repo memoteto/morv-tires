@@ -1,5 +1,6 @@
 """Smart purchase list dialog: priorities, filters, minimum approval, supply days and the central request path."""
 import ast
+from PySide6.QtCore import Qt
 from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
@@ -279,7 +280,13 @@ class SmartListUiTest(NrvBase):
                 elif isinstance(node, ast.Import):
                     imported |= {a.name for a in node.names}
             for word in banned:
+                if word == "rfq_decision" and name.endswith("reorder_list_dialog.py"):
+                    continue                    # the one allowed entry: the existing advisory comparison, checked below
                 self.assertFalse([m for m in imported if m.split(".")[-1] == word], f"{name} imports {word}")
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "DecisionDialog":
+                    self.assertTrue(any(k.arg == "advisory" and getattr(k.value, "value", None) is True
+                                        for k in node.keywords), f"{name}: the comparison must stay advisory")
 
     def test_offer_comparison_still_opens_in_advisory_mode_from_offers_and_from_the_item(self):
         tree = ast.parse((ROOT / "morv/ui/rfq_page.py").read_text(encoding="utf-8"))
@@ -344,7 +351,7 @@ class SmartListUiTest(NrvBase):
         self.con.execute("UPDATE items SET min_qty=0 WHERE id=?", (self.b,))       # B is no longer short
         self.assertTrue(dlg.reload_keep_edits())
         self.assertNotIn(self.b, self.rows(dlg))
-        self.assertEqual(dlg.parked, {self.b: ("B-1", 25)})
+        self.assertEqual({i: v[:2] for i, v in dlg.parked.items()}, {self.b: ("B-1", 25)})
         self.assertIn("B-1", dlg.notice.text())
         self.assertIn("25", dlg.notice.text())
         self.assertIn("لم تُحفظ", dlg.notice.text())
@@ -353,6 +360,34 @@ class SmartListUiTest(NrvBase):
         self.assertEqual(self.rows(dlg)[self.b][ui.R_QTY], 25)                     # the typed quantity returns
         self.assertIn(self.b, dlg.model.checked_ids)
         self.assertEqual(dlg.parked, {})
+
+    def test_a_row_the_user_unticked_after_editing_stays_unticked_after_a_refresh(self):
+        from morv.ui import reorder_list_dialog as ui
+        dlg = self.dialog()
+        dlg.model.setData(dlg.model.index(self.position(dlg, self.c), ui.C_QTY), 55)        # edit ticks the row
+        dlg.model.setData(dlg.model.index(self.position(dlg, self.c), 0), 0, 10)            # then untick it
+        self.assertNotIn(self.c, dlg.model.checked_ids)
+        dlg.reload_keep_edits()
+        self.assertNotIn(self.c, dlg.model.checked_ids)
+        self.assertEqual(self.rows(dlg)[self.c][ui.R_QTY], 55)                              # the typed quantity stays
+        self.assertNotIn(self.c, [i for i, _q in dlg.model.selected_lines()])
+        dlg.model.setData(dlg.model.index(self.position(dlg, self.c), 0), 2, 10)            # tick it again
+        self.con.execute("UPDATE items SET min_qty=0 WHERE id=?", (self.c,))
+        self.con.execute("UPDATE items SET min_qty=100 WHERE id=?", (self.c,))
+        dlg.reload_keep_edits()
+        self.assertIn(self.c, dlg.model.checked_ids)
+
+    def test_a_parked_row_returns_with_the_selection_it_had(self):
+        from morv.ui import reorder_list_dialog as ui
+        dlg = self.dialog()
+        dlg.model.setData(dlg.model.index(self.position(dlg, self.b), ui.C_QTY), 25)
+        dlg.model.setData(dlg.model.index(self.position(dlg, self.b), 0), 0, 10)            # unticked, then it leaves
+        self.con.execute("UPDATE items SET min_qty=0 WHERE id=?", (self.b,))
+        dlg.reload_keep_edits()
+        self.con.execute("UPDATE items SET min_qty=30 WHERE id=?", (self.b,))
+        dlg.reload_keep_edits()
+        self.assertEqual(self.rows(dlg)[self.b][ui.R_QTY], 25)
+        self.assertNotIn(self.b, dlg.model.checked_ids)
 
     def test_a_failed_refresh_after_approval_blocks_creating_a_request_until_it_succeeds(self):
         from morv.infra import reorder_list
@@ -390,3 +425,59 @@ class SmartListUiTest(NrvBase):
         self.assertEqual(dlg.model.hidden_ids, {self.c})          # B sold nothing: dead stock
         dlg.move_filter.setCurrentIndex(dlg.move_filter.findData(reorder_plan.FAST))
         self.assertEqual(dlg.model.hidden_ids, {self.b})
+
+    def offer(self, item_id, supplier, *, key, price, qty=10, lead=None, expires_in=10):
+        from morv.core.rfq import QuoteLine, QuoteTerms
+        from morv.infra import rfq
+        today = date.today()
+        rfq.save_quote(self.con, self.admin, request_key=key, rfq_revision_id=None, supplier_id=supplier,
+                       reference=key.upper(), issued=today.isoformat(),
+                       expires=(today + timedelta(days=expires_in)).isoformat(),
+                       terms=QuoteTerms(price_mode="none", lead_days=lead),
+                       lines=(QuoteLine(None, f"lot-{key}", qty, price, offered_item_id=item_id, conformity="match"),))
+
+    def test_the_comparison_opens_advisory_for_the_selected_item_with_its_quantity_and_reference_date(self):
+        from morv.ui import reorder_list_dialog as ui
+        self.offer(self.c, self.sup, key="cmp-offer-0001", price=95000, lead=14)
+        dlg = self.dialog()
+        dlg.model.setData(dlg.model.index(self.position(dlg, self.c), ui.C_QTY), 12)
+        dlg.view.setCurrentIndex(dlg.model.index(self.position(dlg, self.c), 1))
+        self.assertTrue(dlg.compare_btn.isEnabled())
+        seen = {}
+
+        def fake_exec(window):
+            seen.update(advisory=window.advisory, focus=window.focus_item, reference=window.reference_date,
+                        qty=[e["qty"] for e in window.entries])
+            return 0
+        from morv.ui.rfq_decision import DecisionDialog
+        before = self.snapshot()
+        with patch.object(DecisionDialog, "exec", autospec=True, side_effect=fake_exec):
+            dlg.compare_offers()
+        self.assertEqual(seen, {"advisory": True, "focus": self.c, "reference": dlg.end, "qty": [12]})
+        self.assertEqual(self.snapshot(), before)
+
+    def test_the_comparison_shows_lead_days_and_never_reads_a_missing_one_as_zero(self):
+        from morv.infra import supplier_offers
+        from morv.ui.rfq_decision import DecisionDialog
+        from tests.qt_app import wait_until
+        self.offer(self.c, self.sup, key="cmp-offer-0002", price=95000, lead=14)
+        other = self.con.execute("INSERT INTO suppliers (name, name_norm, mobile) VALUES ('مورد ثان','مورد ثان','01000000002')"
+                                 " RETURNING id").fetchone()[0]
+        self.offer(self.c, other, key="cmp-offer-0003", price=97000, lead=None, qty=100)
+        found = supplier_offers.offers_for_item(self.con, self.admin, self.c, today=date.today().isoformat())
+        window = own_widget(self, DecisionDialog(self.session, found, advisory=True, reference_date=date.today().isoformat(),
+                                                 item=dict(id=self.c, name="C-1", qty=40)))
+        window.show()
+        self.assertTrue(wait_until(lambda: window.data is not None and window.ready_serial == window.serial))
+        headers = [h for h in (window.matrix.headerData(i, Qt.Orientation.Horizontal) for i in range(3, window.matrix.columnCount())) if h]
+        self.assertEqual(sum("توريد 14 يومًا" in h.replace("\u2066", "").replace("\u2069", "") for h in headers), 1)
+        self.assertEqual(sum("مدة التوريد غير مذكورة" in h for h in headers), 1)
+        self.assertEqual([e["qty"] for e in window.entries], [40])
+
+    def test_an_offer_that_expired_before_the_reference_date_is_not_compared(self):
+        from morv.infra import supplier_offers
+        self.offer(self.c, self.sup, key="cmp-offer-0004", price=95000, expires_in=3)
+        today = date.today()
+        self.assertEqual(len(supplier_offers.offers_for_item(self.con, self.admin, self.c, today=today.isoformat())), 1)
+        later = (today + timedelta(days=5)).isoformat()
+        self.assertEqual(supplier_offers.offers_for_item(self.con, self.admin, self.c, today=later), [])

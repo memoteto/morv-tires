@@ -12,11 +12,11 @@ def day(n):
 
 
 class MovementTest(unittest.TestCase):
-    def move(self, sales, *, opening=100, events=(), days=30):
-        return rp.movement(opening, list(events), dict(sales), START, days)
+    def move(self, sales, *, opening=100, events=(), days=30, first_seen=None):
+        return rp.movement(opening, list(events), dict(sales), START, days, first_seen)
 
     def test_few_available_days_say_insufficient_data_and_never_classify(self):
-        result = self.move({day(2): 3}, opening=0, events=[(day(25), 10)])      # available only 5 of 30 days
+        result = self.move({day(2): 3}, opening=0, events=[(day(25), 10)], first_seen=day(25))   # 5 of 30 days
         self.assertEqual((result.kind, result.trend, result.speed), (rp.MOVE_UNSURE, rp.TREND_UNKNOWN, None))
         self.assertTrue(result.new)
         self.assertIn("بيانات غير كافية", result.reason)
@@ -33,7 +33,7 @@ class MovementTest(unittest.TestCase):
 
     def test_speed_counts_only_the_days_the_item_was_available(self):
         events = [(day(19), 40)]                                                   # nothing before the 20th day
-        result = self.move({day(i): 1 for i in range(19, 30)}, opening=0, events=events)
+        result = self.move({day(i): 1 for i in range(19, 30)}, opening=0, events=events, first_seen=day(19))
         self.assertEqual(result.speed, 1)                                           # 11 sold over 11 available days
         self.assertEqual(result.kind, rp.FAST)
         self.assertTrue(result.new)
@@ -63,3 +63,12 @@ class MovementTest(unittest.TestCase):
         events = [(day(10), -100)]                                                  # sold out on day 10
         result = self.move({day(i): 1 for i in range(0, 10)}, events=events)
         self.assertEqual(result.trend, rp.TREND_UNKNOWN)                           # nothing available in the recent half
+
+    def test_a_restocked_old_item_is_not_new_but_a_first_ever_receipt_inside_the_window_is(self):
+        events = [(day(10), 40)]                      # sold out before the window, received again on day 10
+        old = self.move({day(i): 1 for i in range(10, 30)}, opening=0, events=events, first_seen="2026-06-01")
+        self.assertFalse(old.new)
+        first = self.move({day(i): 1 for i in range(10, 30)}, opening=0, events=events, first_seen=day(10))
+        self.assertTrue(first.new)
+        self.assertFalse(self.move({}, first_seen=START).new)                        # present from the first day
+        self.assertFalse(self.move({}, first_seen=None).new)                         # no history: not claimed as new

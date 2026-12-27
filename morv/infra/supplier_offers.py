@@ -34,9 +34,9 @@ def _compact(expression):
 
 
 def _scope(state, query, *, words=False, supplier_id=None, item_id=None, size=None, ah=None, reference=None,
-           offer_id=None, code=None):
+           offer_id=None, code=None, today=None):
     """WHERE clause and parameters for the latest sealed offers of a state, filter and typed text."""
-    today = date.today().isoformat()
+    today = today or date.today().isoformat()
     params = [state, state, today, state, today, state]
     sql = ("q.sealed=1 AND q.revision_no=(SELECT max(revision_no) FROM supplier_quote_revisions "
            "WHERE quote_id=s.id AND sealed=1) AND (?='all' OR (?='expired' AND q.state='offered' AND q.expires_on<?) "
@@ -128,7 +128,7 @@ def duplicate_candidates(con, by, supplier_id, terms, lines, *, exclude_offer_id
     return tuple(result)
 
 
-def offers_for_item(con, by, item_id, *, state='offered'):
+def offers_for_item(con, by, item_id, *, state='offered', today=None):
     """(offer, revision) of every latest sealed offer in the state that has this exact item.
 
     Matched by the identity saved on the line, never by name or size, and never paged: a comparison
@@ -139,7 +139,7 @@ def offers_for_item(con, by, item_id, *, state='offered'):
     if state not in STATES:
         raise RfqError('حالة العرض غير صالحة')
     search_sql.register(con)
-    where, params = _scope(state, '', words=True, item_id=item_id)
+    where, params = _scope(state, '', words=True, item_id=item_id, today=today)
     return [(row[0], row[1]) for row in con.execute(
         "SELECT s.id,q.id " + _FROM + "WHERE " + where + " ORDER BY s.id", params)]
 

@@ -140,7 +140,8 @@ def build(con, by, *, days: int = DEFAULT_DAYS, cover_days: int = DEFAULT_COVER_
                       chosen.qty if chosen else legacy.qty, priority, chosen, flow.sound_net(item_id),
                       smart.suggested_min, kind, brand,
                       reorder_plan.movement(flow.opening.get(item_id, 0), flow.events.get(item_id, []),
-                                            flow.demand.get(item_id, {}), start, days))
+                                            flow.demand.get(item_id, {}), start, days,
+                                            flow.first_seen.get(item_id)))
             (rows if item_id in shortages else risk).append(row)
         risk.sort(key=lambda r: (reorder_plan.PRIORITIES.index(r.priority), r.plan.days_left is None,
                                  r.plan.days_left or 0, r.code))

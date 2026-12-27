@@ -303,3 +303,18 @@ class MovementListTest(SmartBase):
         before = self.snapshot()
         self.build()
         self.assertEqual(self.snapshot(), before)
+
+
+class RestockedItemTest(SmartBase):
+    def test_an_item_sold_out_before_the_window_and_received_again_is_not_new(self):
+        item = self.item("R-1")
+        self.buy(item, 5, 100000, "2024", "restock-buy-1", day="2026-09-01")
+        self.sell(5, "restock-sale-1", day="2026-09-20", item=item)
+        self.buy(item, 30, 100000, "2124", "restock-buy-2", day="2026-11-10")
+        self.sell(20, "restock-sale-2", day="2026-11-25", item=item)
+        self.con.execute("UPDATE items SET min_qty=20 WHERE id=?", (item,))
+        row = self.row(self.build(), item)
+        self.assertFalse(row.movement.new)
+        self.assertEqual(stock_asof.flow(self.con, START, TODAY).first_seen[item], "2026-09-01")
+        fresh = self.row(self.build(), self.b)
+        self.assertTrue(fresh.movement.new)                           # B was first received inside the window

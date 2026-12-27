@@ -33,15 +33,19 @@ from morv.ui.workers import run_async
 class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
     release_on_close = True
 
-    def __init__(self, session, selection, parent=None, *, advisory=False, item=None):
+    def __init__(self, session, selection, parent=None, *, advisory=False, item=None, reference_date=None):
         selection = tuple(sorted(selection))
         self.advisory = advisory
         # One item of the offers, matched by identity; the matrix then holds that single row.
         self.focus_item = item['id'] if item else None
+        self.reference_date = reference_date      # one date for the offers' validity and the comparison; None = today
         super().__init__('مقارنة صنف بين عروض الموردين' if item else
                          'حساب عرض المورد' if advisory and len(selection)==1 else
                          'شراء من عرض مورد' if len(selection)==1 else 'مقارنة عروض الموردين',parent)
         self._init_state(session, selection)
+        if item and item.get('qty'):              # the quantity a caller already needs; the user can still edit it
+            self.entries = [dict(item_id=item['id'], item=dict(id=item['id'], name=item['name']), qty=item['qty'],
+                                 year=None)]
         self._build_actions(session, advisory)
         self._build_table(advisory)
         self._build_fields()
@@ -284,6 +288,7 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
         serial, wanted, matches = self.serial, self.wanted(), tuple(sorted(self.matches.items()))
         operation, picks, direct_choice = self.operation, dict(self.picks), self.direct_choice
         selection, user, only_item = self.selection, self.session.user, self.focus_item
+        reference = self.reference_date
         origins = self.need_origins()
         cancelled = lambda:self._closed or self.serial!=serial
         for button in (self.best_button,self.suggest_button,self.reload_button):
@@ -292,7 +297,7 @@ class DecisionDialog(AdvisoryMixin, NeedsMixin, PlanMixin, DocumentTableDialog):
         def load(con):
             advisory = self.advisory
             data = rfq_comparison.load(con,user,selection,wanted,matches,source_needs=origins,advisory=advisory,
-                                       only_item=only_item)
+                                       only_item=only_item,today=reference)
             return (data, *decide(data,operation=operation,picks=picks,wanted=wanted,selection=selection,
                                   advisory=advisory,price=price_basket,cancelled=cancelled,direct_choice=direct_choice))
 

@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QComboBox, QHBoxLayout, QPushButton, QSpinBox, QWi
 from morv.core import item_kinds, reorder_plan
 from morv.core.money import fmt
 from morv.core.text import ltr
-from morv.infra import item_quick, purchase_requests as requests, reorder_list, users
+from morv.infra import item_quick, purchase_requests as requests, reorder_list, supplier_offers, users
 from morv.infra.db.connection import DatabaseFailure
 from morv.ui import theme
 from morv.ui.adaptive_layout import AdaptiveFields
@@ -254,6 +254,11 @@ class ReorderListDialog(DocumentTableDialog):
         self.can_approve = session.can("items.manage") and users.is_active_manager(session.con, session.user)
         self.approve_btn.setVisible(self.can_approve)
         self.supply_btn.setVisible(session.can("settings.edit") or session.can("items.manage"))
+        self.compare_btn = QPushButton("مقارنة العروض")
+        self.compare_btn.setAutoDefault(False)
+        self.compare_btn.clicked.connect(self.compare_offers)
+        self.compare_btn.setVisible(offers_visible)
+        self.add_footer_widget(self.compare_btn, trailing=True)
         self.refresh_btn = QPushButton("تحديث القائمة")
         self.refresh_btn.setAutoDefault(False)
         self.refresh_btn.clicked.connect(self.reload_keep_edits)
@@ -269,6 +274,7 @@ class ReorderListDialog(DocumentTableDialog):
         self.custom.valueChanged.connect(self._recalculate)
         self.cover.currentIndexChanged.connect(self._recalculate)
         self.view.selectionModel().currentChanged.connect(self.show_detail)
+        self.view.selectionModel().currentChanged.connect(self.refresh_compare)
         for signal in (self.model.dataChanged, self.model.modelReset):
             signal.connect(self.refresh_create)
         self.reload()
@@ -353,7 +359,8 @@ class ReorderListDialog(DocumentTableDialog):
         A parked quantity comes back if the item returns, and the user is told which items left the list.
         """
         self.editor.finish()
-        quantities = {r[0]: (r[R_ITEM], r[R_QTY]) for r in self.model.rows if r[0] in self.model.edited_ids}
+        quantities = {r[0]: (r[R_ITEM], r[R_QTY], r[0] in self.model.checked_ids)
+                      for r in self.model.rows if r[0] in self.model.edited_ids}
         quantities.update(self.parked)
         checked, had = set(self.model.checked_ids), bool(self.model.rows)
         if not self.reload():
@@ -366,14 +373,17 @@ class ReorderListDialog(DocumentTableDialog):
         for position, row in enumerate(self.model.rows):
             if row[0] in quantities:
                 self.model.rows[position] = (*row[:R_QTY], quantities[row[0]][1], *row[R_QTY + 1:])
-        self.model.checked_ids = {i for i in checked | set(quantities) if i in present}
+        # Selection is exactly what the user left: an edited row they unticked stays unticked; a parked row that
+        # returns gets back the state it had when it left.
+        restored = {i for i, (_n, _q, was) in quantities.items() if was and i in self.parked}
+        self.model.checked_ids = {i for i in (checked | restored) if i in present}
         self.model.edited_ids = {i for i in quantities if i in present}
         self.parked = {i: v for i, v in quantities.items() if i not in present}
         if self.model.rows:
             self.model.dataChanged.emit(self.model.index(0, 0),
                                         self.model.index(len(self.model.rows) - 1, self.model.columnCount() - 1))
         self.refresh_create()
-        lost = "؛ ".join(f"{name} ({ltr(qty)})" for name, qty in self.parked.values())
+        lost = "؛ ".join(f"{name} ({ltr(qty)})" for name, qty, _was in self.parked.values())
         note = (f"خرجت من القائمة بعد إعادة الحساب أصناف كانت لها كمية معدلة ولم تُحفظ في أي طلب: {lost}. "
                 "تعود كميتها إن عاد الصنف إلى القائمة." if lost else "")
         self.notice.show_message(" ".join(part for part in (prefix, note) if part))
@@ -466,6 +476,7 @@ class ReorderListDialog(DocumentTableDialog):
         if self.create_btn is not None:
             self.create_btn.setEnabled(bool(self.model.selected_lines()) and self.saved is None and not self.stale)
         self.approve_btn.setEnabled(bool(self.model.suggested_changes()) and not self.stale)
+        self.refresh_compare()
 
     def confirm(self, text, yes_text="اعتماد") -> bool:
         dialog = Confirm("قائمة الشراء المقترحة", text, self, yes_text=yes_text)
@@ -494,6 +505,38 @@ class ReorderListDialog(DocumentTableDialog):
         if not self.reload_keep_edits(prefix=f"{done}، لكن تعذر تحديث القائمة"):
             return
         self.notice.show_message(" ".join(part for part in (done + ".", self.notice.text()) if part))
+
+    def refresh_compare(self, *_args):
+        index = self.view.currentIndex()
+        row = self.model.rows[index.row()] if index.isValid() and index.row() < len(self.model.rows) else None
+        self.compare_btn.setEnabled(bool(row and row[R_SOURCE].offers) and not self.stale)
+
+    def compare_offers(self):
+        """Open the existing advisory comparison for the selected item at this list's reference date.
+
+        It is advisory only: no approval, reservation, invoice or ledger effect, and the quantity is editable there.
+        """
+        self.editor.finish()
+        index = self.view.currentIndex()
+        if self.stale or not index.isValid():
+            return
+        row = self.model.rows[index.row()]
+        try:
+            found = supplier_offers.offers_for_item(self.session.con, self.session.user, row[0], state="offered",
+                                                    today=self.end)
+        except (ValueError, DatabaseFailure) as error:
+            self.notice.show_message(str(error))
+            return
+        if not found:
+            self.notice.show_message("لا توجد عروض سارية لهذا الصنف في تاريخ المرجع")
+            return
+        from morv.ui.rfq_decision import DecisionDialog
+        dialog = DecisionDialog(self.session, found, self, advisory=True, reference_date=self.end,
+                                item=dict(id=row[0], name=row[R_ITEM], qty=row[R_QTY] or None))
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
 
     def edit_supply(self):
         self.editor.finish()

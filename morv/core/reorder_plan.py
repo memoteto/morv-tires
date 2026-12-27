@@ -229,15 +229,16 @@ def _half_available(opening: int, events: list[tuple[str, int]], start: str, fir
     return older, recent, mid
 
 
-def movement(opening: int, events: list[tuple[str, int]], demand: dict[str, int], start: str, days: int) -> Movement:
+def movement(opening: int, events: list[tuple[str, int]], demand: dict[str, int], start: str, days: int,
+             first_seen: str | None = None) -> Movement:
     """Classify the item and its sales trend from dated events and dated sellable demand of the window.
 
+    `first_seen` is the date of the item's first stock movement ever, so a re-stocked old item is not new.
     Not enough available days, or too few sales, is said as such: it is never read as slow or as flat.
     """
     avail = available_days(opening, events, start, days)
     sold = max(0, sum(demand.values()))
-    first_arrival = min((d for d, q in events if q > 0), default=None)
-    new = opening <= 0 and first_arrival is not None and first_arrival > start
+    new = first_seen is not None and first_seen > start       # its very first stock movement is inside the window
     if avail < RELIABLE_DAYS:
         return Movement(MOVE_UNSURE, TREND_UNKNOWN, new, None, None, None,
                         f"بيانات غير كافية: متاح {ltr(avail)} يومًا فقط من {ltr(days)}؛ لا تصنيف ولا اتجاه")

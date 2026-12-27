@@ -84,9 +84,14 @@ class DecisionMatrix(QAbstractTableModel):
         offer = self.w.data.offers[section-3]
         if self.w.advisory and role==Qt.ItemDataRole.ToolTipRole:
             return 'انقر لاختيار هذا المورد لكل الأصناف المطلوبة'
+        lead = ''
+        if self.w.advisory:      # a missing delivery time is stated as missing, never read as zero days
+            days = offer.terms.lead_days
+            lead = '\nمدة التوريد غير مذكورة' if days is None else f'\nتوريد {ltr(days)} يومًا'
         if self.w.focus_item is not None:      # one supplier can have several offers; tell them apart by date
-            return f"{offer.name} · {ltr(self.w.data.metadata[offer.quote_id]['issued'])}\n{BASIS[offer.terms.price_mode]}"
-        return f'{offer.name}\n{BASIS[offer.terms.price_mode]}'
+            return (f"{offer.name} · {ltr(self.w.data.metadata[offer.quote_id]['issued'])}\n"
+                    f"{BASIS[offer.terms.price_mode]}{lead}")
+        return f'{offer.name}\n{BASIS[offer.terms.price_mode]}{lead}'
 
     def need(self, row):
         if not self.w.data or not self.w.entries[row]['qty']:
