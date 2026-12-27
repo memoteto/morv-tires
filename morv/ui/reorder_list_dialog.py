@@ -223,6 +223,7 @@ class ReorderListDialog(DocumentTableDialog):
         self.body.addWidget(self.summary)
         self.model = ReorderModel(offers_visible)
         self.earlier, self.end, self.period_note, self.result_note = {}, "", "", ""
+        self.stale, self.parked = False, {}
         self.view = self.add_document_table(
             self.model, QuantityEditor, stretch_column=C_REASON, select_all=self.select_all,
             column_weights={1: 3, 2: 1, 3: 1, 4: 1, 5: 1, 6: 5, **({C_OFFER: 3} if self.model.columnCount() > C_OFFER else {})},
@@ -246,6 +247,11 @@ class ReorderListDialog(DocumentTableDialog):
         self.can_approve = session.can("items.manage") and users.is_active_manager(session.con, session.user)
         self.approve_btn.setVisible(self.can_approve)
         self.supply_btn.setVisible(session.can("settings.edit") or session.can("items.manage"))
+        self.refresh_btn = QPushButton("تحديث القائمة")
+        self.refresh_btn.setAutoDefault(False)
+        self.refresh_btn.clicked.connect(self.reload_keep_edits)
+        self.refresh_btn.hide()
+        self.add_footer_widget(self.refresh_btn, trailing=True)
         self.add_footer_widget(self.supply_btn, trailing=True)
         self.add_footer_widget(self.approve_btn, trailing=True)
         self._controls = self._control_state()
@@ -291,16 +297,17 @@ class ReorderListDialog(DocumentTableDialog):
         self.editor.finish()
         self.model.select_all(selected)
 
-    def reload(self, *_args):
+    def reload(self, *_args) -> bool:
+        """Rebuild the list; on a failure the rows stay as they were but the list is marked stale."""
         self.editor.finish()
         days = self.custom.value() if self.period.currentData() == CUSTOM else self.period.currentData()
         try:
             result = reorder_list.build(self.session.con, self.session.user, days=days,
                                         cover_days=self.cover.currentData())
         except (reorder_list.ReorderListError, DatabaseFailure) as error:
-            self.notice.show_message(str(error))
-            return
-        self.notice.show_message("")
+            self.set_stale(True, f"{error}")
+            return False
+        self.set_stale(False)
         self.days, self.cover_days, self.end = result.days, result.cover_days, result.end
         ordered = sorted(result.rows, key=self._sort_key)
         self.model.load([(r.item_id, r.code, r.name, r.on_hand, r.min_qty, r.sold,
@@ -316,6 +323,7 @@ class ReorderListDialog(DocumentTableDialog):
         self.apply_filters()
         self.view.columns.schedule()
         self.show_detail()
+        return True
 
     def _sort_key(self, row):
         if self.sort.currentData() == SORT_CODE:
@@ -324,22 +332,45 @@ class ReorderListDialog(DocumentTableDialog):
         order = reorder_plan.PRIORITIES.index(row.priority) if row.priority in reorder_plan.PRIORITIES else 99
         return (order, days_left is None, days_left or 0, row.code)
 
-    def reload_keep_edits(self, *_args):
-        """A new order only reorders rows; typed quantities and selections are carried over by item."""
+    def set_stale(self, stale: bool, message: str = ""):
+        """A list that could not be refreshed may show out-of-date needs, so nothing is created from it."""
+        self.stale = stale
+        text = f"{message}؛ القائمة غير محدّثة ولا يمكن إنشاء طلب منها حتى تُحدَّث" if stale else message
+        self.notice.show_message(text)
+        self.refresh_btn.setVisible(stale)
+        self.refresh_create()
+
+    def reload_keep_edits(self, *_args, prefix: str = "") -> bool:
+        """Rebuild the list keeping typed quantities and selections; an edited row that left the list is parked.
+
+        A parked quantity comes back if the item returns, and the user is told which items left the list.
+        """
         self.editor.finish()
-        quantities = {r[0]: r[R_QTY] for r in self.model.rows if r[0] in self.model.edited_ids}
-        checked, edited, had = set(self.model.checked_ids), set(self.model.edited_ids), bool(self.model.rows)
-        self.reload()
-        if not had:
-            return
+        quantities = {r[0]: (r[R_ITEM], r[R_QTY]) for r in self.model.rows if r[0] in self.model.edited_ids}
+        quantities.update(self.parked)
+        checked, had = set(self.model.checked_ids), bool(self.model.rows)
+        if not self.reload():
+            if prefix:
+                self.set_stale(True, prefix)
+            return False
+        if not had and not quantities:
+            return True
+        present = {r[0] for r in self.model.rows}
         for position, row in enumerate(self.model.rows):
             if row[0] in quantities:
-                self.model.rows[position] = (*row[:R_QTY], quantities[row[0]], *row[R_QTY + 1:])
-        self.model.checked_ids = {i for i in checked if any(r[0] == i for r in self.model.rows)}
-        self.model.edited_ids = {i for i in edited if i in quantities}
+                self.model.rows[position] = (*row[:R_QTY], quantities[row[0]][1], *row[R_QTY + 1:])
+        self.model.checked_ids = {i for i in checked | set(quantities) if i in present}
+        self.model.edited_ids = {i for i in quantities if i in present}
+        self.parked = {i: v for i, v in quantities.items() if i not in present}
         if self.model.rows:
             self.model.dataChanged.emit(self.model.index(0, 0),
                                         self.model.index(len(self.model.rows) - 1, self.model.columnCount() - 1))
+        self.refresh_create()
+        lost = "؛ ".join(f"{name} ({ltr(qty)})" for name, qty in self.parked.values())
+        note = (f"خرجت من القائمة بعد إعادة الحساب أصناف كانت لها كمية معدلة ولم تُحفظ في أي طلب: {lost}. "
+                "تعود كميتها إن عاد الصنف إلى القائمة." if lost else "")
+        self.notice.show_message(" ".join(part for part in (prefix, note) if part))
+        return True
 
     def _fill_filters(self, rows):
         """Each filter lists what the current rows hold and keeps the user's choice while it still exists."""
@@ -417,8 +448,8 @@ class ReorderListDialog(DocumentTableDialog):
 
     def refresh_create(self, *_args):
         if self.create_btn is not None:
-            self.create_btn.setEnabled(bool(self.model.selected_lines()) and self.saved is None)
-        self.approve_btn.setEnabled(bool(self.model.suggested_changes()))
+            self.create_btn.setEnabled(bool(self.model.selected_lines()) and self.saved is None and not self.stale)
+        self.approve_btn.setEnabled(bool(self.model.suggested_changes()) and not self.stale)
 
     def confirm(self, text, yes_text="اعتماد") -> bool:
         dialog = Confirm("قائمة الشراء المقترحة", text, self, yes_text=yes_text)
@@ -431,7 +462,7 @@ class ReorderListDialog(DocumentTableDialog):
         """Set only `min_qty` of the selected visible rows to the suggested minimum, after a preview."""
         self.editor.finish()
         changes = self.model.suggested_changes()
-        if not changes or not self.can_approve:
+        if not changes or not self.can_approve or self.stale:
             return
         body = "\n".join(f"• {name}: {ltr(old)} ← {ltr(new)}" for _i, name, old, new in changes)
         if not self.confirm(f"سيُعدَّل حد الطلب فقط للأصناف التالية ({ltr(len(changes))} صنف):\n{body}\n\n"
@@ -443,8 +474,10 @@ class ReorderListDialog(DocumentTableDialog):
         except (reorder_list.MinimumChangeError, DatabaseFailure) as error:
             self.notice.show_message(str(error))
             return
-        self.reload_keep_edits()          # need, reason and priority follow the new minimum; typed quantities stay
-        self.notice.show_message(f"تم اعتماد حد الطلب لـ {ltr(len(changes))} صنف")
+        done = f"تم اعتماد حد الطلب لـ {ltr(len(changes))} صنف"
+        if not self.reload_keep_edits(prefix=f"{done}، لكن تعذر تحديث القائمة"):
+            return
+        self.notice.show_message(" ".join(part for part in (done + ".", self.notice.text()) if part))
 
     def edit_supply(self):
         self.editor.finish()
@@ -462,6 +495,9 @@ class ReorderListDialog(DocumentTableDialog):
         """Hand the confirmed lines to the central request dialog; a cancel returns here with the edits kept."""
         self.editor.finish()
         if self._creating or self.saved is not None or not self.can_create:
+            return
+        if self.stale:
+            self.notice.show_message("القائمة غير محدّثة؛ حدّثها قبل إنشاء الطلب")
             return
         lines = self.model.selected_lines()
         if not lines:

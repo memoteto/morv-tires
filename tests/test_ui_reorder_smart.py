@@ -336,3 +336,45 @@ class SmartListUiTest(NrvBase):
         row = self.rows(dlg)[self.c]
         self.assertEqual(row[ui.R_MIN], self.minimum(self.c))
         self.assertEqual(row[ui.R_QTY], 66)                                    # the user's own edit is never erased
+
+    def test_an_edited_row_that_leaves_the_list_is_parked_with_a_notice_and_comes_back_with_the_item(self):
+        from morv.ui import reorder_list_dialog as ui
+        dlg = self.dialog()
+        dlg.model.setData(dlg.model.index(self.position(dlg, self.b), ui.C_QTY), 25)
+        self.con.execute("UPDATE items SET min_qty=0 WHERE id=?", (self.b,))       # B is no longer short
+        self.assertTrue(dlg.reload_keep_edits())
+        self.assertNotIn(self.b, self.rows(dlg))
+        self.assertEqual(dlg.parked, {self.b: ("B-1", 25)})
+        self.assertIn("B-1", dlg.notice.text())
+        self.assertIn("25", dlg.notice.text())
+        self.assertIn("لم تُحفظ", dlg.notice.text())
+        self.con.execute("UPDATE items SET min_qty=30 WHERE id=?", (self.b,))
+        self.assertTrue(dlg.reload_keep_edits())
+        self.assertEqual(self.rows(dlg)[self.b][ui.R_QTY], 25)                     # the typed quantity returns
+        self.assertIn(self.b, dlg.model.checked_ids)
+        self.assertEqual(dlg.parked, {})
+
+    def test_a_failed_refresh_after_approval_blocks_creating_a_request_until_it_succeeds(self):
+        from morv.infra import reorder_list
+        dlg = self.dialog()
+        dlg.model.setData(dlg.model.index(self.position(dlg, self.b), 0), 0, 10)       # only C is selected
+        with patch.object(dlg, "confirm", return_value=True), \
+                patch.object(reorder_list, "build", side_effect=reorder_list.ReorderListError("تعذر القراءة")):
+            dlg.approve_minimums()
+        self.assertNotEqual(self.minimum(self.c), 10)                       # the approval itself was saved
+        self.assertTrue(dlg.stale)
+        self.assertFalse(dlg.create_btn.isEnabled())
+        self.assertFalse(dlg.approve_btn.isEnabled())
+        self.assertFalse(dlg.refresh_btn.isHidden())
+        self.assertIn("تعذر تحديث القائمة", dlg.notice.text())
+        opened, run = self.request_run(lambda d: d.save())
+        with run, patch.object(requests, "save") as save:
+            dlg.create_request()
+        self.assertEqual(opened, [])
+        save.assert_not_called()
+        self.assertTrue(dlg.refresh_btn.isEnabled())
+        dlg.refresh_btn.click()
+        self.assertFalse(dlg.stale)
+        self.assertTrue(dlg.refresh_btn.isHidden())
+        self.assertEqual(self.rows(dlg)[self.c][4], self.minimum(self.c))
+        self.assertTrue(dlg.create_btn.isEnabled())
