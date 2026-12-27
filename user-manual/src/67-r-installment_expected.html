@@ -5,9 +5,14 @@
 <h2>كيف أقرأه</h2>
 <p>الأقساط المستحقة في الفترة بحسب العقد، وما تم تحصيله منها وما بقي حتى تاريخ التقرير بعد المرتجعات.</p>
 <p class="note">يلزم «الاطلاع على التقارير المالية».</p>
-<h2>مثال حقيقي</h2>
-<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (أقساط تستحق من 2026-11-01 إلى 2026-12-07 · المحصَّل والمتبقي محسوبان حتى 2026-12-07 بعد المرتجعات). الأرقام تجريبية وليست من أي عميل.</p>
-<div class="tbl"><table><thead><tr><th>العقد</th><th>العميل</th><th>الأقساط</th><th>المستحق</th><th>المحصَّل</th><th>المتبقي</th></tr></thead><tbody><tr class="report-total"><td></td><td>الإجمالي</td><td>0</td><td>0.00</td><td>0.00</td><td>0.00</td></tr></tbody></table></div>
+{{report-example}}
+<h3 id="controls-installment_expected">ضبط النطاق وقراءة الأعمدة</h3><p>اختر الفترة من يوم البداية إلى يوم النهاية شاملًا الطرفين. </p><div class="tbl"><table><thead><tr><th>العمود</th><th>كيف تقرأه</th></tr></thead><tbody><tr id="installment_expected-field-1"><td>العقد</td><td>رقم العقد ضمن شهر الاستحقاق</td></tr>
+<tr id="installment_expected-field-2"><td>العميل</td><td>الطرف المطلوب منه السداد</td></tr>
+<tr id="installment_expected-field-3"><td>الأقساط</td><td>عدد دفعات الجدول المستحقة في النطاق</td></tr>
+<tr id="installment_expected-field-4"><td>المستحق</td><td>قيمة الأقساط المطلوبة بعد المرتجعات</td></tr>
+<tr id="installment_expected-field-5"><td>المحصَّل</td><td>المسدد منها حتى تاريخ النهاية</td></tr>
+<tr id="installment_expected-field-6"><td>المتبقي</td><td>المبلغ الذي ما زال مطلوبًا من تلك الأقساط</td></tr>
+</tbody></table></div><p><a href="#reports-basics">البحث وطباعة التقرير وتصدير النتائج</a></p>
 
 <h2>من يستطيع فتحه</h2>
 <ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li></ul>

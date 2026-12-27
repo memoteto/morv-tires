@@ -5,9 +5,15 @@
 <h2>كيف أقرأه</h2>
 <p>العقود التي لها أقساط استحقت قبل التاريخ ولم تُسدَّد، الأقدم تأخرًا أولًا، مع عدد الأقساط والمبلغ وأقدم استحقاق وأيام التأخر وآخر سداد.</p>
 <p class="note">يلزم «الاطلاع على التقارير المالية».</p>
-<h2>مثال حقيقي</h2>
-<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (الأرصدة حتى 2026-12-07 · أقساط استحقت قبل هذا التاريخ ولم تُسدَّد بعد المرتجعات). الأرقام تجريبية وليست من أي عميل.</p>
-<div class="tbl"><table><thead><tr><th>العقد</th><th>العميل</th><th>الأقساط المتأخرة</th><th>المبلغ المتأخر</th><th>أقدم استحقاق</th><th>أيام التأخر</th><th>آخر سداد</th></tr></thead><tbody><tr class="report-total"><td></td><td>الإجمالي</td><td>0</td><td>0.00</td><td></td><td></td><td></td></tr></tbody></table></div>
+{{report-example}}
+<h3 id="controls-installment_late">ضبط النطاق وقراءة الأعمدة</h3><p>يعتمد يوم النهاية كتاريخ قطع. تعديل البداية وحدها لا يغيّر النتيجة لنفس النهاية. </p><div class="tbl"><table><thead><tr><th>العمود</th><th>كيف تقرأه</th></tr></thead><tbody><tr id="installment_late-field-1"><td>العقد</td><td>رقم العقد المتعثر</td></tr>
+<tr id="installment_late-field-2"><td>العميل</td><td>العميل المطلوب متابعته</td></tr>
+<tr id="installment_late-field-3"><td>الأقساط المتأخرة</td><td>عدد الدفعات التي تأخرت</td></tr>
+<tr id="installment_late-field-4"><td>المبلغ المتأخر</td><td>الباقي الذي فات أجله</td></tr>
+<tr id="installment_late-field-5"><td>أقدم استحقاق</td><td>أول موعد ما زال عليه مبلغ</td></tr>
+<tr id="installment_late-field-6"><td>أيام التأخر</td><td>المدة من أقدم استحقاق متأخر حتى تاريخ القطع</td></tr>
+<tr id="installment_late-field-7"><td>آخر سداد</td><td>آخر سداد مسجل لمراجعة المتابعة</td></tr>
+</tbody></table></div><p><a href="#reports-basics">البحث وطباعة التقرير وتصدير النتائج</a></p>
 
 <h2>من يستطيع فتحه</h2>
 <ul><li>صلاحية «الاطلاع على التقارير المالية» (<code>reports.view</code>)</li></ul>

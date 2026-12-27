@@ -5,9 +5,14 @@
 <h2>كيف أقرأه</h2>
 <p>لكل عميل: المحصَّل والمطبَّق على فواتير والمردود وأثر العكس والرصيد. يطابق حساب 2340.</p>
 <p class="note">يلزم «الاطلاع على التقارير المالية».</p>
-<h2>مثال حقيقي</h2>
-<p>هذا ناتج تشغيل فعلي لنفس التقرير على بيانات وهمية (حتى 2026-12-07 · يطابق حساب 2340). الأرقام تجريبية وليست من أي عميل.</p>
-<div class="tbl"><table><thead><tr><th>العميل</th><th>المحصَّل</th><th>المطبَّق</th><th>المردود</th><th>أثر العكس</th><th>الرصيد</th></tr></thead><tbody><tr><td>محمود سعيد</td><td>1,000.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>1,000.00</td></tr><tr class="report-total"><td>الإجمالي</td><td>1,000.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>1,000.00</td></tr></tbody></table></div>
+{{report-example}}
+<h3 id="controls-deposit_balances">ضبط النطاق وقراءة الأعمدة</h3><p>يعتمد يوم النهاية كتاريخ قطع. تعديل البداية وحدها لا يغيّر النتيجة لنفس النهاية. </p><div class="tbl"><table><thead><tr><th>العمود</th><th>كيف تقرأه</th></tr></thead><tbody><tr id="deposit_balances-field-1"><td>العميل</td><td>صاحب العربون</td></tr>
+<tr id="deposit_balances-field-2"><td>المحصَّل</td><td>ما دفعه مقدمًا</td></tr>
+<tr id="deposit_balances-field-3"><td>المطبَّق</td><td>ما استُخدم من العربون في التسوية</td></tr>
+<tr id="deposit_balances-field-4"><td>المردود</td><td>ما أُعيد للعميل</td></tr>
+<tr id="deposit_balances-field-5"><td>أثر العكس</td><td>تعديل الرصيد بسبب إلغاء حركة سابقة باتجاهها العكسي</td></tr>
+<tr id="deposit_balances-field-6"><td>الرصيد</td><td>المحصّل ناقص المطبق والمردود مع إضافة أثر العكس بإشارته</td></tr>
+</tbody></table></div><p><a href="#reports-basics">البحث وطباعة التقرير وتصدير النتائج</a></p>
 
 <div class="box warn"><b>انتبه:</b> العربون التزام على المحل وليس إيرادًا حتى يُطبَّق.</div>
 <h2>من يستطيع فتحه</h2>

@@ -50,478 +50,244 @@
 صلاحية,تعديل الإعدادات الضريبية (للمدير فقط),morv/core/security.py,60,tax.settings,permissions,مطابقة الاسم والقالب • الكاشير لا,b8439f4c11455887b6a49095eaa0bb466f618491
 صلاحية,الاستعادة من نسخة احتياطية,morv/core/security.py,61,backup.restore,permissions,مطابقة الاسم والقالب • الكاشير لا,b8439f4c11455887b6a49095eaa0bb466f618491
 تقرير,قائمة الدخل,morv/infra/reports.py,27,income,r-income,تشغيل وتصوير ومراجعة نقر الإشارات,3efb271ba88b0955ae8f0fde4046440efdc4c962
-عمود,الحساب,morv/infra/reports.py,1561,build(income)[1],r-income,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,البند,morv/infra/reports.py,1561,build(income)[2],r-income,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,المبلغ,morv/infra/reports.py,1561,build(income)[3],r-income,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,income,r-income,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,income,r-income,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,income,r-income,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,income,r-income,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,الفترة,morv/ui/reports_page.py,199,income,r-income,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,مقارنة بالفترة السابقة,morv/ui/reports_page.py,194,income,r-income,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
+أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,income,r-income#controls-income,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,income,reports-basics#report-output,مراجعة منطق تصفية التفاصيل وإبقاء الإجماليات,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,income,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,income,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,الفترة,morv/ui/reports_page.py,199,income,r-income#controls-income,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,مقارنة بالفترة السابقة,morv/ui/reports_page.py,194,income,r-income#controls-income,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
 تقرير,قائمة المركز المالي,morv/infra/reports.py,27,balance_sheet,r-balance_sheet,تشغيل وتصوير ومراجعة نقر الإشارات,3efb271ba88b0955ae8f0fde4046440efdc4c962
-عمود,الحساب,morv/infra/reports.py,1561,build(balance_sheet)[1],r-balance_sheet,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,البند,morv/infra/reports.py,1561,build(balance_sheet)[2],r-balance_sheet,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,المبلغ,morv/infra/reports.py,1561,build(balance_sheet)[3],r-balance_sheet,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,ملاحظة,morv/infra/reports.py,1561,build(balance_sheet)[4],r-balance_sheet,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,balance_sheet,r-balance_sheet,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,balance_sheet,r-balance_sheet,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,balance_sheet,r-balance_sheet,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,balance_sheet,r-balance_sheet,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,الفترة,morv/ui/reports_page.py,199,balance_sheet,r-balance_sheet,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
+أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,balance_sheet,r-balance_sheet#controls-balance_sheet,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,balance_sheet,reports-basics#report-output,مراجعة منطق تصفية التفاصيل وإبقاء الإجماليات,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,balance_sheet,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,balance_sheet,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,الفترة,morv/ui/reports_page.py,199,balance_sheet,r-balance_sheet#controls-balance_sheet,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
 تقرير,قائمة التدفقات النقدية,morv/infra/reports.py,27,cash_flow,r-cash_flow,تشغيل وتصوير ومراجعة نقر الإشارات,3efb271ba88b0955ae8f0fde4046440efdc4c962
-عمود,البند,morv/infra/reports.py,1561,build(cash_flow)[1],r-cash_flow,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,مقبوضات,morv/infra/reports.py,1561,build(cash_flow)[2],r-cash_flow,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,مدفوعات,morv/infra/reports.py,1561,build(cash_flow)[3],r-cash_flow,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الصافي,morv/infra/reports.py,1561,build(cash_flow)[4],r-cash_flow,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,cash_flow,r-cash_flow,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,cash_flow,r-cash_flow,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,cash_flow,r-cash_flow,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,cash_flow,r-cash_flow,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,الفترة,morv/ui/reports_page.py,199,cash_flow,r-cash_flow,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
+أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,cash_flow,r-cash_flow#controls-cash_flow,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,cash_flow,reports-basics#report-output,مراجعة منطق تصفية التفاصيل وإبقاء الإجماليات,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,cash_flow,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,cash_flow,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,الفترة,morv/ui/reports_page.py,199,cash_flow,r-cash_flow#controls-cash_flow,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
 تقرير,ميزان المراجعة,morv/infra/reports.py,27,trial,r-trial,تشغيل وتصوير ومراجعة نقر الإشارات,3efb271ba88b0955ae8f0fde4046440efdc4c962
-عمود,الحساب,morv/infra/reports.py,1561,build(trial)[1],r-trial,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,اسم الحساب,morv/infra/reports.py,1561,build(trial)[2],r-trial,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,مدين,morv/infra/reports.py,1561,build(trial)[3],r-trial,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,دائن,morv/infra/reports.py,1561,build(trial)[4],r-trial,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,trial,r-trial,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,trial,r-trial,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,trial,r-trial,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,trial,r-trial,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,الفترة,morv/ui/reports_page.py,199,trial,r-trial,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
+أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,trial,r-trial#controls-trial,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,trial,reports-basics#report-output,مراجعة منطق تصفية التفاصيل وإبقاء الإجماليات,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,trial,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,trial,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,الفترة,morv/ui/reports_page.py,199,trial,r-trial#controls-trial,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
 تقرير,دفتر اليومية,morv/infra/reports.py,27,journal,r-journal,تشغيل وتصوير ومراجعة نقر الإشارات,3efb271ba88b0955ae8f0fde4046440efdc4c962
-عمود,التاريخ,morv/infra/reports.py,1561,build(journal)[1],r-journal,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,المستند,morv/infra/reports.py,1561,build(journal)[2],r-journal,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,البيان,morv/infra/reports.py,1561,build(journal)[3],r-journal,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الحساب,morv/infra/reports.py,1561,build(journal)[4],r-journal,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,مدين,morv/infra/reports.py,1561,build(journal)[5],r-journal,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,دائن,morv/infra/reports.py,1561,build(journal)[6],r-journal,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,journal,r-journal,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,journal,r-journal,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,journal,r-journal,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,journal,r-journal,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,الفترة,morv/ui/reports_page.py,199,journal,r-journal,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
+أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,journal,r-journal#controls-journal,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,journal,reports-basics#report-output,مراجعة منطق تصفية التفاصيل وإبقاء الإجماليات,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,journal,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,journal,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,الفترة,morv/ui/reports_page.py,199,journal,r-journal#controls-journal,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
 تقرير,كشف حساب,morv/infra/reports.py,27,ledger,r-ledger,تشغيل وتصوير ومراجعة نقر الإشارات,3efb271ba88b0955ae8f0fde4046440efdc4c962
-عمود,التاريخ,morv/infra/reports.py,1561,build(ledger)[1],r-ledger,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,المستند,morv/infra/reports.py,1561,build(ledger)[2],r-ledger,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,البيان,morv/infra/reports.py,1561,build(ledger)[3],r-ledger,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,مدين,morv/infra/reports.py,1561,build(ledger)[4],r-ledger,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,دائن,morv/infra/reports.py,1561,build(ledger)[5],r-ledger,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الرصيد,morv/infra/reports.py,1561,build(ledger)[6],r-ledger,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,ledger,r-ledger,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,ledger,r-ledger,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,ledger,r-ledger,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,ledger,r-ledger,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,الفترة,morv/ui/reports_page.py,199,ledger,r-ledger,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,account,morv/ui/reports_page.py,175,ledger,r-ledger,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
+أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,ledger,r-ledger#controls-ledger,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,ledger,reports-basics#report-output,مراجعة منطق تصفية التفاصيل وإبقاء الإجماليات,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,ledger,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,ledger,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,الفترة,morv/ui/reports_page.py,199,ledger,r-ledger#controls-ledger,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,account,morv/ui/reports_page.py,175,ledger,r-ledger#controls-ledger,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
 تقرير,كشف حساب الشريك,morv/infra/reports.py,27,partner,r-partner,تشغيل وتصوير ومراجعة نقر الإشارات,3efb271ba88b0955ae8f0fde4046440efdc4c962
-عمود,التاريخ,morv/infra/reports.py,1561,build(partner)[1],r-partner,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,المستند,morv/infra/reports.py,1561,build(partner)[2],r-partner,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,البيان,morv/infra/reports.py,1561,build(partner)[3],r-partner,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,مدين,morv/infra/reports.py,1561,build(partner)[4],r-partner,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,دائن,morv/infra/reports.py,1561,build(partner)[5],r-partner,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الرصيد,morv/infra/reports.py,1561,build(partner)[6],r-partner,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,partner,r-partner,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,partner,r-partner,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,partner,r-partner,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,partner,r-partner,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,الفترة,morv/ui/reports_page.py,199,partner,r-partner,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,partner,morv/ui/reports_page.py,175,partner,r-partner,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
+أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,partner,r-partner#controls-partner,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,partner,reports-basics#report-output,مراجعة منطق تصفية التفاصيل وإبقاء الإجماليات,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,partner,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,partner,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,الفترة,morv/ui/reports_page.py,199,partner,r-partner#controls-partner,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,partner,morv/ui/reports_page.py,175,partner,r-partner#controls-partner,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
 تقرير,الأرصدة المعلّقة,morv/infra/reports.py,27,suspended,r-suspended,تشغيل وتصوير ومراجعة نقر الإشارات,3efb271ba88b0955ae8f0fde4046440efdc4c962
-عمود,التاريخ,morv/infra/reports.py,1561,build(suspended)[1],r-suspended,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,المصدر,morv/infra/reports.py,1561,build(suspended)[2],r-suspended,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,المرجع,morv/infra/reports.py,1561,build(suspended)[3],r-suspended,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,التفاصيل,morv/infra/reports.py,1561,build(suspended)[4],r-suspended,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,suspended,r-suspended,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,suspended,r-suspended,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,suspended,r-suspended,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,suspended,r-suspended,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,suspended,r-suspended#controls-suspended,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,suspended,reports-basics#report-output,مراجعة منطق تصفية التفاصيل وإبقاء الإجماليات,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,suspended,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,suspended,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
 تقرير,ضريبة القيمة المضافة,morv/infra/reports.py,27,vat,r-vat,تشغيل وتصوير ومراجعة نقر الإشارات,3efb271ba88b0955ae8f0fde4046440efdc4c962
-عمود,البيان,morv/infra/reports.py,1561,build(vat)[1],r-vat,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,المبلغ,morv/infra/reports.py,1561,build(vat)[2],r-vat,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,vat,r-vat,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,vat,r-vat,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,vat,r-vat,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,vat,r-vat,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,الفترة,morv/ui/reports_page.py,199,vat,r-vat,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-تقرير,تفاصيل فروق الضريبة,morv/infra/reports.py,27,vat_differences,r-vat_differences,تشغيل وتصوير ومراجعة نقر الإشارات,3efb271ba88b0955ae8f0fde4046440efdc4c962
-عمود,التاريخ,morv/infra/reports.py,1561,build(vat_differences)[1],r-vat_differences,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,المستند / المصدر,morv/infra/reports.py,1561,build(vat_differences)[2],r-vat_differences,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,القيد,morv/infra/reports.py,1561,build(vat_differences)[3],r-vat_differences,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الحساب,morv/infra/reports.py,1561,build(vat_differences)[4],r-vat_differences,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,ضريبة المستند,morv/infra/reports.py,1561,build(vat_differences)[5],r-vat_differences,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,ضريبة القيد,morv/infra/reports.py,1561,build(vat_differences)[6],r-vat_differences,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الفرق,morv/infra/reports.py,1561,build(vat_differences)[7],r-vat_differences,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,vat_differences,r-vat_differences,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,vat_differences,r-vat_differences,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,vat_differences,r-vat_differences,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,vat_differences,r-vat_differences,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,الفترة,morv/ui/reports_page.py,199,vat_differences,r-vat_differences,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
+أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,vat,r-vat#controls-vat,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,vat,reports-basics#report-output,مراجعة منطق تصفية التفاصيل وإبقاء الإجماليات,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,vat,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,vat,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,الفترة,morv/ui/reports_page.py,199,vat,r-vat#controls-vat,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+تقرير,تفاصيل فروق الضريبة,morv/infra/reports.py,27,vat_differences,r-vat_differences,تشغيل مثال إضافي مستقل وصورة وجدول,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,vat_differences,r-vat_differences#controls-vat_differences,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,vat_differences,reports-basics#report-output,مراجعة منطق تصفية التفاصيل وإبقاء الإجماليات,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,vat_differences,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,vat_differences,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,الفترة,morv/ui/reports_page.py,199,vat_differences,r-vat_differences#controls-vat_differences,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
 تقرير,توزيعات أرباح الشركاء,morv/infra/reports.py,27,partner_distributions,r-partner_distributions,تشغيل وتصوير ومراجعة نقر الإشارات,3efb271ba88b0955ae8f0fde4046440efdc4c962
-عمود,المستند,morv/infra/reports.py,1561,build(partner_distributions)[1],r-partner_distributions,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,التاريخ,morv/infra/reports.py,1561,build(partner_distributions)[2],r-partner_distributions,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,النوع,morv/infra/reports.py,1561,build(partner_distributions)[3],r-partner_distributions,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الفترة,morv/infra/reports.py,1561,build(partner_distributions)[4],r-partner_distributions,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,صافي الفترة,morv/infra/reports.py,1561,build(partner_distributions)[5],r-partner_distributions,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,البند,morv/infra/reports.py,1561,build(partner_distributions)[6],r-partner_distributions,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,النسبة,morv/infra/reports.py,1561,build(partner_distributions)[7],r-partner_distributions,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,المبلغ,morv/infra/reports.py,1561,build(partner_distributions)[8],r-partner_distributions,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,partner_distributions,r-partner_distributions,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,partner_distributions,r-partner_distributions,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,partner_distributions,r-partner_distributions,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,partner_distributions,r-partner_distributions,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,الفترة,morv/ui/reports_page.py,199,partner_distributions,r-partner_distributions,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
+أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,partner_distributions,r-partner_distributions#controls-partner_distributions,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,partner_distributions,reports-basics#report-output,مراجعة منطق تصفية التفاصيل وإبقاء الإجماليات,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,partner_distributions,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,partner_distributions,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,الفترة,morv/ui/reports_page.py,199,partner_distributions,r-partner_distributions#controls-partner_distributions,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
 تقرير,ملخص المبيعات اليومي,morv/infra/reports.py,28,daily_sales,r-daily_sales,تشغيل وتصوير ومراجعة نقر الإشارات,3efb271ba88b0955ae8f0fde4046440efdc4c962
-عمود,التاريخ,morv/infra/reports.py,1561,build(daily_sales)[1],r-daily_sales,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الفواتير,morv/infra/reports.py,1561,build(daily_sales)[2],r-daily_sales,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,المبيعات,morv/infra/reports.py,1561,build(daily_sales)[3],r-daily_sales,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,المرتجعات,morv/infra/reports.py,1561,build(daily_sales)[4],r-daily_sales,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الصافي,morv/infra/reports.py,1561,build(daily_sales)[5],r-daily_sales,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,نقدي,morv/infra/reports.py,1561,build(daily_sales)[6],r-daily_sales,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,بطاقة وتحويل ومحفظة,morv/infra/reports.py,1561,build(daily_sales)[7],r-daily_sales,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,آجل وتقسيط,morv/infra/reports.py,1561,build(daily_sales)[8],r-daily_sales,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,قديم مستلم,morv/infra/reports.py,1561,build(daily_sales)[9],r-daily_sales,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,قديم مردود,morv/infra/reports.py,1561,build(daily_sales)[10],r-daily_sales,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,صافي القديم,morv/infra/reports.py,1561,build(daily_sales)[11],r-daily_sales,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,daily_sales,r-daily_sales,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,daily_sales,r-daily_sales,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,daily_sales,r-daily_sales,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,daily_sales,r-daily_sales,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,الفترة,morv/ui/reports_page.py,199,daily_sales,r-daily_sales,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
+أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,daily_sales,r-daily_sales#controls-daily_sales,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,daily_sales,reports-basics#report-output,مراجعة منطق تصفية التفاصيل وإبقاء الإجماليات,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,daily_sales,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,daily_sales,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,الفترة,morv/ui/reports_page.py,199,daily_sales,r-daily_sales#controls-daily_sales,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
 تقرير,المبيعات وربحية الأصناف,morv/infra/reports.py,28,sales_profit,r-sales_profit,تشغيل وتصوير ومراجعة نقر الإشارات,3efb271ba88b0955ae8f0fde4046440efdc4c962
-عمود,الكود,morv/infra/reports.py,1561,build(sales_profit)[1],r-sales_profit,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الصنف,morv/infra/reports.py,1561,build(sales_profit)[2],r-sales_profit,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الكمية الصافية,morv/infra/reports.py,1561,build(sales_profit)[3],r-sales_profit,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,المبيعات,morv/infra/reports.py,1561,build(sales_profit)[4],r-sales_profit,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,المرتجعات,morv/infra/reports.py,1561,build(sales_profit)[5],r-sales_profit,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,التكلفة,morv/infra/reports.py,1561,build(sales_profit)[6],r-sales_profit,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الربح,morv/infra/reports.py,1561,build(sales_profit)[7],r-sales_profit,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الهامش,morv/infra/reports.py,1561,build(sales_profit)[8],r-sales_profit,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الخصومات,morv/infra/reports.py,1561,build(sales_profit)[9],r-sales_profit,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,sales_profit,r-sales_profit,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,sales_profit,r-sales_profit,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,sales_profit,r-sales_profit,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,sales_profit,r-sales_profit,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,الفترة,morv/ui/reports_page.py,199,sales_profit,r-sales_profit,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,group,morv/ui/reports_page.py,175,sales_profit,r-sales_profit,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,مقارنة بالفترة السابقة,morv/ui/reports_page.py,194,sales_profit,r-sales_profit,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
+أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,sales_profit,r-sales_profit#controls-sales_profit,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,sales_profit,reports-basics#report-output,مراجعة منطق تصفية التفاصيل وإبقاء الإجماليات,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,sales_profit,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,sales_profit,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,الفترة,morv/ui/reports_page.py,199,sales_profit,r-sales_profit#controls-sales_profit,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,group,morv/ui/reports_page.py,175,sales_profit,r-sales_profit#controls-sales_profit,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,مقارنة بالفترة السابقة,morv/ui/reports_page.py,194,sales_profit,r-sales_profit#controls-sales_profit,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
 تقرير,الأصناف الأكثر مبيعًا,morv/infra/reports.py,28,top_items,r-top_items,تشغيل وتصوير ومراجعة نقر الإشارات,3efb271ba88b0955ae8f0fde4046440efdc4c962
-عمود,الترتيب,morv/infra/reports.py,1561,build(top_items)[1],r-top_items,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الكود,morv/infra/reports.py,1561,build(top_items)[2],r-top_items,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الصنف,morv/infra/reports.py,1561,build(top_items)[3],r-top_items,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الكمية الصافية,morv/infra/reports.py,1561,build(top_items)[4],r-top_items,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,المبيعات الصافية,morv/infra/reports.py,1561,build(top_items)[5],r-top_items,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,النسبة,morv/infra/reports.py,1561,build(top_items)[6],r-top_items,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,التراكمي,morv/infra/reports.py,1561,build(top_items)[7],r-top_items,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الفئة,morv/infra/reports.py,1561,build(top_items)[8],r-top_items,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,top_items,r-top_items,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,top_items,r-top_items,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,top_items,r-top_items,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,top_items,r-top_items,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,الفترة,morv/ui/reports_page.py,199,top_items,r-top_items,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
+أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,top_items,r-top_items#controls-top_items,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,top_items,reports-basics#report-output,مراجعة منطق تصفية التفاصيل وإبقاء الإجماليات,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,top_items,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,top_items,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,الفترة,morv/ui/reports_page.py,199,top_items,r-top_items#controls-top_items,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
 تقرير,مرتجعات البيع,morv/infra/reports.py,28,returns,r-returns,تشغيل وتصوير ومراجعة نقر الإشارات,3efb271ba88b0955ae8f0fde4046440efdc4c962
-عمود,البيان,morv/infra/reports.py,1561,build(returns)[1],r-returns,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,المرتجعات,morv/infra/reports.py,1561,build(returns)[2],r-returns,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,سليم,morv/infra/reports.py,1561,build(returns)[3],r-returns,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,معيب,morv/infra/reports.py,1561,build(returns)[4],r-returns,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,القيمة,morv/infra/reports.py,1561,build(returns)[5],r-returns,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,returns,r-returns,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,returns,r-returns,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,returns,r-returns,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,returns,r-returns,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,الفترة,morv/ui/reports_page.py,199,returns,r-returns,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
+أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,returns,r-returns#controls-returns,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,returns,reports-basics#report-output,مراجعة منطق تصفية التفاصيل وإبقاء الإجماليات,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,returns,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,returns,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,الفترة,morv/ui/reports_page.py,199,returns,r-returns#controls-returns,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
 تقرير,المشتريات حسب المورد والصنف,morv/infra/reports.py,29,purchases,r-purchases,تشغيل وتصوير ومراجعة نقر الإشارات,3efb271ba88b0955ae8f0fde4046440efdc4c962
-عمود,المورد / الصنف,morv/infra/reports.py,1561,build(purchases)[1],r-purchases,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الكود,morv/infra/reports.py,1561,build(purchases)[2],r-purchases,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الكمية,morv/infra/reports.py,1561,build(purchases)[3],r-purchases,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,المستحق شامل الضريبة,morv/infra/reports.py,1561,build(purchases)[4],r-purchases,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,متوسط تكلفة الاقتناء,morv/infra/reports.py,1561,build(purchases)[5],r-purchases,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,purchases,r-purchases,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,purchases,r-purchases,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,purchases,r-purchases,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,purchases,r-purchases,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,الفترة,morv/ui/reports_page.py,199,purchases,r-purchases,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,purchase_group,morv/ui/reports_page.py,175,purchases,r-purchases,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,مقارنة بالفترة السابقة,morv/ui/reports_page.py,194,purchases,r-purchases,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
+أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,purchases,r-purchases#controls-purchases,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,purchases,reports-basics#report-output,مراجعة منطق تصفية التفاصيل وإبقاء الإجماليات,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,purchases,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,purchases,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,الفترة,morv/ui/reports_page.py,199,purchases,r-purchases#controls-purchases,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,purchase_group,morv/ui/reports_page.py,175,purchases,r-purchases#controls-purchases,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,مقارنة بالفترة السابقة,morv/ui/reports_page.py,194,purchases,r-purchases#controls-purchases,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
 تقرير,مرتجعات المشتريات,morv/infra/reports.py,29,purchase_returns,r-purchase_returns,تشغيل وتصوير ومراجعة نقر الإشارات,3efb271ba88b0955ae8f0fde4046440efdc4c962
-عمود,البيان,morv/infra/reports.py,1561,build(purchase_returns)[1],r-purchase_returns,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,مرتجعات,morv/infra/reports.py,1561,build(purchase_returns)[2],r-purchase_returns,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,عكوس,morv/infra/reports.py,1561,build(purchase_returns)[3],r-purchase_returns,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الكمية,morv/infra/reports.py,1561,build(purchase_returns)[4],r-purchase_returns,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,قيمة التسوية,morv/infra/reports.py,1561,build(purchase_returns)[5],r-purchase_returns,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,قيمة المخزون,morv/infra/reports.py,1561,build(purchase_returns)[6],r-purchase_returns,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,فرق التسوية,morv/infra/reports.py,1561,build(purchase_returns)[7],r-purchase_returns,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,purchase_returns,r-purchase_returns,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,purchase_returns,r-purchase_returns,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,purchase_returns,r-purchase_returns,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,purchase_returns,r-purchase_returns,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,الفترة,morv/ui/reports_page.py,199,purchase_returns,r-purchase_returns,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
+أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,purchase_returns,r-purchase_returns#controls-purchase_returns,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,purchase_returns,reports-basics#report-output,مراجعة منطق تصفية التفاصيل وإبقاء الإجماليات,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,purchase_returns,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,purchase_returns,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,الفترة,morv/ui/reports_page.py,199,purchase_returns,r-purchase_returns#controls-purchase_returns,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
 تقرير,أداء الموردين,morv/infra/reports.py,29,supplier_performance,r-supplier_performance,تشغيل وتصوير ومراجعة نقر الإشارات,3efb271ba88b0955ae8f0fde4046440efdc4c962
-عمود,المورد,morv/infra/reports.py,1561,build(supplier_performance)[1],r-supplier_performance,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الفواتير,morv/infra/reports.py,1561,build(supplier_performance)[2],r-supplier_performance,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,المشتريات,morv/infra/reports.py,1561,build(supplier_performance)[3],r-supplier_performance,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,حصة المورد,morv/infra/reports.py,1561,build(supplier_performance)[4],r-supplier_performance,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,مرتجعات التسوية,morv/infra/reports.py,1561,build(supplier_performance)[5],r-supplier_performance,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,نسبة المرتجع,morv/infra/reports.py,1561,build(supplier_performance)[6],r-supplier_performance,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,كمية مرتجعة,morv/infra/reports.py,1561,build(supplier_performance)[7],r-supplier_performance,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,منها لفواتير قبل الفترة,morv/infra/reports.py,1561,build(supplier_performance)[8],r-supplier_performance,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,supplier_performance,r-supplier_performance,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,supplier_performance,r-supplier_performance,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,supplier_performance,r-supplier_performance,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,supplier_performance,r-supplier_performance,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,الفترة,morv/ui/reports_page.py,199,supplier_performance,r-supplier_performance,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
+أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,supplier_performance,r-supplier_performance#controls-supplier_performance,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,supplier_performance,reports-basics#report-output,مراجعة منطق تصفية التفاصيل وإبقاء الإجماليات,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,supplier_performance,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,supplier_performance,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,الفترة,morv/ui/reports_page.py,199,supplier_performance,r-supplier_performance#controls-supplier_performance,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
 تقرير,تقييم المخزون,morv/infra/reports.py,29,stock_valuation,r-stock_valuation,تشغيل وتصوير ومراجعة نقر الإشارات,3efb271ba88b0955ae8f0fde4046440efdc4c962
-عمود,الكود,morv/infra/reports.py,1561,build(stock_valuation)[1],r-stock_valuation,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الصنف,morv/infra/reports.py,1561,build(stock_valuation)[2],r-stock_valuation,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الكمية,morv/infra/reports.py,1561,build(stock_valuation)[3],r-stock_valuation,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,القيمة الدفترية,morv/infra/reports.py,1561,build(stock_valuation)[4],r-stock_valuation,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,متوسط التكلفة,morv/infra/reports.py,1561,build(stock_valuation)[5],r-stock_valuation,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,أقدم DOT,morv/infra/reports.py,1561,build(stock_valuation)[6],r-stock_valuation,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,عمر الدفعة,morv/infra/reports.py,1561,build(stock_valuation)[7],r-stock_valuation,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,stock_valuation,r-stock_valuation,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,stock_valuation,r-stock_valuation,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,stock_valuation,r-stock_valuation,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,stock_valuation,r-stock_valuation,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,الفترة,morv/ui/reports_page.py,199,stock_valuation,r-stock_valuation,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-تقرير,حد إعادة الطلب,morv/infra/reports.py,29,reorder_level,r-reorder_level,تشغيل وتصوير ومراجعة نقر الإشارات,3efb271ba88b0955ae8f0fde4046440efdc4c962
-عمود,الكود,morv/infra/reports.py,1561,build(reorder_level)[1],r-reorder_level,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الصنف,morv/infra/reports.py,1561,build(reorder_level)[2],r-reorder_level,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الرصيد المتاح,morv/infra/reports.py,1561,build(reorder_level)[3],r-reorder_level,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الحد الأدنى,morv/infra/reports.py,1561,build(reorder_level)[4],r-reorder_level,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,العجز,morv/infra/reports.py,1561,build(reorder_level)[5],r-reorder_level,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,reorder_level,r-reorder_level,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,reorder_level,r-reorder_level,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,reorder_level,r-reorder_level,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,reorder_level,r-reorder_level,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,الفترة,morv/ui/reports_page.py,199,reorder_level,r-reorder_level,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
+أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,stock_valuation,r-stock_valuation#controls-stock_valuation,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,stock_valuation,reports-basics#report-output,مراجعة منطق تصفية التفاصيل وإبقاء الإجماليات,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,stock_valuation,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,stock_valuation,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,الفترة,morv/ui/reports_page.py,199,stock_valuation,r-stock_valuation#controls-stock_valuation,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+تقرير,حد إعادة الطلب,morv/infra/reports.py,29,reorder_level,r-reorder_level,تشغيل مثال إضافي مستقل وصورة وجدول,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,reorder_level,r-reorder_level#controls-reorder_level,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,reorder_level,reports-basics#report-output,مراجعة منطق تصفية التفاصيل وإبقاء الإجماليات,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,reorder_level,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,reorder_level,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,الفترة,morv/ui/reports_page.py,199,reorder_level,r-reorder_level#controls-reorder_level,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
 تقرير,الأصناف بطيئة الحركة,morv/infra/reports.py,29,slow_moving,r-slow_moving,تشغيل وتصوير ومراجعة نقر الإشارات,3efb271ba88b0955ae8f0fde4046440efdc4c962
-عمود,الكود,morv/infra/reports.py,1561,build(slow_moving)[1],r-slow_moving,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الصنف,morv/infra/reports.py,1561,build(slow_moving)[2],r-slow_moving,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الرصيد,morv/infra/reports.py,1561,build(slow_moving)[3],r-slow_moving,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,القيمة الدفترية,morv/infra/reports.py,1561,build(slow_moving)[4],r-slow_moving,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,آخر بيع,morv/infra/reports.py,1561,build(slow_moving)[5],r-slow_moving,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,أيام بلا بيع,morv/infra/reports.py,1561,build(slow_moving)[6],r-slow_moving,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,slow_moving,r-slow_moving,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,slow_moving,r-slow_moving,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,slow_moving,r-slow_moving,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,slow_moving,r-slow_moving,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,الفترة,morv/ui/reports_page.py,199,slow_moving,r-slow_moving,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,days,morv/ui/reports_page.py,175,slow_moving,r-slow_moving,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
+أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,slow_moving,r-slow_moving#controls-slow_moving,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,slow_moving,reports-basics#report-output,مراجعة منطق تصفية التفاصيل وإبقاء الإجماليات,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,slow_moving,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,slow_moving,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,الفترة,morv/ui/reports_page.py,199,slow_moving,r-slow_moving#controls-slow_moving,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,days,morv/ui/reports_page.py,175,slow_moving,r-slow_moving#controls-slow_moving,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
 تقرير,أعمار DOT للإطارات,morv/infra/reports.py,29,dot_ages,r-dot_ages,تشغيل وتصوير ومراجعة نقر الإشارات,3efb271ba88b0955ae8f0fde4046440efdc4c962
-عمود,الشريحة / الصنف,morv/infra/reports.py,1561,build(dot_ages)[1],r-dot_ages,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الدفعة,morv/infra/reports.py,1561,build(dot_ages)[2],r-dot_ages,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,DOT,morv/infra/reports.py,1561,build(dot_ages)[3],r-dot_ages,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,سنة التصنيع,morv/infra/reports.py,1561,build(dot_ages)[4],r-dot_ages,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,العمر,morv/infra/reports.py,1561,build(dot_ages)[5],r-dot_ages,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الكمية,morv/infra/reports.py,1561,build(dot_ages)[6],r-dot_ages,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,النسبة,morv/infra/reports.py,1561,build(dot_ages)[7],r-dot_ages,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,dot_ages,r-dot_ages,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,dot_ages,r-dot_ages,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,dot_ages,r-dot_ages,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,dot_ages,r-dot_ages,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,الفترة,morv/ui/reports_page.py,199,dot_ages,r-dot_ages,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
+أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,dot_ages,r-dot_ages#controls-dot_ages,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,dot_ages,reports-basics#report-output,مراجعة منطق تصفية التفاصيل وإبقاء الإجماليات,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,dot_ages,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,dot_ages,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,الفترة,morv/ui/reports_page.py,199,dot_ages,r-dot_ages#controls-dot_ages,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
 تقرير,دوران المخزون,morv/infra/reports.py,29,inventory_turnover,r-inventory_turnover,تشغيل وتصوير ومراجعة نقر الإشارات,3efb271ba88b0955ae8f0fde4046440efdc4c962
-عمود,البند,morv/infra/reports.py,1561,build(inventory_turnover)[1],r-inventory_turnover,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,المبلغ,morv/infra/reports.py,1561,build(inventory_turnover)[2],r-inventory_turnover,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,القيمة,morv/infra/reports.py,1561,build(inventory_turnover)[3],r-inventory_turnover,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,inventory_turnover,r-inventory_turnover,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,inventory_turnover,r-inventory_turnover,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,inventory_turnover,r-inventory_turnover,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,inventory_turnover,r-inventory_turnover,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,الفترة,morv/ui/reports_page.py,199,inventory_turnover,r-inventory_turnover,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
+أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,inventory_turnover,r-inventory_turnover#controls-inventory_turnover,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,inventory_turnover,reports-basics#report-output,مراجعة منطق تصفية التفاصيل وإبقاء الإجماليات,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,inventory_turnover,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,inventory_turnover,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,الفترة,morv/ui/reports_page.py,199,inventory_turnover,r-inventory_turnover#controls-inventory_turnover,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
 تقرير,فروقات تسويات الجرد,morv/infra/reports.py,29,count_variances,r-count_variances,تشغيل وتصوير ومراجعة نقر الإشارات,3efb271ba88b0955ae8f0fde4046440efdc4c962
-عمود,المستند,morv/infra/reports.py,1561,build(count_variances)[1],r-count_variances,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,التاريخ,morv/infra/reports.py,1561,build(count_variances)[2],r-count_variances,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,النوع,morv/infra/reports.py,1561,build(count_variances)[3],r-count_variances,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الصنف,morv/infra/reports.py,1561,build(count_variances)[4],r-count_variances,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,زيادة (كمية),morv/infra/reports.py,1561,build(count_variances)[5],r-count_variances,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,عجز (كمية),morv/infra/reports.py,1561,build(count_variances)[6],r-count_variances,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,زيادة (قيمة),morv/infra/reports.py,1561,build(count_variances)[7],r-count_variances,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,عجز (قيمة),morv/infra/reports.py,1561,build(count_variances)[8],r-count_variances,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,السبب,morv/infra/reports.py,1561,build(count_variances)[9],r-count_variances,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,المستخدم,morv/infra/reports.py,1561,build(count_variances)[10],r-count_variances,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,count_variances,r-count_variances,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,count_variances,r-count_variances,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,count_variances,r-count_variances,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,count_variances,r-count_variances,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,الفترة,morv/ui/reports_page.py,199,count_variances,r-count_variances,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
+أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,count_variances,r-count_variances#controls-count_variances,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,count_variances,reports-basics#report-output,مراجعة منطق تصفية التفاصيل وإبقاء الإجماليات,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,count_variances,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,count_variances,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,الفترة,morv/ui/reports_page.py,199,count_variances,r-count_variances#controls-count_variances,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
 تقرير,كارت الصنف,morv/infra/reports.py,29,item_card,r-item_card,تشغيل وتصوير ومراجعة نقر الإشارات,3efb271ba88b0955ae8f0fde4046440efdc4c962
-عمود,تاريخ التسجيل,morv/infra/reports.py,1561,build(item_card)[1],r-item_card,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الحركة,morv/infra/reports.py,1561,build(item_card)[2],r-item_card,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الدفعة,morv/infra/reports.py,1561,build(item_card)[3],r-item_card,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,المرجع,morv/infra/reports.py,1561,build(item_card)[4],r-item_card,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الكمية,morv/infra/reports.py,1561,build(item_card)[5],r-item_card,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الرصيد,morv/infra/reports.py,1561,build(item_card)[6],r-item_card,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,item_card,r-item_card,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,item_card,r-item_card,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,item_card,r-item_card,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,item_card,r-item_card,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,الفترة,morv/ui/reports_page.py,199,item_card,r-item_card,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,item,morv/ui/reports_page.py,175,item_card,r-item_card,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
+أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,item_card,r-item_card#controls-item_card,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,item_card,reports-basics#report-output,مراجعة منطق تصفية التفاصيل وإبقاء الإجماليات,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,item_card,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,item_card,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,الفترة,morv/ui/reports_page.py,199,item_card,r-item_card#controls-item_card,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,item,morv/ui/reports_page.py,175,item_card,r-item_card#controls-item_card,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
 تقرير,أعمار البيع الآجل,morv/infra/reports.py,30,credit_aging,r-credit_aging,تشغيل وتصوير ومراجعة نقر الإشارات,3efb271ba88b0955ae8f0fde4046440efdc4c962
-عمود,العميل,morv/infra/reports.py,1561,build(credit_aging)[1],r-credit_aging,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,لم يحل,morv/infra/reports.py,1561,build(credit_aging)[2],r-credit_aging,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,1-30 يومًا,morv/infra/reports.py,1561,build(credit_aging)[3],r-credit_aging,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,31-60 يومًا,morv/infra/reports.py,1561,build(credit_aging)[4],r-credit_aging,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,61-90 يومًا,morv/infra/reports.py,1561,build(credit_aging)[5],r-credit_aging,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,أكثر من 90,morv/infra/reports.py,1561,build(credit_aging)[6],r-credit_aging,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الإجمالي,morv/infra/reports.py,1561,build(credit_aging)[7],r-credit_aging,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,credit_aging,r-credit_aging,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,credit_aging,r-credit_aging,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,credit_aging,r-credit_aging,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,credit_aging,r-credit_aging,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,الفترة,morv/ui/reports_page.py,199,credit_aging,r-credit_aging,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,aging_scope,morv/ui/reports_page.py,175,credit_aging,r-credit_aging,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
+أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,credit_aging,r-credit_aging#controls-credit_aging,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,credit_aging,reports-basics#report-output,مراجعة منطق تصفية التفاصيل وإبقاء الإجماليات,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,credit_aging,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,credit_aging,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,الفترة,morv/ui/reports_page.py,199,credit_aging,r-credit_aging#controls-credit_aging,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,aging_scope,morv/ui/reports_page.py,175,credit_aging,r-credit_aging#controls-credit_aging,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
 تقرير,أعمار ديون التقسيط,morv/infra/reports.py,30,aging,r-aging,تشغيل وتصوير ومراجعة نقر الإشارات,3efb271ba88b0955ae8f0fde4046440efdc4c962
-عمود,العقد,morv/infra/reports.py,1561,build(aging)[1],r-aging,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,العميل,morv/infra/reports.py,1561,build(aging)[2],r-aging,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,لم يحل,morv/infra/reports.py,1561,build(aging)[3],r-aging,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,1-30 يومًا,morv/infra/reports.py,1561,build(aging)[4],r-aging,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,31-60 يومًا,morv/infra/reports.py,1561,build(aging)[5],r-aging,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,61-90 يومًا,morv/infra/reports.py,1561,build(aging)[6],r-aging,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,أكثر من 90,morv/infra/reports.py,1561,build(aging)[7],r-aging,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الإجمالي,morv/infra/reports.py,1561,build(aging)[8],r-aging,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,aging,r-aging,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,aging,r-aging,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,aging,r-aging,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,aging,r-aging,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,الفترة,morv/ui/reports_page.py,199,aging,r-aging,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
+أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,aging,r-aging#controls-aging,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,aging,reports-basics#report-output,مراجعة منطق تصفية التفاصيل وإبقاء الإجماليات,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,aging,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,aging,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,الفترة,morv/ui/reports_page.py,199,aging,r-aging#controls-aging,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
 تقرير,التحصيل المتوقع للأقساط,morv/infra/reports.py,30,installment_expected,r-installment_expected,تشغيل وتصوير ومراجعة نقر الإشارات,3efb271ba88b0955ae8f0fde4046440efdc4c962
-عمود,العقد,morv/infra/reports.py,1561,build(installment_expected)[1],r-installment_expected,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,العميل,morv/infra/reports.py,1561,build(installment_expected)[2],r-installment_expected,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الأقساط,morv/infra/reports.py,1561,build(installment_expected)[3],r-installment_expected,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,المستحق,morv/infra/reports.py,1561,build(installment_expected)[4],r-installment_expected,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,المحصَّل,morv/infra/reports.py,1561,build(installment_expected)[5],r-installment_expected,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,المتبقي,morv/infra/reports.py,1561,build(installment_expected)[6],r-installment_expected,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,installment_expected,r-installment_expected,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,installment_expected,r-installment_expected,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,installment_expected,r-installment_expected,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,installment_expected,r-installment_expected,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,الفترة,morv/ui/reports_page.py,199,installment_expected,r-installment_expected,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
+أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,installment_expected,r-installment_expected#controls-installment_expected,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,installment_expected,reports-basics#report-output,مراجعة منطق تصفية التفاصيل وإبقاء الإجماليات,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,installment_expected,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,installment_expected,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,الفترة,morv/ui/reports_page.py,199,installment_expected,r-installment_expected#controls-installment_expected,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
 تقرير,كفاءة تحصيل الأقساط,morv/infra/reports.py,30,installment_efficiency,r-installment_efficiency,تشغيل وتصوير ومراجعة نقر الإشارات,3efb271ba88b0955ae8f0fde4046440efdc4c962
-عمود,البند,morv/infra/reports.py,1561,build(installment_efficiency)[1],r-installment_efficiency,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,المبلغ,morv/infra/reports.py,1561,build(installment_efficiency)[2],r-installment_efficiency,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الكفاءة,morv/infra/reports.py,1561,build(installment_efficiency)[3],r-installment_efficiency,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,installment_efficiency,r-installment_efficiency,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,installment_efficiency,r-installment_efficiency,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,installment_efficiency,r-installment_efficiency,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,installment_efficiency,r-installment_efficiency,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,الفترة,morv/ui/reports_page.py,199,installment_efficiency,r-installment_efficiency,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
+أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,installment_efficiency,r-installment_efficiency#controls-installment_efficiency,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,installment_efficiency,reports-basics#report-output,مراجعة منطق تصفية التفاصيل وإبقاء الإجماليات,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,installment_efficiency,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,installment_efficiency,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,الفترة,morv/ui/reports_page.py,199,installment_efficiency,r-installment_efficiency#controls-installment_efficiency,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
 تقرير,العقود المتأخرة,morv/infra/reports.py,30,installment_late,r-installment_late,تشغيل وتصوير ومراجعة نقر الإشارات,3efb271ba88b0955ae8f0fde4046440efdc4c962
-عمود,العقد,morv/infra/reports.py,1561,build(installment_late)[1],r-installment_late,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,العميل,morv/infra/reports.py,1561,build(installment_late)[2],r-installment_late,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الأقساط المتأخرة,morv/infra/reports.py,1561,build(installment_late)[3],r-installment_late,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,المبلغ المتأخر,morv/infra/reports.py,1561,build(installment_late)[4],r-installment_late,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,أقدم استحقاق,morv/infra/reports.py,1561,build(installment_late)[5],r-installment_late,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,أيام التأخر,morv/infra/reports.py,1561,build(installment_late)[6],r-installment_late,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,آخر سداد,morv/infra/reports.py,1561,build(installment_late)[7],r-installment_late,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,installment_late,r-installment_late,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,installment_late,r-installment_late,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,installment_late,r-installment_late,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,installment_late,r-installment_late,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,الفترة,morv/ui/reports_page.py,199,installment_late,r-installment_late,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
+أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,installment_late,r-installment_late#controls-installment_late,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,installment_late,reports-basics#report-output,مراجعة منطق تصفية التفاصيل وإبقاء الإجماليات,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,installment_late,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,installment_late,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,الفترة,morv/ui/reports_page.py,199,installment_late,r-installment_late#controls-installment_late,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
 تقرير,الفوائد غير المعترف بها,morv/infra/reports.py,30,installment_interest,r-installment_interest,تشغيل وتصوير ومراجعة نقر الإشارات,3efb271ba88b0955ae8f0fde4046440efdc4c962
-عمود,العقد,morv/infra/reports.py,1561,build(installment_interest)[1],r-installment_interest,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,العميل,morv/infra/reports.py,1561,build(installment_interest)[2],r-installment_interest,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الشهر,morv/infra/reports.py,1561,build(installment_interest)[3],r-installment_interest,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الفائدة,morv/infra/reports.py,1561,build(installment_interest)[4],r-installment_interest,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الحالة,morv/infra/reports.py,1561,build(installment_interest)[5],r-installment_interest,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,السبب,morv/infra/reports.py,1561,build(installment_interest)[6],r-installment_interest,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,installment_interest,r-installment_interest,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,installment_interest,r-installment_interest,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,installment_interest,r-installment_interest,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,installment_interest,r-installment_interest,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,الفترة,morv/ui/reports_page.py,199,installment_interest,r-installment_interest,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
+أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,installment_interest,r-installment_interest#controls-installment_interest,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,installment_interest,reports-basics#report-output,مراجعة منطق تصفية التفاصيل وإبقاء الإجماليات,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,installment_interest,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,installment_interest,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,الفترة,morv/ui/reports_page.py,199,installment_interest,r-installment_interest#controls-installment_interest,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
 تقرير,أرصدة عربون العملاء,morv/infra/reports.py,30,deposit_balances,r-deposit_balances,تشغيل وتصوير ومراجعة نقر الإشارات,3efb271ba88b0955ae8f0fde4046440efdc4c962
-عمود,العميل,morv/infra/reports.py,1561,build(deposit_balances)[1],r-deposit_balances,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,المحصَّل,morv/infra/reports.py,1561,build(deposit_balances)[2],r-deposit_balances,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,المطبَّق,morv/infra/reports.py,1561,build(deposit_balances)[3],r-deposit_balances,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,المردود,morv/infra/reports.py,1561,build(deposit_balances)[4],r-deposit_balances,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,أثر العكس,morv/infra/reports.py,1561,build(deposit_balances)[5],r-deposit_balances,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الرصيد,morv/infra/reports.py,1561,build(deposit_balances)[6],r-deposit_balances,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,deposit_balances,r-deposit_balances,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,deposit_balances,r-deposit_balances,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,deposit_balances,r-deposit_balances,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,deposit_balances,r-deposit_balances,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,الفترة,morv/ui/reports_page.py,199,deposit_balances,r-deposit_balances,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
+أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,deposit_balances,r-deposit_balances#controls-deposit_balances,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,deposit_balances,reports-basics#report-output,مراجعة منطق تصفية التفاصيل وإبقاء الإجماليات,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,deposit_balances,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,deposit_balances,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,الفترة,morv/ui/reports_page.py,199,deposit_balances,r-deposit_balances#controls-deposit_balances,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
 تقرير,أرصدة الموردين,morv/infra/reports.py,30,suppliers,r-suppliers,تشغيل وتصوير ومراجعة نقر الإشارات,3efb271ba88b0955ae8f0fde4046440efdc4c962
-عمود,المورد,morv/infra/reports.py,1561,build(suppliers)[1],supplier-net,شرح العمود ومطابقة أرقام التشغيل,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الفواتير,morv/infra/reports.py,1561,build(suppliers)[2],supplier-net,شرح العمود ومطابقة أرقام التشغيل,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,المسدَّد,morv/infra/reports.py,1561,build(suppliers)[3],supplier-net,شرح العمود ومطابقة أرقام التشغيل,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,المتبقي,morv/infra/reports.py,1561,build(suppliers)[4],supplier-net,شرح العمود ومطابقة أرقام التشغيل,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,suppliers,r-suppliers,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,suppliers,r-suppliers,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,suppliers,r-suppliers,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,suppliers,r-suppliers,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,الفترة,morv/ui/reports_page.py,199,suppliers,r-suppliers,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
+أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,suppliers,r-suppliers#controls-suppliers,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,suppliers,reports-basics#report-output,مراجعة منطق تصفية التفاصيل وإبقاء الإجماليات,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,suppliers,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,suppliers,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,الفترة,morv/ui/reports_page.py,199,suppliers,r-suppliers#controls-suppliers,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
 تقرير,أعمار مستحقات الموردين,morv/infra/reports.py,30,supplier_aging,r-supplier_aging,تشغيل وتصوير ومراجعة نقر الإشارات,3efb271ba88b0955ae8f0fde4046440efdc4c962
-عمود,المورد,morv/infra/reports.py,1561,build(supplier_aging)[1],supplier-buckets,شرح العمود ومطابقة أرقام التشغيل,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,لم يحل,morv/infra/reports.py,1561,build(supplier_aging)[2],supplier-buckets,شرح العمود ومطابقة أرقام التشغيل,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,1-30 يومًا,morv/infra/reports.py,1561,build(supplier_aging)[3],supplier-buckets,شرح العمود ومطابقة أرقام التشغيل,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,31-60 يومًا,morv/infra/reports.py,1561,build(supplier_aging)[4],supplier-buckets,شرح العمود ومطابقة أرقام التشغيل,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,61-90 يومًا,morv/infra/reports.py,1561,build(supplier_aging)[5],supplier-buckets,شرح العمود ومطابقة أرقام التشغيل,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,أكثر من 90,morv/infra/reports.py,1561,build(supplier_aging)[6],supplier-buckets,شرح العمود ومطابقة أرقام التشغيل,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,رصيد لنا,morv/infra/reports.py,1561,build(supplier_aging)[7],supplier-buckets,شرح العمود ومطابقة أرقام التشغيل,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الإجمالي,morv/infra/reports.py,1561,build(supplier_aging)[8],supplier-buckets,شرح العمود ومطابقة أرقام التشغيل,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,supplier_aging,r-supplier_aging,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,supplier_aging,r-supplier_aging,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,supplier_aging,r-supplier_aging,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,supplier_aging,r-supplier_aging,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,الفترة,morv/ui/reports_page.py,199,supplier_aging,r-supplier_aging,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,aging_scope,morv/ui/reports_page.py,175,supplier_aging,r-supplier_aging,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
+أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,supplier_aging,r-supplier_aging#controls-supplier_aging,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,supplier_aging,reports-basics#report-output,مراجعة منطق تصفية التفاصيل وإبقاء الإجماليات,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,supplier_aging,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,supplier_aging,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,الفترة,morv/ui/reports_page.py,199,supplier_aging,r-supplier_aging#controls-supplier_aging,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,aging_scope,morv/ui/reports_page.py,175,supplier_aging,r-supplier_aging#controls-supplier_aging,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
 تقرير,المقبوضات,morv/infra/reports.py,31,collections,r-collections,تشغيل وتصوير ومراجعة نقر الإشارات,3efb271ba88b0955ae8f0fde4046440efdc4c962
-عمود,التاريخ,morv/infra/reports.py,1561,build(collections)[1],r-collections,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,سندات القبض,morv/infra/reports.py,1561,build(collections)[2],r-collections,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,أقساط التقسيط,morv/infra/reports.py,1561,build(collections)[3],r-collections,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,عربون (صافٍ),morv/infra/reports.py,1561,build(collections)[4],r-collections,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الإجمالي,morv/infra/reports.py,1561,build(collections)[5],r-collections,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,نقدًا,morv/infra/reports.py,1561,build(collections)[6],r-collections,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,غير نقدي,morv/infra/reports.py,1561,build(collections)[7],r-collections,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,collections,r-collections,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,collections,r-collections,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,collections,r-collections,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,collections,r-collections,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,الفترة,morv/ui/reports_page.py,199,collections,r-collections,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
+أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,collections,r-collections#controls-collections,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,collections,reports-basics#report-output,مراجعة منطق تصفية التفاصيل وإبقاء الإجماليات,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,collections,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,collections,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,الفترة,morv/ui/reports_page.py,199,collections,r-collections#controls-collections,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
 تقرير,المصروفات حسب البند,morv/infra/reports.py,31,expenses,r-expenses,تشغيل وتصوير ومراجعة نقر الإشارات,3efb271ba88b0955ae8f0fde4046440efdc4c962
-عمود,الحساب,morv/infra/reports.py,1561,build(expenses)[1],r-expenses,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,البند,morv/infra/reports.py,1561,build(expenses)[2],r-expenses,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,المبلغ,morv/infra/reports.py,1561,build(expenses)[3],r-expenses,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,النسبة,morv/infra/reports.py,1561,build(expenses)[4],r-expenses,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,expenses,r-expenses,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,expenses,r-expenses,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,expenses,r-expenses,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,expenses,r-expenses,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,الفترة,morv/ui/reports_page.py,199,expenses,r-expenses,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
+أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,expenses,r-expenses#controls-expenses,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,expenses,reports-basics#report-output,مراجعة منطق تصفية التفاصيل وإبقاء الإجماليات,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,expenses,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,expenses,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,الفترة,morv/ui/reports_page.py,199,expenses,r-expenses#controls-expenses,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
 تقرير,سجل إقفال الصندوق وجرد الخزنة,morv/infra/reports.py,31,cash_count_history,r-cash_count_history,تشغيل وتصوير ومراجعة نقر الإشارات,3efb271ba88b0955ae8f0fde4046440efdc4c962
-عمود,التاريخ,morv/infra/reports.py,1561,build(cash_count_history)[1],r-cash_count_history,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,المستند,morv/infra/reports.py,1561,build(cash_count_history)[2],r-cash_count_history,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الحالة,morv/infra/reports.py,1561,build(cash_count_history)[3],r-cash_count_history,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الدفتري,morv/infra/reports.py,1561,build(cash_count_history)[4],r-cash_count_history,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الفعلي,morv/infra/reports.py,1561,build(cash_count_history)[5],r-cash_count_history,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الفرق,morv/infra/reports.py,1561,build(cash_count_history)[6],r-cash_count_history,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,التفاصيل,morv/infra/reports.py,1561,build(cash_count_history)[7],r-cash_count_history,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,cash_count_history,r-cash_count_history,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,cash_count_history,r-cash_count_history,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,cash_count_history,r-cash_count_history,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,cash_count_history,r-cash_count_history,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,الفترة,morv/ui/reports_page.py,199,cash_count_history,r-cash_count_history,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
+أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,cash_count_history,r-cash_count_history#controls-cash_count_history,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,cash_count_history,reports-basics#report-output,مراجعة منطق تصفية التفاصيل وإبقاء الإجماليات,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,cash_count_history,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,cash_count_history,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,الفترة,morv/ui/reports_page.py,199,cash_count_history,r-cash_count_history#controls-cash_count_history,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
 تقرير,سجل المطابقات البنكية,morv/infra/reports.py,31,bank_reconciliations,r-bank_reconciliations,تشغيل وتصوير ومراجعة نقر الإشارات,3efb271ba88b0955ae8f0fde4046440efdc4c962
-عمود,المستند,morv/infra/reports.py,1561,build(bank_reconciliations)[1],r-bank_reconciliations,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الحساب,morv/infra/reports.py,1561,build(bank_reconciliations)[2],r-bank_reconciliations,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,النوع,morv/infra/reports.py,1561,build(bank_reconciliations)[3],r-bank_reconciliations,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,تاريخ الكشف,morv/infra/reports.py,1561,build(bank_reconciliations)[4],r-bank_reconciliations,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,تاريخ التسجيل,morv/infra/reports.py,1561,build(bank_reconciliations)[5],r-bank_reconciliations,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,رصيد الكشف,morv/infra/reports.py,1561,build(bank_reconciliations)[6],r-bank_reconciliations,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,رصيد البرنامج,morv/infra/reports.py,1561,build(bank_reconciliations)[7],r-bank_reconciliations,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,الفرق,morv/infra/reports.py,1561,build(bank_reconciliations)[8],r-bank_reconciliations,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,يلغي,morv/infra/reports.py,1561,build(bank_reconciliations)[9],r-bank_reconciliations,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-عمود,المرجع والبيان,morv/infra/reports.py,1561,build(bank_reconciliations)[10],r-bank_reconciliations,عنوان من التشغيل • تفسير العمود قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,bank_reconciliations,r-bank_reconciliations,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,bank_reconciliations,r-bank_reconciliations,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,bank_reconciliations,r-bank_reconciliations,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,bank_reconciliations,r-bank_reconciliations,تحقق ظهور الأداة والنقر على شرحها في الدليل فقط,3efb271ba88b0955ae8f0fde4046440efdc4c962
-أداة تقرير,الفترة,morv/ui/reports_page.py,199,bank_reconciliations,r-bank_reconciliations,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
-أداة تقرير,bank,morv/ui/reports_page.py,175,bank_reconciliations,r-bank_reconciliations,كود • لم تختبر جميع الحالات,b8439f4c11455887b6a49095eaa0bb466f618491
+أداة تقرير,اختيار التقرير,morv/ui/reports_page.py,134,bank_reconciliations,r-bank_reconciliations#controls-bank_reconciliations,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,بحث في البنود,morv/ui/reports_page.py,341,bank_reconciliations,reports-basics#report-output,مراجعة منطق تصفية التفاصيل وإبقاء الإجماليات,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تصدير Excel أو CSV,morv/ui/reports_page.py,564,bank_reconciliations,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,تحميل PDF,morv/ui/reports_page.py,580,bank_reconciliations,reports-basics#report-output,مراجعة الكود واختبار ملفات التصدير دون الطباعة الورقية,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,الفترة,morv/ui/reports_page.py,199,bank_reconciliations,r-bank_reconciliations#controls-bank_reconciliations,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
+أداة تقرير,bank,morv/ui/reports_page.py,175,bank_reconciliations,r-bank_reconciliations#controls-bank_reconciliations,تشغيل نطاقات التقرير,3efb271ba88b0955ae8f0fde4046440efdc4c962
 حد,سقف التقييم,morv/ui/settings_page.py,519,_trade_in_cap_value,permissions,شرح مقابل الكود,b8439f4c11455887b6a49095eaa0bb466f618491
 تصحيح DOT,الصنف والدفعة والرمز الحالي,morv/ui/lot_dot_dialog.py,17,LotDotDialog,dot-correction,كود وصورة واختبار النافذة,b8439f4c11455887b6a49095eaa0bb466f618491
 تصحيح DOT,الرمز الصحيح,morv/ui/lot_dot_dialog.py,22,LotDotDialog,dot-correction,كود وصورة واختبار النافذة,b8439f4c11455887b6a49095eaa0bb466f618491
@@ -1781,22 +1547,22 @@
 عنصر محتمل,self.notice.show_message('حدد صنفًا واحدًا على الأقل بكمية مطلوبة'),morv/ui/reorder_list_dialog.py,284,ReorderListDialog.create_request,suggested,ربط بفقرة من مراجعة الكود • تحقق الحالة منفردة قيد المراجعة,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,self.notice.show_message(str(error)),morv/ui/reorder_list_dialog.py,295,ReorderListDialog.create_request,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 نافذة محتملة,ReportsPage,morv/ui/reports_page.py,72,ReportsPage,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QComboBox(),morv/ui/reports_page.py,134,ReportsPage.extra_header,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QComboBox(),morv/ui/reports_page.py,136,ReportsPage.extra_header,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"DateEdit(optional=True, allow_future=True)",morv/ui/reports_page.py,138,ReportsPage.extra_header,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"DateEdit(optional=True, allow_future=True)",morv/ui/reports_page.py,139,ReportsPage.extra_header,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,muted('من'),morv/ui/reports_page.py,140,ReportsPage.extra_header,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,muted('إلى'),morv/ui/reports_page.py,140,ReportsPage.extra_header,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,QCheckBox('مقارنة بالفترة السابقة'),morv/ui/reports_page.py,141,ReportsPage.extra_header,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,muted('التقرير'),morv/ui/reports_page.py,142,ReportsPage.extra_header,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QComboBox(),morv/ui/reports_page.py,134,ReportsPage.extra_header,reports-basics#report-output,إحالة لإجراءات الشاشة، التحقق الفردي معلّق,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QComboBox(),morv/ui/reports_page.py,136,ReportsPage.extra_header,reports-basics#report-output,إحالة لإجراءات الشاشة، التحقق الفردي معلّق,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"DateEdit(optional=True, allow_future=True)",morv/ui/reports_page.py,138,ReportsPage.extra_header,reports-basics#report-output,إحالة لإجراءات الشاشة، التحقق الفردي معلّق,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"DateEdit(optional=True, allow_future=True)",morv/ui/reports_page.py,139,ReportsPage.extra_header,reports-basics#report-output,إحالة لإجراءات الشاشة، التحقق الفردي معلّق,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,muted('من'),morv/ui/reports_page.py,140,ReportsPage.extra_header,reports-basics#report-output,إحالة لإجراءات الشاشة، التحقق الفردي معلّق,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,muted('إلى'),morv/ui/reports_page.py,140,ReportsPage.extra_header,reports-basics#report-output,إحالة لإجراءات الشاشة، التحقق الفردي معلّق,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,QCheckBox('مقارنة بالفترة السابقة'),morv/ui/reports_page.py,141,ReportsPage.extra_header,reports-basics#report-output,إحالة لإجراءات الشاشة، التحقق الفردي معلّق,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,muted('التقرير'),morv/ui/reports_page.py,142,ReportsPage.extra_header,reports-basics#report-output,إحالة لإجراءات الشاشة، التحقق الفردي معلّق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,self.report_combo.addItem(group),morv/ui/reports_page.py,163,ReportsPage._fill_report_combo,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 شرط أو قيد,head.setEnabled(False),morv/ui/reports_page.py,165,ReportsPage._fill_report_combo,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,"self.report_combo.addItem('   ' + reports.TITLES[key], key)",morv/ui/reports_page.py,169,ReportsPage._fill_report_combo,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,"self.account_combo.addItem(label, value)",morv/ui/reports_page.py,184,ReportsPage._fill_params,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.account_combo.setVisible(key in reports.NEEDS_PARAM),morv/ui/reports_page.py,193,ReportsPage._sync_controls,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.compare_box.setVisible(key in COMPARABLE),morv/ui/reports_page.py,194,ReportsPage._sync_controls,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,w.setVisible(custom),morv/ui/reports_page.py,197,ReportsPage._sync_controls,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-شرط أو قيد,self.filter_combo.setVisible(key != 'suspended'),morv/ui/reports_page.py,199,ReportsPage._sync_controls,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.account_combo.setVisible(key in reports.NEEDS_PARAM),morv/ui/reports_page.py,193,ReportsPage._sync_controls,reports-basics#report-output,إحالة لإجراءات الشاشة، التحقق الفردي معلّق,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.compare_box.setVisible(key in COMPARABLE),morv/ui/reports_page.py,194,ReportsPage._sync_controls,reports-basics#report-output,إحالة لإجراءات الشاشة، التحقق الفردي معلّق,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,w.setVisible(custom),morv/ui/reports_page.py,197,ReportsPage._sync_controls,reports-basics#report-output,إحالة لإجراءات الشاشة، التحقق الفردي معلّق,b8439f4c11455887b6a49095eaa0bb466f618491
+شرط أو قيد,self.filter_combo.setVisible(key != 'suspended'),morv/ui/reports_page.py,199,ReportsPage._sync_controls,reports-basics#report-output,إحالة لإجراءات الشاشة، التحقق الفردي معلّق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,self.notice.show_message(''),morv/ui/reports_page.py,257,ReportsPage.reload,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 شرط أو قيد,item.widget().hide(),morv/ui/reports_page.py,298,ReportsPage._drop_table,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 شرط أو قيد,self.preview_subtitle.hide(),morv/ui/reports_page.py,303,ReportsPage._drop_table,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
@@ -1813,12 +1579,12 @@
 شرط أو قيد,self.print_report_btn.setEnabled(ready),morv/ui/reports_page.py,455,ReportsPage._sync_document_buttons,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 شرط أو قيد,self.share_report_btn.setEnabled(ready and bool(channels)),morv/ui/reports_page.py,457,ReportsPage._sync_document_buttons,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,self.share_report_btn.setToolTip(tip),morv/ui/reports_page.py,459,ReportsPage._sync_document_buttons,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.notice.show_message(''),morv/ui/reports_page.py,468,ReportsPage._document_action,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.notice.show_message('مشاركة التقارير الداخلية للمدير فقط'),morv/ui/reports_page.py,470,ReportsPage._document_action,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.notice.show_message('امسح البحث أولًا: المستند يشمل التقرير الكامل للفترة، لا نتائج البحث فقط'),morv/ui/reports_page.py,473,ReportsPage._document_action,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"self.notice.show_message(reason, 'warn')",morv/ui/reports_page.py,479,ReportsPage._document_action,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,"self.notice.show_message('تعذّر تجهيز قناة إرسال لهذا التقرير؛ راجع الإعدادات والصلاحيات', 'warn')",morv/ui/reports_page.py,504,ReportsPage._document_action.use,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
-عنصر محتمل,self.notice.show_message(str(error)),morv/ui/reports_page.py,508,ReportsPage._document_action.use,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.notice.show_message(''),morv/ui/reports_page.py,468,ReportsPage._document_action,reports-basics#report-output,إحالة لإجراءات الشاشة، التحقق الفردي معلّق,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.notice.show_message('مشاركة التقارير الداخلية للمدير فقط'),morv/ui/reports_page.py,470,ReportsPage._document_action,reports-basics#report-output,إحالة لإجراءات الشاشة، التحقق الفردي معلّق,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.notice.show_message('امسح البحث أولًا: المستند يشمل التقرير الكامل للفترة، لا نتائج البحث فقط'),morv/ui/reports_page.py,473,ReportsPage._document_action,reports-basics#report-output,إحالة لإجراءات الشاشة، التحقق الفردي معلّق,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"self.notice.show_message(reason, 'warn')",morv/ui/reports_page.py,479,ReportsPage._document_action,reports-basics#report-output,إحالة لإجراءات الشاشة، التحقق الفردي معلّق,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,"self.notice.show_message('تعذّر تجهيز قناة إرسال لهذا التقرير؛ راجع الإعدادات والصلاحيات', 'warn')",morv/ui/reports_page.py,504,ReportsPage._document_action.use,reports-basics#report-output,إحالة لإجراءات الشاشة، التحقق الفردي معلّق,b8439f4c11455887b6a49095eaa0bb466f618491
+عنصر محتمل,self.notice.show_message(str(error)),morv/ui/reports_page.py,508,ReportsPage._document_action.use,reports-basics#report-output,إحالة لإجراءات الشاشة، التحقق الفردي معلّق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,"refuse(self, str(exc), 'التقارير')",morv/ui/reports_page.py,531,ReportsPage._export_with.publish,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 عنصر محتمل,self.notice.show_message(str(exc)),morv/ui/reports_page.py,533,ReportsPage._export_with.publish,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
 نافذة محتملة,CancelPlanDialog,morv/ui/rfq_award_history.py,14,CancelPlanDialog,,رصد ثابت • يحتاج تحديد الموضع والتحقق,b8439f4c11455887b6a49095eaa0bb466f618491
@@ -3972,3 +3738,265 @@
 عنصر مفصل,اعتماد عكس بيع القديم,morv/ui/trade_in_dialog.py,305,save,28a-sale-return#resale,مراجعة الكود وشرح، نتائج التشغيل بحسب REVIEW.md,3efb271ba88b0955ae8f0fde4046440efdc4c962
 عنصر مفصل,فتح البطاقة بالنقر الأيمن,morv/ui/item_quick_card.py,154,context_menu,items#quick-item,مراجعة الكود وشرح، نتائج التشغيل بحسب REVIEW.md,3efb271ba88b0955ae8f0fde4046440efdc4c962
 عنصر مفصل,اختصارات البيع,morv/ui/pos_page.py,494,_shortcuts,pos-sale#pos-keys,مراجعة الكود وشرح، نتائج التشغيل بحسب REVIEW.md,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الحساب,morv/infra/reports.py,164,income,r-income#income-field-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,البند,morv/infra/reports.py,164,income,r-income#income-field-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المبلغ,morv/infra/reports.py,164,income,r-income#income-field-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود بديل,الفترة,morv/infra/reports.py,164,income,r-income#income-alt-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود بديل,الفترة السابقة,morv/infra/reports.py,164,income,r-income#income-alt-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود بديل,التغيّر,morv/infra/reports.py,164,income,r-income#income-alt-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود بديل,النسبة,morv/infra/reports.py,164,income,r-income#income-alt-4,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الحساب,morv/infra/reports.py,190,balance_sheet,r-balance_sheet#balance_sheet-field-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,البند,morv/infra/reports.py,190,balance_sheet,r-balance_sheet#balance_sheet-field-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المبلغ,morv/infra/reports.py,190,balance_sheet,r-balance_sheet#balance_sheet-field-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,ملاحظة,morv/infra/reports.py,190,balance_sheet,r-balance_sheet#balance_sheet-field-4,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,البند,morv/infra/reports.py,205,cash_flow,r-cash_flow#cash_flow-field-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,مقبوضات,morv/infra/reports.py,205,cash_flow,r-cash_flow#cash_flow-field-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,مدفوعات,morv/infra/reports.py,205,cash_flow,r-cash_flow#cash_flow-field-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الصافي,morv/infra/reports.py,205,cash_flow,r-cash_flow#cash_flow-field-4,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الحساب,morv/infra/reports.py,249,trial_balance,r-trial#trial-field-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,اسم الحساب,morv/infra/reports.py,249,trial_balance,r-trial#trial-field-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,مدين,morv/infra/reports.py,249,trial_balance,r-trial#trial-field-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,دائن,morv/infra/reports.py,249,trial_balance,r-trial#trial-field-4,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,التاريخ,morv/infra/reports.py,676,journal,r-journal#journal-field-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المستند,morv/infra/reports.py,676,journal,r-journal#journal-field-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,البيان,morv/infra/reports.py,676,journal,r-journal#journal-field-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الحساب,morv/infra/reports.py,676,journal,r-journal#journal-field-4,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,مدين,morv/infra/reports.py,676,journal,r-journal#journal-field-5,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,دائن,morv/infra/reports.py,676,journal,r-journal#journal-field-6,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,التاريخ,morv/infra/reports.py,268,account_statement,r-ledger#ledger-field-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المستند,morv/infra/reports.py,268,account_statement,r-ledger#ledger-field-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,البيان,morv/infra/reports.py,268,account_statement,r-ledger#ledger-field-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,مدين,morv/infra/reports.py,268,account_statement,r-ledger#ledger-field-4,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,دائن,morv/infra/reports.py,268,account_statement,r-ledger#ledger-field-5,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الرصيد,morv/infra/reports.py,268,account_statement,r-ledger#ledger-field-6,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,التاريخ,morv/infra/reports.py,625,partner_statement,r-partner#partner-field-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المستند,morv/infra/reports.py,625,partner_statement,r-partner#partner-field-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,البيان,morv/infra/reports.py,625,partner_statement,r-partner#partner-field-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,مدين,morv/infra/reports.py,625,partner_statement,r-partner#partner-field-4,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,دائن,morv/infra/reports.py,625,partner_statement,r-partner#partner-field-5,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الرصيد,morv/infra/reports.py,625,partner_statement,r-partner#partner-field-6,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,التاريخ,morv/infra/reports.py,295,suspended,r-suspended#suspended-field-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المصدر,morv/infra/reports.py,295,suspended,r-suspended#suspended-field-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المرجع,morv/infra/reports.py,295,suspended,r-suspended#suspended-field-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,التفاصيل,morv/infra/reports.py,295,suspended,r-suspended#suspended-field-4,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,البيان,morv/infra/reports.py,1460,vat,r-vat#vat-field-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المبلغ,morv/infra/reports.py,1460,vat,r-vat#vat-field-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,التاريخ,morv/infra/reports.py,1529,vat_differences,r-vat_differences#vat_differences-field-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المستند / المصدر,morv/infra/reports.py,1529,vat_differences,r-vat_differences#vat_differences-field-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,القيد,morv/infra/reports.py,1529,vat_differences,r-vat_differences#vat_differences-field-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الحساب,morv/infra/reports.py,1529,vat_differences,r-vat_differences#vat_differences-field-4,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,ضريبة المستند,morv/infra/reports.py,1529,vat_differences,r-vat_differences#vat_differences-field-5,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,ضريبة القيد,morv/infra/reports.py,1529,vat_differences,r-vat_differences#vat_differences-field-6,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الفرق,morv/infra/reports.py,1529,vat_differences,r-vat_differences#vat_differences-field-7,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المستند,morv/infra/reports.py,239,partner_distributions,r-partner_distributions#partner_distributions-field-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,التاريخ,morv/infra/reports.py,239,partner_distributions,r-partner_distributions#partner_distributions-field-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,النوع,morv/infra/reports.py,239,partner_distributions,r-partner_distributions#partner_distributions-field-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الفترة,morv/infra/reports.py,239,partner_distributions,r-partner_distributions#partner_distributions-field-4,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,صافي الفترة,morv/infra/reports.py,239,partner_distributions,r-partner_distributions#partner_distributions-field-5,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,البند,morv/infra/reports.py,239,partner_distributions,r-partner_distributions#partner_distributions-field-6,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,النسبة,morv/infra/reports.py,239,partner_distributions,r-partner_distributions#partner_distributions-field-7,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المبلغ,morv/infra/reports.py,239,partner_distributions,r-partner_distributions#partner_distributions-field-8,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,التاريخ,morv/infra/reports.py,748,daily_sales,r-daily_sales#daily_sales-field-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الفواتير,morv/infra/reports.py,748,daily_sales,r-daily_sales#daily_sales-field-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المبيعات,morv/infra/reports.py,748,daily_sales,r-daily_sales#daily_sales-field-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المرتجعات,morv/infra/reports.py,748,daily_sales,r-daily_sales#daily_sales-field-4,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الصافي,morv/infra/reports.py,748,daily_sales,r-daily_sales#daily_sales-field-5,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,نقدي,morv/infra/reports.py,748,daily_sales,r-daily_sales#daily_sales-field-6,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,بطاقة وتحويل ومحفظة,morv/infra/reports.py,748,daily_sales,r-daily_sales#daily_sales-field-7,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,آجل وتقسيط,morv/infra/reports.py,748,daily_sales,r-daily_sales#daily_sales-field-8,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,قديم مستلم,morv/infra/reports.py,748,daily_sales,r-daily_sales#daily_sales-field-9,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,قديم مردود,morv/infra/reports.py,748,daily_sales,r-daily_sales#daily_sales-field-10,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,صافي القديم,morv/infra/reports.py,748,daily_sales,r-daily_sales#daily_sales-field-11,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الكود,morv/infra/reports.py,391,sales_profit,r-sales_profit#sales_profit-field-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الصنف,morv/infra/reports.py,391,sales_profit,r-sales_profit#sales_profit-field-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الكمية الصافية,morv/infra/reports.py,391,sales_profit,r-sales_profit#sales_profit-field-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المبيعات,morv/infra/reports.py,391,sales_profit,r-sales_profit#sales_profit-field-4,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المرتجعات,morv/infra/reports.py,391,sales_profit,r-sales_profit#sales_profit-field-5,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,التكلفة,morv/infra/reports.py,391,sales_profit,r-sales_profit#sales_profit-field-6,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الربح,morv/infra/reports.py,391,sales_profit,r-sales_profit#sales_profit-field-7,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الهامش,morv/infra/reports.py,391,sales_profit,r-sales_profit#sales_profit-field-8,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الخصومات,morv/infra/reports.py,391,sales_profit,r-sales_profit#sales_profit-field-9,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود بديل,صافي المبيعات,morv/infra/reports.py,391,sales_profit,r-sales_profit#sales_profit-alt-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود بديل,صافي المبيعات السابق,morv/infra/reports.py,391,sales_profit,r-sales_profit#sales_profit-alt-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود بديل,فرق المبيعات,morv/infra/reports.py,391,sales_profit,r-sales_profit#sales_profit-alt-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود بديل,تغير المبيعات,morv/infra/reports.py,391,sales_profit,r-sales_profit#sales_profit-alt-4,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود بديل,الربح السابق,morv/infra/reports.py,391,sales_profit,r-sales_profit#sales_profit-alt-5,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود بديل,فرق الربح,morv/infra/reports.py,391,sales_profit,r-sales_profit#sales_profit-alt-6,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود بديل,تغير الربح,morv/infra/reports.py,391,sales_profit,r-sales_profit#sales_profit-alt-7,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود بديل,الماركة,morv/infra/reports.py,391,sales_profit,r-sales_profit#sales_profit-alt-8,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود بديل,النوع,morv/infra/reports.py,391,sales_profit,r-sales_profit#sales_profit-alt-9,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود بديل,المقاس,morv/infra/reports.py,391,sales_profit,r-sales_profit#sales_profit-alt-10,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود بديل,العميل,morv/infra/reports.py,391,sales_profit,r-sales_profit#sales_profit-alt-11,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الترتيب,morv/infra/reports.py,791,top_items,r-top_items#top_items-field-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الكود,morv/infra/reports.py,791,top_items,r-top_items#top_items-field-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الصنف,morv/infra/reports.py,791,top_items,r-top_items#top_items-field-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الكمية الصافية,morv/infra/reports.py,791,top_items,r-top_items#top_items-field-4,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المبيعات الصافية,morv/infra/reports.py,791,top_items,r-top_items#top_items-field-5,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,النسبة,morv/infra/reports.py,791,top_items,r-top_items#top_items-field-6,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,التراكمي,morv/infra/reports.py,791,top_items,r-top_items#top_items-field-7,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الفئة,morv/infra/reports.py,791,top_items,r-top_items#top_items-field-8,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,البيان,morv/infra/reports.py,1245,returns,r-returns#returns-field-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المرتجعات,morv/infra/reports.py,1245,returns,r-returns#returns-field-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,سليم,morv/infra/reports.py,1245,returns,r-returns#returns-field-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,معيب,morv/infra/reports.py,1245,returns,r-returns#returns-field-4,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,القيمة,morv/infra/reports.py,1245,returns,r-returns#returns-field-5,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المورد / الصنف,morv/infra/reports.py,1147,purchases,r-purchases#purchases-field-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الكود,morv/infra/reports.py,1147,purchases,r-purchases#purchases-field-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الكمية,morv/infra/reports.py,1147,purchases,r-purchases#purchases-field-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المستحق شامل الضريبة,morv/infra/reports.py,1147,purchases,r-purchases#purchases-field-4,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,متوسط تكلفة الاقتناء,morv/infra/reports.py,1147,purchases,r-purchases#purchases-field-5,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود بديل,المورد,morv/infra/reports.py,1147,purchases,r-purchases#purchases-alt-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود بديل,الصنف,morv/infra/reports.py,1147,purchases,r-purchases#purchases-alt-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود بديل,متوسط سعر الشراء,morv/infra/reports.py,1147,purchases,r-purchases#purchases-alt-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود بديل,الكمية السابقة,morv/infra/reports.py,1147,purchases,r-purchases#purchases-alt-4,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود بديل,متوسط السعر السابق,morv/infra/reports.py,1147,purchases,r-purchases#purchases-alt-5,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود بديل,تغير السعر,morv/infra/reports.py,1147,purchases,r-purchases#purchases-alt-6,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود بديل,الماركة,morv/infra/reports.py,1147,purchases,r-purchases#purchases-alt-7,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,البيان,morv/infra/reports.py,1181,purchase_returns,r-purchase_returns#purchase_returns-field-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,مرتجعات,morv/infra/reports.py,1181,purchase_returns,r-purchase_returns#purchase_returns-field-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,عكوس,morv/infra/reports.py,1181,purchase_returns,r-purchase_returns#purchase_returns-field-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الكمية,morv/infra/reports.py,1181,purchase_returns,r-purchase_returns#purchase_returns-field-4,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,قيمة التسوية,morv/infra/reports.py,1181,purchase_returns,r-purchase_returns#purchase_returns-field-5,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,قيمة المخزون,morv/infra/reports.py,1181,purchase_returns,r-purchase_returns#purchase_returns-field-6,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,فرق التسوية,morv/infra/reports.py,1181,purchase_returns,r-purchase_returns#purchase_returns-field-7,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المورد,morv/infra/reports.py,1214,supplier_performance,r-supplier_performance#supplier_performance-field-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الفواتير,morv/infra/reports.py,1214,supplier_performance,r-supplier_performance#supplier_performance-field-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المشتريات,morv/infra/reports.py,1214,supplier_performance,r-supplier_performance#supplier_performance-field-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,حصة المورد,morv/infra/reports.py,1214,supplier_performance,r-supplier_performance#supplier_performance-field-4,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,مرتجعات التسوية,morv/infra/reports.py,1214,supplier_performance,r-supplier_performance#supplier_performance-field-5,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,نسبة المرتجع,morv/infra/reports.py,1214,supplier_performance,r-supplier_performance#supplier_performance-field-6,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,كمية مرتجعة,morv/infra/reports.py,1214,supplier_performance,r-supplier_performance#supplier_performance-field-7,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,منها لفواتير قبل الفترة,morv/infra/reports.py,1214,supplier_performance,r-supplier_performance#supplier_performance-field-8,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الكود,morv/infra/reports.py,1007,stock_valuation,r-stock_valuation#stock_valuation-field-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الصنف,morv/infra/reports.py,1007,stock_valuation,r-stock_valuation#stock_valuation-field-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الكمية,morv/infra/reports.py,1007,stock_valuation,r-stock_valuation#stock_valuation-field-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,القيمة الدفترية,morv/infra/reports.py,1007,stock_valuation,r-stock_valuation#stock_valuation-field-4,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,متوسط التكلفة,morv/infra/reports.py,1007,stock_valuation,r-stock_valuation#stock_valuation-field-5,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,أقدم DOT,morv/infra/reports.py,1007,stock_valuation,r-stock_valuation#stock_valuation-field-6,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,عمر الدفعة,morv/infra/reports.py,1007,stock_valuation,r-stock_valuation#stock_valuation-field-7,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الكود,morv/infra/reports.py,872,reorder_level,r-reorder_level#reorder_level-field-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الصنف,morv/infra/reports.py,872,reorder_level,r-reorder_level#reorder_level-field-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الرصيد المتاح,morv/infra/reports.py,872,reorder_level,r-reorder_level#reorder_level-field-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الحد الأدنى,morv/infra/reports.py,872,reorder_level,r-reorder_level#reorder_level-field-4,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,العجز,morv/infra/reports.py,872,reorder_level,r-reorder_level#reorder_level-field-5,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الكود,morv/infra/reports.py,833,slow_moving,r-slow_moving#slow_moving-field-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الصنف,morv/infra/reports.py,833,slow_moving,r-slow_moving#slow_moving-field-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الرصيد,morv/infra/reports.py,833,slow_moving,r-slow_moving#slow_moving-field-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,القيمة الدفترية,morv/infra/reports.py,833,slow_moving,r-slow_moving#slow_moving-field-4,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,آخر بيع,morv/infra/reports.py,833,slow_moving,r-slow_moving#slow_moving-field-5,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,أيام بلا بيع,morv/infra/reports.py,833,slow_moving,r-slow_moving#slow_moving-field-6,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الشريحة / الصنف,morv/infra/reports.py,882,dot_ages,r-dot_ages#dot_ages-field-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الدفعة,morv/infra/reports.py,882,dot_ages,r-dot_ages#dot_ages-field-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,DOT,morv/infra/reports.py,882,dot_ages,r-dot_ages#dot_ages-field-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,سنة التصنيع,morv/infra/reports.py,882,dot_ages,r-dot_ages#dot_ages-field-4,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,العمر,morv/infra/reports.py,882,dot_ages,r-dot_ages#dot_ages-field-5,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الكمية,morv/infra/reports.py,882,dot_ages,r-dot_ages#dot_ages-field-6,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,النسبة,morv/infra/reports.py,882,dot_ages,r-dot_ages#dot_ages-field-7,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,البند,morv/infra/reports.py,907,inventory_turnover,r-inventory_turnover#inventory_turnover-field-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المبلغ,morv/infra/reports.py,907,inventory_turnover,r-inventory_turnover#inventory_turnover-field-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,القيمة,morv/infra/reports.py,907,inventory_turnover,r-inventory_turnover#inventory_turnover-field-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المستند,morv/infra/reports.py,929,count_variances,r-count_variances#count_variances-field-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,التاريخ,morv/infra/reports.py,929,count_variances,r-count_variances#count_variances-field-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,النوع,morv/infra/reports.py,929,count_variances,r-count_variances#count_variances-field-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الصنف,morv/infra/reports.py,929,count_variances,r-count_variances#count_variances-field-4,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,زيادة (كمية),morv/infra/reports.py,929,count_variances,r-count_variances#count_variances-field-5,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,عجز (كمية),morv/infra/reports.py,929,count_variances,r-count_variances#count_variances-field-6,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,زيادة (قيمة),morv/infra/reports.py,929,count_variances,r-count_variances#count_variances-field-7,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,عجز (قيمة),morv/infra/reports.py,929,count_variances,r-count_variances#count_variances-field-8,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,السبب,morv/infra/reports.py,929,count_variances,r-count_variances#count_variances-field-9,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المستخدم,morv/infra/reports.py,929,count_variances,r-count_variances#count_variances-field-10,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,تاريخ التسجيل,morv/infra/reports.py,1338,item_card,r-item_card#item_card-field-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الحركة,morv/infra/reports.py,1338,item_card,r-item_card#item_card-field-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الدفعة,morv/infra/reports.py,1338,item_card,r-item_card#item_card-field-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المرجع,morv/infra/reports.py,1338,item_card,r-item_card#item_card-field-4,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الكمية,morv/infra/reports.py,1338,item_card,r-item_card#item_card-field-5,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الرصيد,morv/infra/reports.py,1338,item_card,r-item_card#item_card-field-6,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,العميل,morv/infra/reports.py,557,credit_aging,r-credit_aging#credit_aging-field-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,لم يحل,morv/infra/reports.py,557,credit_aging,r-credit_aging#credit_aging-field-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,1-30 يومًا,morv/infra/reports.py,557,credit_aging,r-credit_aging#credit_aging-field-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,31-60 يومًا,morv/infra/reports.py,557,credit_aging,r-credit_aging#credit_aging-field-4,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,61-90 يومًا,morv/infra/reports.py,557,credit_aging,r-credit_aging#credit_aging-field-5,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,أكثر من 90,morv/infra/reports.py,557,credit_aging,r-credit_aging#credit_aging-field-6,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الإجمالي,morv/infra/reports.py,557,credit_aging,r-credit_aging#credit_aging-field-7,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,العقد,morv/infra/reports.py,440,installment_aging,r-aging#aging-field-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,العميل,morv/infra/reports.py,440,installment_aging,r-aging#aging-field-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,لم يحل,morv/infra/reports.py,440,installment_aging,r-aging#aging-field-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,1-30 يومًا,morv/infra/reports.py,440,installment_aging,r-aging#aging-field-4,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,31-60 يومًا,morv/infra/reports.py,440,installment_aging,r-aging#aging-field-5,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,61-90 يومًا,morv/infra/reports.py,440,installment_aging,r-aging#aging-field-6,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,أكثر من 90,morv/infra/reports.py,440,installment_aging,r-aging#aging-field-7,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الإجمالي,morv/infra/reports.py,440,installment_aging,r-aging#aging-field-8,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,العقد,morv/infra/reports.py,472,installment_expected,r-installment_expected#installment_expected-field-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,العميل,morv/infra/reports.py,472,installment_expected,r-installment_expected#installment_expected-field-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الأقساط,morv/infra/reports.py,472,installment_expected,r-installment_expected#installment_expected-field-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المستحق,morv/infra/reports.py,472,installment_expected,r-installment_expected#installment_expected-field-4,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المحصَّل,morv/infra/reports.py,472,installment_expected,r-installment_expected#installment_expected-field-5,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المتبقي,morv/infra/reports.py,472,installment_expected,r-installment_expected#installment_expected-field-6,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,البند,morv/infra/reports.py,491,installment_efficiency,r-installment_efficiency#installment_efficiency-field-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المبلغ,morv/infra/reports.py,491,installment_efficiency,r-installment_efficiency#installment_efficiency-field-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الكفاءة,morv/infra/reports.py,491,installment_efficiency,r-installment_efficiency#installment_efficiency-field-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,العقد,morv/infra/reports.py,509,installment_late,r-installment_late#installment_late-field-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,العميل,morv/infra/reports.py,509,installment_late,r-installment_late#installment_late-field-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الأقساط المتأخرة,morv/infra/reports.py,509,installment_late,r-installment_late#installment_late-field-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المبلغ المتأخر,morv/infra/reports.py,509,installment_late,r-installment_late#installment_late-field-4,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,أقدم استحقاق,morv/infra/reports.py,509,installment_late,r-installment_late#installment_late-field-5,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,أيام التأخر,morv/infra/reports.py,509,installment_late,r-installment_late#installment_late-field-6,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,آخر سداد,morv/infra/reports.py,509,installment_late,r-installment_late#installment_late-field-7,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,العقد,morv/infra/reports.py,522,installment_interest,r-installment_interest#installment_interest-field-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,العميل,morv/infra/reports.py,522,installment_interest,r-installment_interest#installment_interest-field-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الشهر,morv/infra/reports.py,522,installment_interest,r-installment_interest#installment_interest-field-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الفائدة,morv/infra/reports.py,522,installment_interest,r-installment_interest#installment_interest-field-4,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الحالة,morv/infra/reports.py,522,installment_interest,r-installment_interest#installment_interest-field-5,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,السبب,morv/infra/reports.py,522,installment_interest,r-installment_interest#installment_interest-field-6,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,العميل,morv/infra/reports.py,217,deposit_balances,r-deposit_balances#deposit_balances-field-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المحصَّل,morv/infra/reports.py,217,deposit_balances,r-deposit_balances#deposit_balances-field-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المطبَّق,morv/infra/reports.py,217,deposit_balances,r-deposit_balances#deposit_balances-field-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المردود,morv/infra/reports.py,217,deposit_balances,r-deposit_balances#deposit_balances-field-4,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,أثر العكس,morv/infra/reports.py,217,deposit_balances,r-deposit_balances#deposit_balances-field-5,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الرصيد,morv/infra/reports.py,217,deposit_balances,r-deposit_balances#deposit_balances-field-6,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المورد,morv/infra/reports.py,953,supplier_balances,r-suppliers#suppliers-field-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الفواتير,morv/infra/reports.py,953,supplier_balances,r-suppliers#suppliers-field-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المسدَّد,morv/infra/reports.py,953,supplier_balances,r-suppliers#suppliers-field-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المتبقي,morv/infra/reports.py,953,supplier_balances,r-suppliers#suppliers-field-4,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المورد,morv/infra/reports.py,1278,supplier_aging,r-supplier_aging#supplier_aging-field-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,لم يحل,morv/infra/reports.py,1278,supplier_aging,r-supplier_aging#supplier_aging-field-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,1-30 يومًا,morv/infra/reports.py,1278,supplier_aging,r-supplier_aging#supplier_aging-field-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,31-60 يومًا,morv/infra/reports.py,1278,supplier_aging,r-supplier_aging#supplier_aging-field-4,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,61-90 يومًا,morv/infra/reports.py,1278,supplier_aging,r-supplier_aging#supplier_aging-field-5,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,أكثر من 90,morv/infra/reports.py,1278,supplier_aging,r-supplier_aging#supplier_aging-field-6,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,رصيد لنا,morv/infra/reports.py,1278,supplier_aging,r-supplier_aging#supplier_aging-field-7,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الإجمالي,morv/infra/reports.py,1278,supplier_aging,r-supplier_aging#supplier_aging-field-8,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,التاريخ,morv/infra/reports.py,1062,collections,r-collections#collections-field-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,سندات القبض,morv/infra/reports.py,1062,collections,r-collections#collections-field-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,أقساط التقسيط,morv/infra/reports.py,1062,collections,r-collections#collections-field-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,عربون (صافٍ),morv/infra/reports.py,1062,collections,r-collections#collections-field-4,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الإجمالي,morv/infra/reports.py,1062,collections,r-collections#collections-field-5,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,نقدًا,morv/infra/reports.py,1062,collections,r-collections#collections-field-6,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,غير نقدي,morv/infra/reports.py,1062,collections,r-collections#collections-field-7,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الحساب,morv/infra/reports.py,1046,expenses,r-expenses#expenses-field-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,البند,morv/infra/reports.py,1046,expenses,r-expenses#expenses-field-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المبلغ,morv/infra/reports.py,1046,expenses,r-expenses#expenses-field-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,النسبة,morv/infra/reports.py,1046,expenses,r-expenses#expenses-field-4,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,التاريخ,morv/infra/reports.py,326,cash_count_history,r-cash_count_history#cash_count_history-field-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المستند,morv/infra/reports.py,326,cash_count_history,r-cash_count_history#cash_count_history-field-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الحالة,morv/infra/reports.py,326,cash_count_history,r-cash_count_history#cash_count_history-field-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الدفتري,morv/infra/reports.py,326,cash_count_history,r-cash_count_history#cash_count_history-field-4,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الفعلي,morv/infra/reports.py,326,cash_count_history,r-cash_count_history#cash_count_history-field-5,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الفرق,morv/infra/reports.py,326,cash_count_history,r-cash_count_history#cash_count_history-field-6,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,التفاصيل,morv/infra/reports.py,326,cash_count_history,r-cash_count_history#cash_count_history-field-7,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المستند,morv/infra/reports.py,226,bank_reconciliations,r-bank_reconciliations#bank_reconciliations-field-1,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الحساب,morv/infra/reports.py,226,bank_reconciliations,r-bank_reconciliations#bank_reconciliations-field-2,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,النوع,morv/infra/reports.py,226,bank_reconciliations,r-bank_reconciliations#bank_reconciliations-field-3,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,تاريخ الكشف,morv/infra/reports.py,226,bank_reconciliations,r-bank_reconciliations#bank_reconciliations-field-4,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,تاريخ التسجيل,morv/infra/reports.py,226,bank_reconciliations,r-bank_reconciliations#bank_reconciliations-field-5,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,رصيد الكشف,morv/infra/reports.py,226,bank_reconciliations,r-bank_reconciliations#bank_reconciliations-field-6,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,رصيد البرنامج,morv/infra/reports.py,226,bank_reconciliations,r-bank_reconciliations#bank_reconciliations-field-7,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,الفرق,morv/infra/reports.py,226,bank_reconciliations,r-bank_reconciliations#bank_reconciliations-field-8,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,يلغي,morv/infra/reports.py,226,bank_reconciliations,r-bank_reconciliations#bank_reconciliations-field-9,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+عمود,المرجع والبيان,morv/infra/reports.py,226,bank_reconciliations,r-bank_reconciliations#bank_reconciliations-field-10,ظهر في تشغيل التقرير، وربط بتفسيره. مراجعة مستقلة للحساب معلقة,3efb271ba88b0955ae8f0fde4046440efdc4c962
+إجراء تقرير,طباعة,morv/ui/reports_page.py,515,print_report,reports-basics#report-output,مراجعة الكود,3efb271ba88b0955ae8f0fde4046440efdc4c962
+إجراء تقرير,إرسال,morv/ui/reports_page.py,462,_document_action,reports-basics#report-output,مراجعة الكود,3efb271ba88b0955ae8f0fde4046440efdc4c962
+إجراء تقرير,إجماليات البحث,morv/ui/reports_page.py,404,total,reports-basics#report-output,مراجعة الكود,3efb271ba88b0955ae8f0fde4046440efdc4c962
+إجراء تقرير,الامتداد,morv/ui/reports_page.py,564,export_csv,reports-basics#report-output,مراجعة الكود,3efb271ba88b0955ae8f0fde4046440efdc4c962
+إجراء تقرير,الحساب الافتراضي,morv/ui/reports_page.py,185,_fill_params,reports-basics#report-output,مراجعة الكود,3efb271ba88b0955ae8f0fde4046440efdc4c962
+إجراء تقرير,إظهار التاريخين,morv/ui/reports_page.py,195,_sync_controls,reports-basics#report-output,مراجعة الكود,3efb271ba88b0955ae8f0fde4046440efdc4c962

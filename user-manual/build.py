@@ -40,13 +40,15 @@ def report_example(result):
     def cells(tag, values):
         return "".join(f'<{tag} dir="auto">{html.escape(str(v))}</{tag}>' for v in values)
 
+    context = (html.escape(result["context"]) if result.get("context") else
+               'هذه نتيجة <a href="#29m-full-cycle">دورة المحل</a> ببيانات وهمية.')
     rows = "".join(f'<tr class="{kind}">{cells("td", values)}</tr>'
                    for kind, values in result["rows"])
     if not rows:
         rows = (f'<tr><td colspan="{len(result["headers"])}">لا توجد حركات مطابقة في المثال. '
                 'راجع الفترة والاختيار قبل أن تستنتج عدم وجود نشاط.</td></tr>')
     return (f'<h2>اقرأ أرقام محل التدريب</h2><p>{html.escape(result["subtitle"])}</p>'
-            '<p>هذه نتيجة <a href="#29m-full-cycle">دورة المحل</a> ببيانات وهمية. '
+            f'<p>{context} '
             'اقرأ الجدول من اليمين، وحرّكه أفقيًا لرؤية بقية الأعمدة.</p>'
             f'<div class="tbl" tabindex="0"><table><thead><tr>{cells("th", result["headers"])}</tr></thead>'
             f'<tbody>{rows}</tbody></table></div>'
@@ -74,10 +76,9 @@ def prepare_lessons(pages):
                 pos = body.index(">", pos) + 1
             body = body[:pos] + shot + body[pos:]
         if key.startswith("r-"):
-            body, count = re.subn(r'<h2>مثال حقيقي</h2>.*?</table></div>(?:\s*<p class="note">الجدول الحقيقي.*?</p>)?',
-                                  lambda _, report=reports[key[2:]]: report_example(report), body, count=1, flags=re.S)
-            if count != 1:
+            if body.count("{{report-example}}") != 1:
                 raise ValueError(key)
+            body = body.replace("{{report-example}}", report_example(reports[key[2:]]))
             body = re.sub(r' *\(<code>[a-z_.]+</code>\)', '', body)
         if key == "permissions":
             body = re.sub(r'<th>المعرّف</th>|<td><code>[a-z_.]+</code></td>', '', body)
