@@ -218,8 +218,8 @@ class ItemQuickCard(QFrame):
     def _content(self, data: item_quick.QuickItem) -> QWidget:
         body = QWidget()
         lay = QVBoxLayout(body)
-        lay.setContentsMargins(PADDING, 10, PADDING, 10)
-        lay.setSpacing(6)
+        lay.setContentsMargins(PADDING, 8, PADDING, 8)
+        lay.setSpacing(5)
         lay.addWidget(_text(data.name, name="cardTitle"))
         spec = "" if _repeated(data.spec, data.name) else data.spec
         lay.addWidget(muted(" · ".join(part for part in (ltr(data.code), ltr(spec) if spec else "") if part)))
