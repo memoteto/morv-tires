@@ -7,6 +7,7 @@ from morv.core.money import fmt
 from morv.core.text import ltr
 from morv.ui.summary_widgets import aligned_amount_rows
 from morv.ui.tokens import LAYOUT
+from morv.ui.widgets import muted
 
 
 class AdvisoryMixin:
@@ -39,6 +40,11 @@ class AdvisoryMixin:
         row.addWidget(amounts)
         self.body.addWidget(self.result_card)
         self.result_card.hide()
+        self.timing_label = muted('')            # advisory delivery-time line; hidden when there is nothing to say
+        self.timing_label.setWordWrap(True)
+        self.timing_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.timing_label.hide()
+        self.body.addWidget(self.timing_label)
         self.advisory_proven = False
         self._comparison_fit_timer = QTimer(self, singleShot=True, interval=0)
         self._comparison_fit_timer.timeout.connect(self.fit_comparison_content)
@@ -208,4 +214,5 @@ class AdvisoryMixin:
                                   'فرق التكلفة بعد خصم الضريبة لنفس الكميات المطلوبة')
                 self.saving_label.show()
                 saving.show()
+        self.show_timing()
         self.fit_advisory_table()

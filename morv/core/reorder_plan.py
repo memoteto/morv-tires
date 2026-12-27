@@ -262,3 +262,49 @@ def movement(opening: int, events: list[tuple[str, int]], demand: dict[str, int]
         trend = TREND_FLAT
     return Movement(kind, trend, new, speed, older, recent,
                     f"{base}؛ الاتجاه {TREND_TEXT[trend]}: {ltr(_num(older))} ثم {ltr(_num(recent))} يوميًا")
+
+
+IN_TIME = "in_time"                # the offer arrives no later than the expected stock-out
+LATE = "late"                      # the offer arrives after the expected stock-out
+LEAD_MISSING = "lead_missing"      # the offer states no delivery time: arrival is never assumed
+NO_DEADLINE = "no_deadline"        # no stock-out is expected from trusted data: nothing to compare with
+
+
+@dataclass(frozen=True)
+class Timing:
+    """Delivery time of one offer against the earliest expected stock-out of the items it would supply."""
+    kind: str
+    lead_days: int | None
+    days_left: Fraction | None       # days until the earliest expected stock-out; 0 when already out
+    gap: Fraction | None             # lead minus days_left: above zero means it arrives after the stock-out
+
+
+def stockout_days(p: Plan) -> Fraction | None:
+    """Days until the item runs out: 0 when already out, None when no trusted speed says when."""
+    if p.on_hand is not None and p.on_hand <= 0:
+        return Fraction(0)
+    return p.days_left
+
+
+def offer_timing(lead_days: int | None, stockouts) -> Timing:
+    """Compare a delivery time with the earliest stock-out among the supplied items that have one."""
+    known = [d for d in stockouts if d is not None]
+    if not known:
+        return Timing(NO_DEADLINE, lead_days, None, None)
+    earliest = min(known)
+    if lead_days is None:
+        return Timing(LEAD_MISSING, None, earliest, None)
+    gap = Fraction(lead_days) - earliest
+    return Timing(LATE if gap > 0 else IN_TIME, lead_days, earliest, gap)
+
+
+def timing_text(t: Timing) -> str:
+    """One advisory sentence for a timing; empty when there is nothing to compare."""
+    if t.kind == NO_DEADLINE:
+        return ""
+    left = "الرصيد نافد الآن" if t.days_left == 0 else f"ينفد الرصيد خلال {ltr(_num(t.days_left))} يومًا"
+    if t.kind == LEAD_MISSING:
+        return f"مدة التوريد غير مذكورة؛ لا يمكن التأكد من وصوله قبل النفاد ({left})"
+    if t.kind == LATE:
+        return f"توريد {ltr(t.lead_days)} يومًا يصل بعد النفاد المتوقع بنحو {ltr(_num(t.gap))} يومًا ({left})"
+    return f"توريد {ltr(t.lead_days)} يومًا يصل قبل النفاد المتوقع ({left})"

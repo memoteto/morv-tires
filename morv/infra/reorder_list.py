@@ -1,6 +1,7 @@
 """Read-only suggested purchase list built on the shortage, sales and supplier offer readers."""
 from contextlib import nullcontext
 from dataclasses import dataclass
+from fractions import Fraction
 from datetime import date, timedelta
 
 from morv.core import reorder_plan
@@ -48,6 +49,7 @@ class Row:
     kind: str = ""
     brand: str = ""
     movement: reorder_plan.Movement | None = None
+    stockout_days: Fraction | None = None    # days until it runs out, from the smart plan whether or not it is listed
 
 
 @dataclass(frozen=True)
@@ -72,7 +74,7 @@ def can_see_offers(con, by) -> bool:
 
 def _offers(con, by, item_id: int, end: str) -> tuple[OfferPrice, ...]:
     """Latest sealed offers still valid on the reference date; withdrawn and expired ones are skipped."""
-    found = dict(supplier_offers.offers_for_item(con, by, item_id, state="offered"))
+    found = dict(supplier_offers.offers_for_item(con, by, item_id, state="offered", today=end))
     if not found:
         return ()
     marks = ",".join("?" for _ in found)
@@ -141,7 +143,8 @@ def build(con, by, *, days: int = DEFAULT_DAYS, cover_days: int = DEFAULT_COVER_
                       smart.suggested_min, kind, brand,
                       reorder_plan.movement(flow.opening.get(item_id, 0), flow.events.get(item_id, []),
                                             flow.demand.get(item_id, {}), start, days,
-                                            flow.first_seen.get(item_id)))
+                                            flow.first_seen.get(item_id)),
+                      reorder_plan.stockout_days(smart))
             (rows if item_id in shortages else risk).append(row)
         risk.sort(key=lambda r: (reorder_plan.PRIORITIES.index(r.priority), r.plan.days_left is None,
                                  r.plan.days_left or 0, r.code))

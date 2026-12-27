@@ -267,6 +267,12 @@ class ReorderListDialog(DocumentTableDialog):
         self.compare_btn.clicked.connect(self.compare_offers)
         self.compare_btn.setVisible(offers_visible)
         self.add_footer_widget(self.compare_btn, trailing=True)
+        self.basket_btn = QPushButton("مقارنة السلة")
+        self.basket_btn.setAutoDefault(False)
+        self.basket_btn.setToolTip("مقارنة كل الأصناف المحددة في الطلب كسلة واحدة بالمحرك الاستشاري نفسه")
+        self.basket_btn.clicked.connect(self.compare_basket)
+        self.basket_btn.setVisible(offers_visible)
+        self.add_footer_widget(self.basket_btn, trailing=True)
         self.refresh_btn = QPushButton("تحديث القائمة")
         self.refresh_btn.setAutoDefault(False)
         self.refresh_btn.clicked.connect(self.reload_keep_edits)
@@ -297,7 +303,7 @@ class ReorderListDialog(DocumentTableDialog):
     def _recalculate(self, *_args):
         """A new period recalculates every quantity, so typed edits are never dropped without asking."""
         self.editor.finish()
-        if self.model.has_edits() and not self.confirm(
+        if (self.model.has_edits() or self.parked) and not self.confirm(
                 "تغيير فترة القياس أو التغطية يعيد حساب الكميات المقترحة ويلغي تعديلاتك واستثناءاتك في هذه "
                 "الجلسة. هل تريد المتابعة؟", "إعادة الحساب"):
             period, custom, cover = self._controls
@@ -312,6 +318,8 @@ class ReorderListDialog(DocumentTableDialog):
             self.custom.setVisible(self.period.currentData() == CUSTOM)
             return
         self._controls = self._control_state()
+        self.parked = {}                  # the user agreed to drop edits: a parked quantity must never come back
+        self.notice.show_message("")
         self.reload()
 
     def select_all(self, selected):
@@ -518,6 +526,17 @@ class ReorderListDialog(DocumentTableDialog):
         index = self.view.currentIndex()
         row = self.model.rows[index.row()] if index.isValid() and index.row() < len(self.model.rows) else None
         self.compare_btn.setEnabled(bool(row and row[R_SOURCE].offers) and not self.stale)
+        self.basket_btn.setEnabled(bool(self.basket()) and not self.stale)
+
+    def basket(self):
+        """The ticked, visible lines that have a quantity: (item id, name, quantity, source row)."""
+        return [(r[0], r[R_ITEM], r[R_QTY], r[R_SOURCE]) for r in self.model.rows
+                if r[0] in self.model.checked_ids and r[R_QTY] and r[0] not in self.model.hidden_ids]
+
+    @staticmethod
+    def stockouts(sources):
+        """Days until each item runs out, only where the plan has a trusted answer; absent means not known."""
+        return {s.item_id: s.stockout_days for s in sources if s.stockout_days is not None}
 
     def compare_offers(self):
         """Open the existing advisory comparison for the selected item at this list's reference date.
@@ -540,7 +559,36 @@ class ReorderListDialog(DocumentTableDialog):
             return
         from morv.ui.rfq_decision import DecisionDialog
         dialog = DecisionDialog(self.session, found, self, advisory=True, reference_date=self.end,
-                                item=dict(id=row[0], name=row[R_ITEM], qty=row[R_QTY] or None))
+                                item=dict(id=row[0], name=row[R_ITEM], qty=row[R_QTY] or None),
+                                stockout_days=self.stockouts([row[R_SOURCE]]))
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
+
+    def compare_basket(self):
+        """Compare every ticked line as one basket in the existing advisory engine; nothing is written."""
+        self.editor.finish()
+        if self.stale:
+            return
+        lines = self.basket()
+        if not lines:
+            return
+        found = set()
+        try:
+            for item_id, _name, _qty, _source in lines:
+                found.update(supplier_offers.offers_for_item(self.session.con, self.session.user, item_id,
+                                                             state="offered", today=self.end))
+        except (ValueError, DatabaseFailure) as error:
+            self.notice.show_message(str(error))
+            return
+        if not found:
+            self.notice.show_message("لا توجد عروض سارية لأصناف السلة في تاريخ المرجع")
+            return
+        from morv.ui.rfq_decision import DecisionDialog
+        dialog = DecisionDialog(self.session, found, self, advisory=True, reference_date=self.end,
+                                basket=[dict(id=i, name=n, qty=q) for i, n, q, _s in lines],
+                                stockout_days=self.stockouts([s for *_x, s in lines]))
         try:
             dialog.exec()
         finally:
