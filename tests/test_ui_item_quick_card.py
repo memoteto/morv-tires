@@ -2,6 +2,8 @@
 import unittest
 from unittest.mock import Mock, patch
 
+from PySide6.QtWidgets import QLabel
+
 from morv.core.text import norm_ar
 from tests.qt_app import own_widget, require_qt
 from tests.test_ui_pos_customer_lookup import PosFixture
@@ -85,7 +87,8 @@ class ItemQuickCardTest(PosFixture):
         self.assertTrue(search.hasFocus())
         self.assertTrue(page._item_popup.isVisible())
         text = self.card_text(card)
-        for expected in ("إطار كارت", "برند", "اليابان", "تايلاند", "205/55R16", "2424", "2324"):
+        for expected in ("إطار كارت", "برند", "اليابان", "تايلاند", "205/55R16", "2424", "2324",
+                         "الماركة", "بلد العلامة", "بلد التصنيع"):      # every value keeps its own label
             self.assertIn(expected, text)
         self.assertEqual(self.snapshot(), before)
         self.assertEqual(page._rows, [])
@@ -142,6 +145,51 @@ class ItemQuickCardTest(PosFixture):
         self.key(row["qty_spin"], "Escape")
         self.assertFalse(card.isVisible())
         self.assertEqual(page._row_snapshot(row), before)
+
+    def test_right_click_on_a_line_opens_the_same_card_without_changing_it(self):
+        from PySide6.QtCore import QPoint
+        from PySide6.QtGui import QContextMenuEvent
+        from PySide6.QtWidgets import QApplication
+
+        page = self.pos()
+        search = self.search(page, "بطارية كارت")
+        self.key(search, "Down")
+        self.key(search, "Return")
+        row = page._rows[0]
+        before, snapshot = page._row_snapshot(row), self.snapshot()
+        shown = []
+        with patch("morv.ui.item_quick_card._run_menu",
+                   lambda menu, _pos: shown.append([a.text() for a in menu.actions()]) or menu.actions()[0].trigger()):
+            event = QContextMenuEvent(QContextMenuEvent.Reason.Mouse, QPoint(5, 5), QPoint(5, 5))
+            QApplication.sendEvent(row["widget"], event)
+        self.assertEqual(shown, [["بطاقة الصنف السريعة (F1)"]])
+        self.assertTrue(page.quick_card.isVisible())
+        self.assertIn("70 أمبير", self.card_text(page.quick_card))
+        self.assertEqual((page._row_snapshot(row), len(page._rows), self.snapshot()), (before, 1, snapshot))
+
+    def test_right_click_on_the_clicked_search_result_opens_its_card_not_the_highlighted_one(self):
+        from PySide6.QtCore import QPoint
+        from PySide6.QtGui import QContextMenuEvent
+        from PySide6.QtWidgets import QApplication, QPushButton
+
+        page = self.pos()
+        search = self.search(page, "كارت")
+        popup = search.popup
+        self.assertTrue(popup.isVisible())
+        buttons = [b for b in popup.findChildren(QPushButton) if b.property("item_id") is not None]
+        by_id = {b.property("item_id"): b for b in buttons}
+        self.assertGreaterEqual(len(by_id), 2)
+        target = self.battery if self.battery in by_id else next(iter(by_id))
+        self.key(search, "Down")                                      # the highlight stays on another result
+        shown = []
+        with patch("morv.ui.item_quick_card._run_menu",
+                   lambda menu, _pos: shown.append([a.text() for a in menu.actions()]) or menu.actions()[0].trigger()):
+            QApplication.sendEvent(by_id[target].findChild(QLabel) or by_id[target],
+                                   QContextMenuEvent(QContextMenuEvent.Reason.Mouse, QPoint(3, 3), QPoint(3, 3)))
+        self.assertEqual(shown, [["بطاقة الصنف السريعة (F1)"]])
+        self.assertTrue(page.quick_card.isVisible())
+        wanted = "بطارية كارت" if target == self.battery else "إطار كارت"
+        self.assertIn(wanted, self.card_text(page.quick_card))
 
     def test_cost_and_supplier_only_for_a_session_that_may_see_cost(self):
         for session, sees_cost in ((self.session, True), (self.cashier_session, False)):
@@ -204,6 +252,74 @@ class ItemQuickCardTest(PosFixture):
                         self.assertEqual(area.horizontalScrollBar().maximum(), 0, info)
                         self.assertEqual(area.verticalScrollBar().maximum(), 0, info)
                         card.hide()
+
+    def open_card(self, query, session=None):
+        page = self.pos(session)
+        search = self.search(page, query)
+        self.key(search, "Down")
+        self.key(search, "F1")
+        return page.quick_card
+
+    def labels(self, card):
+        return [label.text().strip("\u2066\u2069") for label in card.findChildren(QLabel)]
+
+    def test_every_fact_sits_beside_its_value_and_the_three_origins_stay_apart(self):
+        card = self.open_card("إطار كارت")
+        by_text = {label.text().strip("\u2066\u2069"): label for label in card.findChildren(QLabel)}
+        for name, value in (("الماركة", "برند"), ("بلد العلامة", "اليابان"), ("بلد التصنيع", "تايلاند"),
+                            ("الرصيد الفعلي", "5")):
+            with self.subTest(name):
+                label, shown = by_text[name], by_text[value]
+                top = lambda w: w.mapTo(card, w.rect().topLeft()).y()    # noqa: E731
+                self.assertLess(abs(top(label) - top(shown)), 12, "label and value share a line")
+        self.assertEqual(len({"الماركة", "بلد العلامة", "بلد التصنيع"} & set(by_text)), 3)
+
+    def test_dot_column_is_dropped_only_when_no_lot_has_a_code(self):
+        tire = self.labels(self.open_card("إطار كارت"))
+        self.assertIn("DOT", tire)
+        self.assertTrue({"2424", "2324"} <= set(tire), "real codes are never hidden")
+        battery = self.labels(self.open_card("بطارية كارت"))
+        self.assertNotIn("DOT", battery)
+        self.assertIn("الدفعة", battery)
+
+    def test_spec_already_in_the_name_is_not_repeated_but_a_new_one_is_kept(self):
+        from morv.ui.item_quick_card import _repeated
+
+        self.assertTrue(_repeated("205/55R16", "إطار ميشلان 205/55 R16 91V"))
+        self.assertFalse(_repeated("205/55R16", "إطار كارت"))
+        self.assertFalse(_repeated("", "إطار كارت"))
+        self.assertTrue(any("205/55R16" in text for text in self.labels(self.open_card("إطار كارت"))))
+
+    def test_last_sale_and_purchase_show_labelled_fields_not_a_combined_phrase(self):
+        from morv.infra import sales
+        from morv.core.sales_rules import Payment
+        from morv.infra.sales import SaleLineIn
+
+        sales.post_sale(self.con, self.session.user, request_key="qc-sale-0001", customer_id=None,
+                        sale_date="2026-11-12", lines=[SaleLineIn(self.tire, 2, 150000)],
+                        payments=[Payment("cash", 300000, received=300000)])
+        texts = self.labels(self.open_card("إطار كارت"))
+        for label in ("آخر بيع", "آخر شراء", "التاريخ", "الكمية", "سعر الوحدة", "المورد"):
+            self.assertIn(label, texts)
+        self.assertIn("2026-11-12", texts)
+        self.assertFalse([t for t in texts if " · " in t and "x" in t.lower()], "no merged qty/price phrase")
+        cashier = self.labels(self.open_card("إطار كارت", self.cashier_session))
+        self.assertNotIn("آخر شراء", cashier)
+        self.assertNotIn("المورد", cashier)
+
+    def test_special_batch_prices_get_their_own_table_and_big_amounts_are_not_clipped(self):
+        from morv.infra import lot_prices
+
+        lot = self.con.execute("SELECT id FROM stock_lots WHERE item_id=? ORDER BY id LIMIT 1", (self.tire,)).fetchone()[0]
+        lot_prices.set_prices(self.con, self.session.user, lot, 123456789, None, None)
+        self.con.execute("UPDATE items SET price_retail = 987654321 WHERE id = ?", (self.tire,))
+        card = self.open_card("إطار كارت")
+        self.assertIn("أسعار خاصة بالدفعات", self.labels(card))
+        self.assertIn("1,234,567.89", self.labels(card))
+        for label in card.findChildren(QLabel):
+            if label.isVisible() and label.text() and not label.wordWrap():
+                self.assertGreaterEqual(label.width(), label.fontMetrics().horizontalAdvance(label.text()), label.text())
+        self.assertEqual(card._scroll.horizontalScrollBar().maximum(), 0)
 
     def test_purchase_screen_shows_cost_and_last_purchase_from_the_highlighted_result(self):
         from PySide6.QtCore import Qt

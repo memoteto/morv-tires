@@ -213,7 +213,9 @@ class InvoiceLineTable(QWidget):
             unused.add(dot_cell)
         for cell, label, compact in moves:
             if cell in unused:           # a DOT button of an item without batches never opens a second line
-                self._place_blank_cell(widget, cell, label, compact)
+                # A row that merges its blank DOT cell into the name cell gives the name the DOT width
+                merged = getattr(widget, "_invoice_merge_dot", False) and cell is dot_cell
+                self._place_blank_cell(widget, cell, label, compact or merged)
                 continue
             label.setVisible(compact)
             if compact == (secondary.indexOf(cell) >= 0):
@@ -323,7 +325,10 @@ class InvoiceLineTable(QWidget):
         elif self.sale_tax_visible:
             labels += (cells[5 + self.lead],)
         if self.lead:
-            labels += (cells[2],)                    # The DOT button keeps the height of the price field
+            dot_cell = cells[2]
+            if dot_cell.layout() is not None:        # a cell hosting DOT and warranty grows; only the DOT button is fixed
+                dot_cell = dot_cell.layout().itemAt(0).widget()
+            labels += (dot_cell,)                    # The DOT button keeps the height of the price field
         for label in labels:
             if label.minimumHeight() != height or label.maximumHeight() != height:
                 label.setFixedHeight(height)

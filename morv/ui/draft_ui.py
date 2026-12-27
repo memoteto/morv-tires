@@ -438,11 +438,13 @@ class DraftFlow:
     def _offer_removal_of_posted(self, draft, number: str) -> bool:
         text = (f"هذه المسودة رُحِّلت فعلًا كفاتورة {ltr(number)} (انقطع البرنامج قبل حذفها)، ولن تُفتح حتى لا "
                 "تتكرر الفاتورة. هل تريد حذف المسودة؟")
-        serials = [str(e.get("serial", "")) for r in draft.payload.get("rows", []) if isinstance(r, dict)
+        entries = [e for r in draft.payload.get("rows", []) if isinstance(r, dict)
                    for e in r.get("warranty") or [] if isinstance(e, dict)]
-        if serials:
-            text += ("\n\nفيها أرقام تسلسلية ضمان قد لا تكون سُجّلت على الفاتورة: "
-                     + "، ".join(ltr(s) for s in serials) + ". سجّلها من الفاتورة قبل الحذف.")
+        if entries:
+            serials = [str(e["serial"]) for e in entries if e.get("serial")]
+            text += (f"\n\nفيها {ltr(str(len(entries)))} وحدة ضمان قد لا تكون سُجّلت على الفاتورة"
+                     + (": " + "، ".join(ltr(s) for s in serials) if serials else "")
+                     + ". سجّلها من الفاتورة قبل الحذف.")
         if ask(self.page, "مسودة رُحِّلت سابقًا", text, danger=True):
             error = self._delete(draft.id, draft.version)
             if error:

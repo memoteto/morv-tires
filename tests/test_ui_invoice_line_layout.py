@@ -138,8 +138,8 @@ class InvoiceLineLayoutTest(PosFixture):
                              row["dot_edit"], row["disc_edit"].parentWidget(), row["freight_row"],
                              row["total_lbl"]]
                 else:
-                    cells = [row["num_lbl"], self.name_label(page, row).parentWidget(), row["dot_btn"],
-                             row["qty_spin"].parentWidget(), row[price_key], row["disc_edit"],
+                    cells = [row["num_lbl"], self.name_label(page, row).parentWidget(),
+                             row["widget"]._invoice_cells[2], row["qty_spin"].parentWidget(), row[price_key], row["disc_edit"],
                              row["total_lbl"]]
                 for i, (header, cell) in enumerate(zip(headers, cells, strict=True)):
                     if purchase and i == 4 and row["kind"] == "battery":

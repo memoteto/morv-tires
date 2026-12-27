@@ -265,3 +265,23 @@ class UiRulesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestDiscoveryTest(unittest.TestCase):
+    """A test class imported into another test module is discovered twice, and CI rejects duplicate test IDs."""
+
+    def test_no_test_module_imports_a_class_that_holds_tests(self):
+        tests_dir = ROOT / "tests"
+        holders = {}
+        for f in tests_dir.glob("*.py"):
+            for node in ast.parse(f.read_text(encoding="utf-8")).body:
+                if isinstance(node, ast.ClassDef) and any(
+                        isinstance(m, ast.FunctionDef) and m.name.startswith("test") for m in node.body):
+                    holders.setdefault(f.stem, set()).add(node.name)
+        for f in tests_dir.glob("*.py"):
+            for node in ast.parse(f.read_text(encoding="utf-8")).body:      # Top level only: a local import is not found
+                if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith("tests."):
+                    source = node.module.split(".")[-1]
+                    for alias in node.names:
+                        with self.subTest(file=f.name, name=alias.name):
+                            self.assertNotIn(alias.name, holders.get(source, set()))

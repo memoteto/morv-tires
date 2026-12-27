@@ -1,10 +1,10 @@
-"""Old goods dialogs: receiving them on a sale invoice, the invoice control, and selling them later."""
+"""Old goods: the invoice-table row that receives them, and the dialogs that sell or reverse them."""
 import uuid
 from datetime import date
 
-from PySide6.QtCore import QEvent, QSignalBlocker, QSize, Qt, Signal
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
-                               QPushButton, QVBoxLayout, QWidget)
+from PySide6.QtCore import QSignalBlocker, QSize, Qt, Signal
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QGridLayout, QLabel, QLineEdit,
+                               QPushButton, QWidget)
 
 from morv.core import old_goods as rules
 from morv.core.money import MoneyError, fmt, parse_money
@@ -15,7 +15,7 @@ from morv.ui import icons
 from morv.ui.modal import Modal
 from morv.ui.qty_stepper import QtyStepper
 from morv.ui.document_table import HistoryDialog, HistoryRecord
-from morv.ui.widgets import DateEdit, ICON_MUTED, ask, field, int_edit, ltr_edit, muted, whole_number
+from morv.ui.widgets import DateEdit, ICON_MUTED, field, int_edit, ltr_edit, muted, whole_number
 
 METHOD_LABELS = {"cash": "نقدًا", "card": "بطاقة", "transfer": "تحويل", "wallet": "محفظة"}
 MAX_PIECES = 1000
@@ -32,201 +32,8 @@ def read_count(edit, label: str, maximum: int = MAX_PIECES) -> int:
     return count
 
 
-class TradeInDialog(Modal):
-    """Valuation of old goods taken as part payment; the agreed value never changes the invoice total."""
-
-    def __init__(self, invoice_total: int, items: list[TradeIn], parent=None):
-        super().__init__("استلام القديم", parent)
-        self.invoice_total = invoice_total
-        self.items: list[TradeIn] = []
-        self._rows: list[dict] = []
-        self.body.addWidget(muted(f"إجمالي الفاتورة {ltr(fmt(invoice_total))} ج.م — قيمة القديم تُسدَّد من المستحق "
-                                  "ولا تُخصم من الإجمالي"))
-        self.rows_box = QVBoxLayout()
-        self.body.addLayout(self.rows_box)
-        self.add_btn = QPushButton("إضافة صنف")
-        self.add_btn.setObjectName("link")
-        self.add_btn.clicked.connect(lambda: self._add_row())
-        self.body.addWidget(self.add_btn)
-        self.summary = muted("")
-        self.body.addWidget(self.summary)
-        for it in items or [None]:
-            self._add_row(it)
-        self.add_footer("اعتماد القديم", self.save)
-        if items:
-            cancel = QPushButton("إلغاء استلام القديم")
-            cancel.setObjectName("link")
-            cancel.clicked.connect(self.drop_all)
-            self.add_footer_widget(cancel)
-
-    def _add_row(self, item: TradeIn | None = None) -> None:
-        if len(self._rows) >= rules.MAX_LINES:
-            return
-        box = QWidget()
-        h = QHBoxLayout(box)
-        h.setContentsMargins(0, 0, 0, 0)
-        category = QComboBox()
-        for key, label in rules.CATEGORIES.items():
-            category.addItem(label, key)
-        description = QLineEdit()
-        description.setPlaceholderText("الوصف (مثال: بطارية 65 أمبير)")
-        description.setMaxLength(120)
-        qty = int_edit("1")
-        qty.setText("1")
-        qty.setMinimumWidth(80)
-        value = ltr_edit("0.00")
-        remove = QPushButton("حذف")
-        remove.setObjectName("link")
-        row = {"box": box, "category": category, "description": description, "qty": qty, "value": value}
-        remove.clicked.connect(lambda: self._remove_row(row))
-        for w in (category, description, qty, value, remove):
-            h.addWidget(w, 3 if w is description else 1)
-        if item:
-            category.setCurrentIndex(max(category.findData(item.category), 0))
-            description.setText(item.description)
-            qty.setText(str(item.qty))
-            value.setText(f"{item.value // 100}.{item.value % 100:02d}")
-        value.textChanged.connect(self._refresh)
-        qty.textChanged.connect(self._refresh)
-        self._rows.append(row)
-        self.rows_box.addWidget(box)
-        self.add_btn.setVisible(len(self._rows) < rules.MAX_LINES)
-        self._refresh()
-
-    def _remove_row(self, row: dict) -> None:
-        if len(self._rows) == 1:
-            return
-        self._rows.remove(row)
-        row["box"].deleteLater()
-        self.add_btn.setVisible(True)
-        self._refresh()
-
-    def _read(self) -> list[TradeIn]:
-        out = []
-        for no, r in enumerate(self._rows, start=1):
-            try:
-                value = parse_money(r["value"].text())
-            except MoneyError as e:
-                raise OldGoodsError(f"القديم {no}: {e}") from e
-            out.append(TradeIn(r["category"].currentData(), r["description"].text(),
-                               read_count(r["qty"], f"القديم {no}"), value))
-        return out
-
-    def _refresh(self, *_args) -> None:
-        try:
-            value = sum(i.value for i in self._read())
-        except OldGoodsError:
-            self.summary.setText("")
-            return
-        self.summary.setText(f"قيمة القديم: {ltr(fmt(value))} · المطلوب بعد القديم: "
-                             f"{ltr(fmt(self.invoice_total - value))} ج.م")
-
-    def drop_all(self) -> None:
-        """Take the old goods off the invoice; the invoice itself is untouched."""
-        self.items = []
-        self.accept()
-
-    def save(self) -> None:
-        try:
-            items = self._read()
-            rules.check_trade_ins(items, self.invoice_total)
-        except OldGoodsError as e:
-            self.notice.show_message(str(e))
-            return
-        self.items = items
-        self.accept()
-
-
-class TradeInControl(QFrame):
-    """Invoice row for received old goods: summary, value, edit and remove; hidden while empty."""
-
-    changed = Signal()
-
-    def __init__(self, total_provider, parent=None, extra_provider=None):
-        super().__init__(parent)
-        self.setObjectName("tradeInRow")
-        self._total = total_provider
-        self._extra = extra_provider or (lambda: [])      # Old goods entered elsewhere on the same invoice
-        self.items: list[TradeIn] = []
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(12, 8, 12, 8)
-        lay.setSpacing(10)
-        mark = QLabel()
-        mark.setPixmap(icons.icon("inventory", ICON_MUTED, 18).pixmap(18, 18))
-        text = QVBoxLayout()
-        text.setSpacing(2)
-        self.title = QLabel("قديم مستلم")
-        self.title.setObjectName("cardTitle")
-        self.summary = muted("")
-        self.summary.setWordWrap(True)
-        self.value_label = muted("")
-        for widget in (self.title, self.summary, self.value_label):
-            text.addWidget(widget)
-        self.edit_btn = QPushButton()
-        self.edit_btn.setFlat(True)
-        self.edit_btn.setIcon(icons.icon("edit", ICON_MUTED, 16))
-        self.edit_btn.setFixedSize(30, 30)
-        self.edit_btn.setToolTip("تعديل القديم")
-        self.edit_btn.clicked.connect(self.open_dialog)
-        self.remove_btn = QPushButton()
-        self.remove_btn.setFlat(True)
-        self.remove_btn.setIcon(icons.icon("trash", ICON_MUTED, 16))
-        self.remove_btn.setFixedSize(30, 30)
-        self.remove_btn.setToolTip("إلغاء استلام القديم")
-        self.remove_btn.clicked.connect(self.remove)
-        lay.addWidget(mark)
-        lay.addLayout(text, 1)
-        lay.addWidget(self.edit_btn)
-        lay.addWidget(self.remove_btn)
-        self.setVisible(False)
-
-    def all_items(self) -> list[TradeIn]:
-        """Everything received on the invoice: the dialog lines plus the table's old-battery row."""
-        return [*self.items, *self._extra()]
-
-    def value(self) -> int:
-        return sum(i.value for i in self.all_items())
-
-    def pieces(self) -> int:
-        return sum(i.qty for i in self.all_items())
-
-    def open_dialog(self) -> None:
-        dialog = TradeInDialog(self._total(), self.items, self)
-        try:
-            if dialog.exec() == dialog.DialogCode.Accepted:
-                self.items = dialog.items
-                self.refresh()
-                self.changed.emit()
-        finally:
-            dialog.deleteLater()
-
-    def remove(self) -> None:
-        if ask(self, "إلغاء استلام القديم", "سيُحذف القديم المدخل من هذه الفاتورة. هل تريد المتابعة؟", danger=True):
-            self.clear()
-            self.changed.emit()
-
-    def clear(self) -> None:
-        self.items = []
-        self.refresh()
-
-    def refresh(self) -> None:
-        self.setVisible(bool(self.items))
-        if not self.items:
-            return
-        names = "، ".join(f"{i.description} × {ltr(str(i.qty))}" for i in self.items)
-        self.summary.setText(names)
-        self.summary.setToolTip(names)
-        due = max(self._total() - self.value(), 0)
-        self.value_label.setText(f"قيمة القديم {ltr(fmt(self.value()))} · المطلوب سداده {ltr(fmt(due))} ج.م")
-
-
-class _DescriptionSlot(QWidget):
-    """Discount-column cell of an old-goods row: measures like an editor, may hold the description."""
-
-    def __init__(self):
-        super().__init__()
-        self.setLayout(QHBoxLayout())
-        self.layout().setContentsMargins(0, 0, 0, 0)
+class _BlankCell(QWidget):
+    """A cell of an old-goods row that has no content in its column but measures like an editor."""
 
     @staticmethod
     def placeholderText() -> str:
@@ -237,97 +44,76 @@ class _DescriptionSlot(QWidget):
         return ""
 
 
-class _TitleAndDescription(QWidget):
-    """Title and description share the row's line: beside the title when the name cell allows it,
-    else in the row's own Discount cell; only a row with neither room stacks them."""
+class _KindAndDescription(QWidget):
+    """Kind and description share the name cell line; only a cell too narrow for both stacks them."""
 
-    MIN_DESCRIPTION = 150
+    MIN_DESCRIPTION = 96
 
-    def __init__(self, title: QLabel, description: QWidget, slot: _DescriptionSlot):
+    def __init__(self, kind: QWidget, description: QWidget):
         super().__init__()
-        self._title, self._description, self._slot = title, description, slot
+        self._kind, self._description = kind, description
         self._grid = QGridLayout(self)
         self._grid.setContentsMargins(0, 0, 0, 0)
         self._grid.setHorizontalSpacing(8)
         self._grid.setVerticalSpacing(2)
         self._grid.setColumnStretch(1, 1)
         self._mode = None
-        slot.installEventFilter(self)
         self._arrange("inline")
 
     def minimumSizeHint(self):
-        hint = super().minimumSizeHint()
-        return QSize(self._title.minimumSizeHint().width(), hint.height())
+        return QSize(self._kind.minimumSizeHint().width(), super().minimumSizeHint().height())
 
     def _arrange(self, mode: str) -> None:
         if mode == self._mode:
             return
         self._mode = mode
-        self._slot.layout().removeWidget(self._description)
-        self._grid.removeWidget(self._title)
+        self._grid.removeWidget(self._kind)
         self._grid.removeWidget(self._description)
-        self._grid.addWidget(self._title, 0, 0)
-        if mode == "slot":
-            self._slot.layout().addWidget(self._description)
-        elif mode == "stacked":
+        self._grid.addWidget(self._kind, 0, 0)
+        if mode == "stacked":
             self._grid.addWidget(self._description, 1, 0, 1, 2)
         else:
             self._grid.addWidget(self._description, 0, 1)
-        self._description.show()               # a re-parented widget starts hidden; it is never meant to stay so
-
-    def _fit(self) -> None:
-        room = self._title.sizeHint().width() + self._grid.horizontalSpacing() + self.MIN_DESCRIPTION
-        if self.width() >= room:
-            self._arrange("inline")
-        elif not self._slot.isHidden():
-            self._arrange("slot")
-        else:
-            self._arrange("stacked")
-
-    def eventFilter(self, watched, event):
-        if watched is self._slot and event.type() in (QEvent.Type.Show, QEvent.Type.Hide):
-            self._fit()
-        return super().eventFilter(watched, event)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self._fit()
+        room = self._kind.sizeHint().width() + self._grid.horizontalSpacing() + self.MIN_DESCRIPTION
+        self._arrange("inline" if self.width() >= room else "stacked")
 
 
 class OldGoodsRow(QFrame):
-    """Old-goods receipt of one category as a row of the invoice table; an empty row receives nothing."""
+    """Old goods received as an invoice-table row: kind, description, count, unit value; many may coexist."""
 
     changed = Signal()
-    # category -> (row title, default description, count tooltip, clear tooltip)
+    removed = Signal(object)
+    # category -> (row title, default description, count tooltip)
     TEXTS = {
-        "battery": ("استلام بطارية قديمة", "بطارية قديمة", "عدد البطاريات القديمة المستلمة",
-                    "مسح استلام البطارية القديمة"),
-        "tire": ("استلام إطار قديم", "إطار قديم", "عدد الإطارات القديمة المستلمة", "مسح استلام الإطار القديم"),
+        "battery": ("استلام بطارية قديمة", "بطارية قديمة", "عدد البطاريات القديمة المستلمة"),
+        "tire": ("استلام إطار قديم", "إطار قديم", "عدد الإطارات القديمة المستلمة"),
     }
 
     def __init__(self, line_table, category="battery", parent=None):
         super().__init__(parent)
-        self.category = category
-        self.requested = False          # shown empty only after the cashier asked to record old goods
-        self.TITLE, self.DEFAULT_DESCRIPTION, count_tip, clear_tip = self.TEXTS[category]
         self.setObjectName("oldBatteryRow")
         h = line_table.sale_row_layout(self)
         top = Qt.AlignmentFlag.AlignTop
         self.number = muted("")
         h.addWidget(self.number, 0, top)
-        self.title = QLabel(self.TITLE)
-        self.title.setObjectName("cardTitle")
+        self.kind = QComboBox()                          # The kind is chosen here, in the row itself
+        self.kind.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        for key, texts in self.TEXTS.items():
+            self.kind.addItem(texts[1], key)
+        self.kind.setCurrentIndex(max(self.kind.findData(category), 0))
         self.description = QLineEdit()
         self.description.setPlaceholderText("وصف (اختياري)")
         self.description.setMaxLength(120)
-        discount_cell = _DescriptionSlot()               # Discount column: a valuation is not a discount
-        h.addWidget(_TitleAndDescription(self.title, self.description, discount_cell), 1, top)
+        discount_cell = _BlankCell()                     # Discount column: a valuation is not a discount
+        h.addWidget(_KindAndDescription(self.kind, self.description), 1, top)
         dot_cell = QLabel("")                            # DOT column: old goods carry no DOT
         h.addWidget(dot_cell, 0, top)
         self.qty = int_edit("1")
         self.qty.setText("1")
         self.qty.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.qty.setToolTip(count_tip)
         self.stepper = QtyStepper(self.qty, self._step)
         h.addWidget(self.stepper, 1, top)
         self.unit_value = ltr_edit("0.00")
@@ -344,16 +130,34 @@ class OldGoodsRow(QFrame):
         self.clear_btn.setFlat(True)
         self.clear_btn.setIcon(icons.icon("trash", ICON_MUTED, 16))
         self.clear_btn.setFixedSize(30, 30)
-        self.clear_btn.setToolTip(clear_tip)
+        self.clear_btn.setToolTip("حذف صنف القديم")
         h.addWidget(self.clear_btn, 0, top)
         line_table.register_sale_row(self, self.tax_label)
         self._invoice_blank_cells = (dot_cell, discount_cell)
-        self.clear_btn.clicked.connect(self.clear)
+        self._invoice_merge_dot = True                   # Old goods carry no DOT: the name cell takes its width
+        self.clear_btn.clicked.connect(lambda: self.removed.emit(self))
+        self.kind.currentIndexChanged.connect(self._kind_changed)
         self.qty.textChanged.connect(self._edited)
         self.unit_value.textChanged.connect(self._edited)
         self.description.textChanged.connect(self._edited)
         self.description.textChanged.connect(lambda text: self.description.setToolTip(text))
-        self.setVisible(False)
+        self._kind_changed()
+
+    @property
+    def category(self) -> str:
+        return self.kind.currentData()
+
+    @property
+    def TITLE(self) -> str:
+        return self.TEXTS[self.category][0]
+
+    @property
+    def DEFAULT_DESCRIPTION(self) -> str:
+        return self.TEXTS[self.category][1]
+
+    def _kind_changed(self, *_args) -> None:
+        self.qty.setToolTip(self.TEXTS[self.category][2])
+        self._edited()
 
     def _step(self, delta: int) -> None:
         """Minus and plus move a valid count within its limits; text that is not a count is left as typed."""
@@ -362,9 +166,6 @@ class OldGoodsRow(QFrame):
         except ValueError:
             return
         self.qty.setText(str(min(max(count + delta, 1), MAX_PIECES)))
-
-    def request(self) -> None:
-        self.requested = True
 
     def is_empty(self) -> bool:
         return not (self.unit_value.text().strip() or self.description.text().strip()) and self.qty.text().strip() == "1"
@@ -399,7 +200,6 @@ class OldGoodsRow(QFrame):
         self.changed.emit()
 
     def clear(self) -> None:
-        self.requested = False
         with QSignalBlocker(self.description), QSignalBlocker(self.unit_value), QSignalBlocker(self.qty):
             self.description.clear()
             self.unit_value.clear()
