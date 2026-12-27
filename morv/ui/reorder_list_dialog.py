@@ -53,7 +53,7 @@ def offer_lines(row) -> list[str]:
 
 
 def priority_reason(row) -> str:
-    """The priority word first, then the reason; the first letter is Arabic so the cell reads right to left."""
+    """The priority word first, then the reason, so the cell starts with Arabic and reads right to left."""
     label = reorder_plan.PRIORITY_TEXT.get(row[R_SOURCE].priority, "")
     return f"{label} — {row[R_REASON]}" if label else row[R_REASON]
 

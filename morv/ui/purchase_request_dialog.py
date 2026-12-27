@@ -246,7 +246,7 @@ class PurchaseRequestDialog(DocumentTableDialog):
         self.view.columns.schedule()
 
     def refresh_earlier(self, *_args):
-        """Warn about earlier requests listing a chosen item; the need is never reduced and saving is never blocked."""
+        """Warn about earlier requests listing a chosen item; never reduces the need or blocks saving."""
         wanted = sorted(self.model.checked_ids)
         missing = [i for i in wanted if i not in self._earlier_cache]
         if missing:

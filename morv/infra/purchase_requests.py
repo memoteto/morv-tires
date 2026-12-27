@@ -82,7 +82,7 @@ class OpenNeed:
 
 
 def earlier_requests(con, by, item_ids, exclude_request_id=None) -> dict:
-    """Item id -> earlier requests listing it, newest first; only each request's last sealed revision counts.
+    """Item id -> earlier requests listing it, newest first, from each request's last sealed revision.
 
     The result is a warning only: it never reduces a need and never blocks saving.
     """
