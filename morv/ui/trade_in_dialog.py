@@ -45,7 +45,7 @@ class _BlankCell(QWidget):
 
 
 class _KindAndDescription(QWidget):
-    """The kind and its description share the name cell's line; only a cell too narrow for both stacks them."""
+    """Kind and description share the name cell line; only a cell too narrow for both stacks them."""
 
     MIN_DESCRIPTION = 96
 
