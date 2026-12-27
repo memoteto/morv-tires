@@ -3,7 +3,7 @@ import hashlib
 from contextlib import nullcontext
 from dataclasses import dataclass
 from fractions import Fraction
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from morv.core import reorder_plan
 from morv.core.rfq import decode_line, decode_terms
@@ -62,6 +62,10 @@ class ReorderList:
     offers_visible: bool
     rows: tuple[Row, ...]
     inputs: str = ""                         # what the figures were computed from: see inputs_signature
+    settings: str = ""                       # the planning settings alone: see settings_signature
+    computed_at: str = ""                    # local time of the calculation, to show how fresh the figures are
+    stock_as_of: str = ""                    # time of the newest stock movement the figures include
+    stock_mark: int = 0                      # id of that movement: later movements mean the stock moved on
 
 
 def can_view(con, by) -> bool:
@@ -83,6 +87,23 @@ def inputs_signature(con) -> str:
     seen = (tuple(con.execute("SELECT id, min_qty FROM items ORDER BY id")), reorder_settings.general(con),
             tuple(sorted(reorder_settings.overrides(con).items())))
     return hashlib.sha256(repr(seen).encode()).hexdigest()
+
+
+def settings_signature(con) -> str:
+    """A digest of the planning settings alone (general and per-item supply/safety days)."""
+    seen = (reorder_settings.general(con), tuple(sorted(reorder_settings.overrides(con).items())))
+    return hashlib.sha256(repr(seen).encode()).hexdigest()
+
+
+def stock_mark(con) -> tuple[int, str]:
+    """(id, time) of the newest stock movement; (0, "") when the stock has never moved."""
+    row = con.execute("SELECT id, at FROM stock_movements ORDER BY id DESC LIMIT 1").fetchone()
+    return (row[0], row[1]) if row else (0, "")
+
+
+def stock_moved_since(con, mark: int) -> bool:
+    """True when a stock movement was posted after the list's figures were read."""
+    return stock_mark(con)[0] != mark
 
 
 def is_current(con, signature: str) -> bool:
@@ -129,6 +150,8 @@ def build(con, by, *, days: int = DEFAULT_DAYS, cover_days: int = DEFAULT_COVER_
         sold = inventory_report.net_sold(con, start, end)
         flow = stock_asof.flow(con, start, end)               # one batch read, the same window and date as the sales
         signature = inputs_signature(con)          # taken in the same snapshot as every figure below
+        settings = settings_signature(con)
+        mark_id, mark_at = stock_mark(con)
         general = reorder_settings.general(con)
         own = reorder_settings.overrides(con)
         offers_visible = can_see_offers(con, by)
@@ -166,7 +189,8 @@ def build(con, by, *, days: int = DEFAULT_DAYS, cover_days: int = DEFAULT_COVER_
             (rows if item_id in shortages else risk).append(row)
         risk.sort(key=lambda r: (reorder_plan.PRIORITIES.index(r.priority), r.plan.days_left is None,
                                  r.plan.days_left or 0, r.code))
-    return ReorderList(start, end, days, cover_days, offers_visible, tuple(rows + risk), signature)
+    return ReorderList(start, end, days, cover_days, offers_visible, tuple(rows + risk), signature, settings,
+                       datetime.now().strftime("%Y-%m-%d %H:%M"), mark_at, mark_id)
 
 
 def _legacy_priority(on_hand: int | None) -> str:
@@ -180,11 +204,17 @@ class MinimumChangeError(ValueError):
     pass
 
 
-def approve_minimums(con, by, changes) -> int:
+class StaleListError(MinimumChangeError):
+    """The list was calculated from a minimum or setting that has since changed: refresh before approving."""
+
+
+def approve_minimums(con, by, changes, *, settings: str | None = None) -> int:
     """Set min_qty for the listed items only: [(item_id, minimum the screen saw, new minimum)].
 
     Every item is checked inside one transaction against the value the screen showed, so a minimum
     someone else changed meanwhile refuses the whole batch and nothing is written. Only `min_qty` changes.
+    When the screen passes the planning-settings signature it computed from, it is checked here too: the
+    suggestions rest on those settings, so a change made while the manager was confirming refuses the batch.
     """
     changes = list(changes)
     if not changes:
@@ -199,12 +229,14 @@ def approve_minimums(con, by, changes) -> int:
         users.require(con, by, "items.manage", MinimumChangeError)
         if not users.is_active_manager(con, by):
             raise MinimumChangeError("اعتماد حد الطلب للمدير فقط")
+        if settings is not None and settings_signature(con) != settings:
+            raise StaleListError("تغيّرت إعدادات التخطيط أثناء التأكيد؛ حدّث القائمة ثم أعد الاعتماد")
         for item_id, seen_min, _new in changes:
             row = con.execute("SELECT code, min_qty, active FROM items WHERE id=?", (item_id,)).fetchone()
             if row is None or not row[2]:
                 raise MinimumChangeError("الصنف غير موجود أو غير نشط")
             if row[1] != seen_min:
-                raise MinimumChangeError(f"تغيّر حد الصنف {row[0]} أثناء فتح النافذة؛ أعد فتح القائمة")
+                raise StaleListError(f"تغيّر حد الصنف {row[0]} أثناء فتح النافذة؛ أعد فتح القائمة")
         for item_id, seen_min, new_min in changes:
             if new_min != seen_min:
                 con.execute("UPDATE items SET min_qty=?, updated_at=strftime('%Y-%m-%d %H:%M:%S','now','localtime') "

@@ -87,6 +87,16 @@ class ReorderModel(TupleModel):
         self.edited_ids = set()
         self.reset_rows(rows)
 
+    def discard_edits(self):
+        """Back to the calculated quantities and ticks, for a user who agreed to drop their edits."""
+        for position, row in enumerate(self.rows):
+            source = row[R_SOURCE]
+            default = source.qty if source.qty is not None else source.suggestion.qty
+            self.rows[position] = (*row[:R_QTY], default, *row[R_QTY + 1:])
+        self.checked_ids, self.edited_ids = set(self.default_checked), set()
+        if self.rows:
+            self.dataChanged.emit(self.index(0, 0), self.index(len(self.rows) - 1, self.columnCount() - 1))
+
     def has_edits(self) -> bool:
         """True when the user changed a quantity or the selection since the list was last calculated."""
         return bool(self.edited_ids) or self.checked_ids != self.default_checked
@@ -232,6 +242,7 @@ class ReorderListDialog(DocumentTableDialog):
         self.model = ReorderModel(offers_visible)
         self.earlier, self.end, self.period_note, self.result_note = {}, "", "", ""
         self.stale, self.parked, self.inputs, self.last_error = False, {}, "", ""
+        self.settings, self.freshness, self.stock_mark, self.computed_at, self.stock_moved = "", "", 0, "", False
         self.offers_visible = offers_visible
         self.view = self.add_document_table(
             self.model, QuantityEditor, stretch_column=C_REASON, select_all=self.select_all,
@@ -321,6 +332,7 @@ class ReorderListDialog(DocumentTableDialog):
             return
         self._controls = self._control_state()
         self.parked = {}                  # the user agreed to drop edits: a parked quantity must never come back
+        self.model.discard_edits()        # ...and neither may a typed one, whatever the calculation does next
         self.notice.show_message("")
         self.reload()
 
@@ -344,7 +356,10 @@ class ReorderListDialog(DocumentTableDialog):
             self.set_stale(True, self.last_error)
             return False
         self.set_stale(False)
-        self.inputs = result.inputs
+        self.inputs, self.settings, self.stock_mark = result.inputs, result.settings, result.stock_mark
+        self.computed_at, self.stock_moved = result.computed_at, False
+        self.freshness = (f"المخزون محسوب عند {ltr(result.computed_at)}" +
+                          (f" (آخر حركة مخزون {ltr(result.stock_as_of)})" if result.stock_as_of else ""))
         self.days, self.cover_days, self.end = result.days, result.cover_days, result.end
         ordered = sorted(result.rows, key=self._sort_key)
         self.model.load([(r.item_id, r.code, r.name, r.on_hand, r.min_qty, r.sold,
@@ -413,14 +428,29 @@ class ReorderListDialog(DocumentTableDialog):
         if not current:
             self.set_stale(True, "تغيّر حد طلب أو إعداد توريد من جلسة أخرى بعد حساب القائمة")
             return False
+        self.warn_if_stock_moved()
         return True
+
+    def warn_if_stock_moved(self):
+        """Advisory only: stock posted after the figures were read is named before a buying decision."""
+        try:
+            moved = reorder_list.stock_moved_since(self.session.con, self.stock_mark)
+        except DatabaseFailure:
+            return
+        if moved and not self.stock_moved:
+            self.stock_moved = True
+            self.freshness += "؛ تغيّر المخزون بعد الحساب — حدّث القائمة قبل القرار"
+            self.refresh_btn.setVisible(True)
+            self.apply_filters()
+            self.notice.show_message("تغيّر المخزون بعد حساب القائمة؛ الكميات المقترحة قد لا تعكس الرصيد الحالي. "
+                                     "اضغط «تحديث القائمة» قبل القرار.", "warn")
 
     def set_stale(self, stale: bool, message: str = ""):
         """A list that could not be refreshed may show out-of-date needs, so nothing is created from it."""
         self.stale = stale
         text = f"{message}؛ القائمة غير محدّثة ولا يمكن إنشاء طلب منها حتى تُحدَّث" if stale else message
         self.notice.show_message(text)
-        self.refresh_btn.setVisible(stale)
+        self.refresh_btn.setVisible(stale or self.stock_moved)
         self.refresh_create()
 
     def reload_keep_edits(self, *_args, failure_prefix: str = "") -> bool:
@@ -497,7 +527,7 @@ class ReorderListDialog(DocumentTableDialog):
         shown = len(self.model.rows) - len(self.model.hidden_ids)
         counted = (f"{ltr(shown)} من {ltr(len(self.model.rows))} صنف" if self.model.hidden_ids
                    else f"{ltr(len(self.model.rows))} صنف في القائمة")
-        self.summary.setText(" · ".join(part for part in (counted, self.period_note, self.result_note) if part))
+        self.summary.setText(" · ".join(part for part in (counted, self.period_note, self.freshness, self.result_note) if part))
         self.refresh_create()
 
     def show_detail(self, *_args):
@@ -571,11 +601,17 @@ class ReorderListDialog(DocumentTableDialog):
             return
         body = "\n".join(f"• {name}: {ltr(old)} ← {ltr(new)}" for _i, name, old, new in changes)
         if not self.confirm(f"سيُعدَّل حد الطلب فقط للأصناف التالية ({ltr(len(changes))} صنف):\n{body}\n\n"
-                            "لن يتغير شيء آخر في بطاقة الصنف ولا في الرصيد أو الأسعار."):
+                            f"{self.freshness}.\nلن يتغير شيء آخر في بطاقة الصنف ولا في الرصيد أو الأسعار."):
             return
         try:
             reorder_list.approve_minimums(self.session.con, self.session.user,
-                                          [(item_id, old, new) for item_id, _n, old, new in changes])
+                                          [(item_id, old, new) for item_id, _n, old, new in changes],
+                                          settings=self.settings)
+        except reorder_list.StaleListError as error:        # nothing was written: refresh, then say why
+            refused = str(error)
+            if self.reload_keep_edits(failure_prefix=f"{refused}، وتعذر تحديث القائمة"):
+                self.notice.show_message(f"{refused}؛ حُدِّثت القائمة ولم يُحفظ شيء", "warn")
+            return
         except (reorder_list.MinimumChangeError, DatabaseFailure) as error:
             self.notice.show_message(str(error))
             return
@@ -690,7 +726,8 @@ class ReorderListDialog(DocumentTableDialog):
             return
         self._creating = True
         try:
-            note = f"من قائمة الشراء المقترحة: بيع {self.days} يومًا وتغطية {self.cover_days} يومًا"
+            note = (f"من قائمة الشراء المقترحة: بيع {self.days} يومًا وتغطية {self.cover_days} يومًا"
+                    + (f"؛ المخزون محسوب عند {self.computed_at}" if self.computed_at else ""))
             dialog = PurchaseRequestDialog(self.session, parent=self, preset=Preset(
                 lines, note, tuple((i, self.model_name(i)) for i, _q in lines)))
             opened_with = {row[0]: row[5] for row in dialog.model.rows}

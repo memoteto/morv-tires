@@ -293,9 +293,9 @@ class PurchaseRequestDialog(DocumentTableDialog):
             self._earlier_cache.update({i: None for i in ids})
 
     def earlier_key(self, wanted):
-        """What the warning says, as comparable data: the earlier request numbers or None when unverified."""
+        """What the warning says, as comparable data: each earlier request in full, or None when unverified."""
         return tuple((i, None if self._earlier_cache.get(i) is None else
-                      tuple(e.number for e in self._earlier_cache[i])) for i in wanted)
+                      tuple((e.number, e.day, e.qty, e.supplier) for e in self._earlier_cache[i])) for i in wanted)
 
     def reread_earlier(self) -> bool:
         """Read the newest earlier requests just before saving; True when what the user saw still holds.
