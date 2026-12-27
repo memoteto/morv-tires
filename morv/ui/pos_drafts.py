@@ -3,8 +3,7 @@ from PySide6.QtCore import QSignalBlocker
 
 from morv.core import item_kinds
 from morv.core import old_goods as old_rules
-from morv.core.money import MoneyError, fmt, parse_money
-from morv.core.old_goods import TradeIn
+from morv.core.money import MoneyError, allocate, fmt, parse_money
 from morv.core.text import ltr
 from morv.infra import customer_receipts, customers, items, lot_prices, sales, settings, users
 from morv.ui import warranty_dialogs
@@ -23,7 +22,8 @@ def money_text(cents: int) -> str:
 
 
 def _old_row(row) -> dict:
-    return {"description": row.description.text(), "qty": row.qty.text(), "unit": row.unit_value.text()}
+    return {"category": row.category, "description": row.description.text(), "qty": row.qty.text(),
+            "unit": row.unit_value.text()}
 
 
 def capture(page) -> dict:
@@ -45,9 +45,7 @@ def capture(page) -> dict:
                     "split": page.split_btn.isChecked(), "amount1": page.pay1_amount.text(),
                     "amount2": page.pay2_amount.text(), "ref1": page.pay1_ref.text(), "ref2": page.pay2_ref.text(),
                     "received": page.pay1_received.text()},
-        "old": {"items": [{"category": i.category, "description": i.description, "qty": i.qty, "value": i.value}
-                          for i in page.trade_in.items],
-                "battery": _old_row(page.old_battery), "tire": _old_row(page.old_tire)},
+        "old": {"rows": [_old_row(row) for row in page.old_rows]},
     }
 
 
@@ -74,21 +72,44 @@ def _parse_row(raw) -> dict:
 
 def _parse_old(raw) -> dict:
     raw = as_map(raw)
-    return {"description": as_text(raw.get("description"), 120), "qty": as_text(raw.get("qty"), 10),
-            "unit": as_text(raw.get("unit"), 30)}
+    category = as_text(raw.get("category"), 20) or "battery"
+    need(category in old_rules.CATEGORIES)
+    return {"category": category, "description": as_text(raw.get("description"), 120),
+            "qty": as_text(raw.get("qty"), 10), "unit": as_text(raw.get("unit"), 30)}
+
+
+def _pieces_by_value(qty: int, value: int) -> list[tuple[int, int]]:
+    """(unit value, pieces) pairs: exact count and total, rounding spread by the central allocator."""
+    shares = allocate([1] * qty, value)
+    return [(unit, shares.count(unit)) for unit in sorted(set(shares), reverse=True)]
+
+
+def _legacy_old(old: dict) -> list:
+    """Drafts saved before old goods became table rows: dialog lines plus the two fixed rows, now all rows."""
+    rows = []
+    for raw in as_list(old.get("items"), old_rules.MAX_LINES):
+        raw = as_map(raw)
+        category, qty, value = as_text(raw.get("category"), 20), as_whole(raw.get("qty"), 1, 1000), \
+            as_whole(raw.get("value"), 0, 10**12)
+        need(category in old_rules.CATEGORIES)
+        description = as_text(raw.get("description"), 120)
+        for unit, pieces in _pieces_by_value(qty, value):
+            rows.append({"category": category, "description": description, "qty": str(pieces),
+                         "unit": money_text(unit)})
+    for category in ("battery", "tire"):
+        saved = _parse_old({**as_map(old.get(category)), "category": category})
+        if saved["description"].strip() or saved["unit"].strip() or saved["qty"].strip() not in ("", "1"):
+            rows.append(saved)
+    return rows
 
 
 def parse(payload) -> dict:
     """Validate the whole payload before any widget is touched; a bad draft raises and changes nothing."""
     payload = checked_payload(payload, "sale")
     customer, tax, pay, old = (as_map(payload.get(k)) for k in ("customer", "tax", "payment", "old"))
-    trade_ins = []
-    for raw in as_list(old.get("items"), old_rules.MAX_LINES):
-        raw = as_map(raw)
-        item = TradeIn(as_text(raw.get("category"), 20), as_text(raw.get("description"), 120),
-                       as_whole(raw.get("qty"), 1, 1000), as_whole(raw.get("value"), 0, 10**12))
-        need(item.category in old_rules.CATEGORIES)
-        trade_ins.append(item)
+    old_rows = ([_parse_old(r) for r in as_list(old.get("rows"), old_rules.MAX_LINES)] if "rows" in old
+                else _legacy_old(old))
+    need(len(old_rows) <= old_rules.MAX_LINES)
     tier = as_text(payload.get("tier"), 20)
     need(tier in TIER_LABELS)
     return {
@@ -106,7 +127,7 @@ def parse(payload) -> dict:
                     "split": as_flag(pay.get("split")), "amount1": as_text(pay.get("amount1"), 30),
                     "amount2": as_text(pay.get("amount2"), 30), "ref1": as_text(pay.get("ref1"), 100),
                     "ref2": as_text(pay.get("ref2"), 100), "received": as_text(pay.get("received"), 30)},
-        "old": {"items": trade_ins, "battery": _parse_old(old.get("battery")), "tire": _parse_old(old.get("tire"))},
+        "old": {"rows": old_rows},
     }
 
 
@@ -272,13 +293,20 @@ def _review_after_settle(page, item_id: int, group: list, notes: list) -> None:
 
 
 def _restore_old_goods(page, state: dict) -> None:
-    page.trade_in.items = list(state["old"]["items"])
-    page.trade_in.refresh()
-    for row, saved in ((page.old_battery, state["old"]["battery"]), (page.old_tire, state["old"]["tire"])):
-        row.description.setText(saved["description"])
-        row.qty.setText(saved["qty"])
-        row.unit_value.setText(saved["unit"])
     page._sync_trade_in_right()
+    for row in page.old_rows:
+        page._drop_old_row(row)
+    for saved in state["old"]["rows"]:
+        # A saved row is restored even when the right was revoked since: the review note says the post will refuse
+        allowed, page._can_trade_in = page._can_trade_in, True
+        try:
+            row = page.add_old_row(saved["category"], focus=False)
+        finally:
+            page._can_trade_in = allowed
+        if row is not None:
+            row.description.setText(saved["description"])
+            row.qty.setText(saved["qty"])
+            row.unit_value.setText(saved["unit"])
     page._place_old_goods_rows()
 
 

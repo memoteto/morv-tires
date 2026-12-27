@@ -4,7 +4,7 @@ import re
 from PySide6.QtCore import QDate, QEvent, QLocale, QModelIndex, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap, QPalette, QStandardItem, QStandardItemModel, QTextCharFormat
 from PySide6.QtWidgets import (QApplication, QCalendarWidget, QCompleter, QDateEdit, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout, QLineEdit,
-                               QMenu, QPlainTextEdit, QPushButton, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableView, QToolButton, QVBoxLayout,
+                               QMenu, QPlainTextEdit, QPushButton, QSizePolicy, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableView, QToolButton, QVBoxLayout,
                                QWidget)
 
 from morv.core.money import to_latin
@@ -88,14 +88,16 @@ class InvoiceTotal(QPushButton):
 
 
 class InvoiceFooter(QFrame):
-    """Compact fixed controls with a measured horizontal option for narrow invoices."""
+    """Compact fixed controls: total above, approval actions side by side in one row (or all in one row)."""
 
-    def __init__(self):
+    def __init__(self, *, pair_actions: bool = False):
         super().__init__()
         self.setObjectName("invoiceFooter")
         row = QGridLayout(self)
         row.setDefaultPositioning(1, Qt.Orientation.Horizontal)
         self._horizontal = False
+        self._pair = pair_actions
+        self._notice = None
         x = tokens.LAYOUT["compact_card_padding_x"]
         y = tokens.LAYOUT["compact_card_padding_y"]
         row.setContentsMargins(x, y, x, y)
@@ -106,20 +108,79 @@ class InvoiceFooter(QFrame):
         button.setProperty("invoiceAction", True)
         layout = self.layout()
         layout.addWidget(button, layout.count(), 0)
+        if self._pair:
+            self._place(self._horizontal)
+
+    def set_notice(self, notice):
+        """Persistent messages dock under the actions: nothing above them moves or is covered."""
+        self._notice = notice
+        self.layout().addWidget(notice, self.layout().rowCount(), 0)
+        notice.dock_single_line()
+        notice._apply_wanted()                  # Joining a layout shows a widget: an empty message must stay hidden
+        self._place(self._horizontal)
+
+    def notice_room(self) -> int:
+        """Height the docked message needs (with its gap) when it shows; 0 without one."""
+        return self._notice.slot_height() + self.layout().spacing() if self._notice is not None else 0
+
+    def notice_shown(self) -> bool:
+        return self._notice is not None and not self._notice.isHidden()
+
+    def reserve_notice(self, on: bool) -> None:
+        """Hold the message slot open when the layout cannot grow, so a message never moves anything."""
+        if self._notice is not None:
+            self._notice.reserve(on)
+            self.updateGeometry()
+
+    def _widgets(self):
+        layout = self.layout()
+        return [w for w in (layout.itemAt(i).widget() for i in range(layout.count())) if w is not self._notice]
+
+    @staticmethod
+    def _width(widget):
+        return max(widget.minimumWidth(), widget.minimumSizeHint().width(), widget.sizeHint().width())
 
     def _control_widths(self):
-        widths = []
-        for i in range(self.layout().count()):
-            widget = self.layout().itemAt(i).widget()
-            if widget is not None and not widget.isHidden():
-                widths.append(max(widget.minimumWidth(), widget.minimumSizeHint().width(),
-                                  widget.sizeHint().width()))
-        return widths
+        return [self._width(w) for w in self._widgets() if w is not None and not w.isHidden()]
+
+    def _place(self, horizontal):
+        """Horizontal: one row. Vertical: each non-action on its own row, then the actions in one row."""
+        layout = self.layout()
+        widgets = [w for w in self._widgets() if w is not None]
+        for widget in widgets:
+            layout.removeWidget(widget)
+        if self._notice is not None:
+            layout.removeWidget(self._notice)
+        if horizontal or not self._pair:
+            for i, widget in enumerate(widgets):
+                layout.addWidget(widget, 0 if horizontal else i, i if horizontal else 0)
+        else:
+            actions = [w for w in widgets if w.property("invoiceAction")]
+            shown = [w for w in actions if not w.isHidden()]
+            others = [w for w in widgets if w not in actions]
+            span = max(1, len(shown))
+            for row, widget in enumerate(others):
+                layout.addWidget(widget, row, 0, 1, span)
+            for column, widget in enumerate(shown):
+                layout.addWidget(widget, len(others), column)
+            for widget in actions:
+                if widget not in shown:
+                    layout.addWidget(widget, len(others) + 1, 0, 1, span)
+        if self._notice is not None:
+            layout.addWidget(self._notice, layout.rowCount(), 0, 1, max(1, layout.columnCount()))
+        layout.invalidate()
+        self.updateGeometry()
 
     def minimumSizeHint(self):
         margins = self.layout().contentsMargins()
-        width = max(self._control_widths(), default=0) + margins.left() + margins.right()
-        return QSize(width, self.layout().minimumSize().height())
+        if self._pair and not self._horizontal:
+            actions = [w for w in self._widgets() if w.property("invoiceAction") and not w.isHidden()]
+            others = [w for w in self._widgets() if not w.property("invoiceAction") and not w.isHidden()]
+            row = sum(self._width(w) for w in actions) + max(0, len(actions) - 1) * self.layout().spacing()
+            width = max([row, *(self._width(w) for w in others)], default=0)
+        else:
+            width = max(self._control_widths(), default=0)
+        return QSize(width + margins.left() + margins.right(), self.layout().minimumSize().height())
 
     def set_row_width(self, available):
         layout = self.layout()
@@ -128,14 +189,8 @@ class InvoiceFooter(QFrame):
         needed = sum(widths) + max(0, len(widths) - 1) * layout.spacing() + margins.left() + margins.right()
         horizontal = available >= needed and len(widths) > 1
         if self._horizontal != horizontal:
-            widgets = [layout.itemAt(i).widget() for i in range(layout.count())]
-            for widget in widgets:
-                layout.removeWidget(widget)
             self._horizontal = horizontal
-            for i, widget in enumerate(widgets):
-                layout.addWidget(widget, 0 if horizontal else i, i if horizontal else 0)
-            layout.invalidate()
-            self.updateGeometry()
+            self._place(horizontal)
 
 
 def section_card(title: str | None, icon_name: str | None, *, compact=False) -> tuple:
@@ -323,6 +378,24 @@ def field(title: str, widget: QWidget, locked: bool = False) -> Field:
     else:
         v.addWidget(label)
     v.addWidget(widget)
+    return w
+
+
+def inline_field(title: str, widget: QWidget, *, pad: int = 2, locked: bool = False) -> Field:
+    """A label beside its input on one row like the summary's key-value rows; locked adds a key icon."""
+    w = Field(widget)
+    h = QHBoxLayout(w)
+    h.setContentsMargins(0, pad, 0, pad)
+    h.setSpacing(tokens.LAYOUT["form_permission_gap"])
+    label = field_label(title)
+    label.setWordWrap(False)
+    h.addWidget(label)
+    if locked:                                      # Changed only with permission; the tooltip says so
+        key = QLabel()
+        key.setPixmap(icons.icon("lock", ICON_MUTED, 13).pixmap(13, 13))
+        key.setToolTip("يتغيّر بصلاحية")
+        h.addWidget(key)
+    h.addWidget(widget, 1)
     return w
 
 
@@ -783,20 +856,89 @@ def set_financial_difference(label: QLabel, difference: int | None, text: str) -
 
 
 class Notice(QLabel):
+    """A persistent message; docked under invoice actions it is one fixed line with a details dialog."""
+
     def __init__(self):
         super().__init__()
         self.setWordWrap(True)
         self.setObjectName("noticeError")
         self._wanted = False
+        self._single = False
+        self._full = ""
         self.hide()
+
+    def dock_single_line(self) -> None:
+        self._single = True
+        self.setWordWrap(False)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self._fit_height()
+
+    def _fit_height(self) -> None:
+        """One line of the current font and theme padding: measured, never a fixed pixel count."""
+        probe = QLabel("ا" if not self._full else "ا")
+        probe.setObjectName(self.objectName())
+        probe.ensurePolished()
+        self.setFixedHeight(max(probe.sizeHint().height(), self.fontMetrics().height() + 2))
+        probe.deleteLater()
+
+    def slot_height(self) -> int:
+        return self.height() if self._single else 0
+
+    def reserve(self, on: bool) -> None:
+        """Keep the slot while hidden, so showing a message moves nothing."""
+        policy = self.sizePolicy()
+        if policy.retainSizeWhenHidden() != on:
+            policy.setRetainSizeWhenHidden(on)
+            self.setSizePolicy(policy)
+            if self.parentWidget() is not None and self.parentWidget().layout() is not None:
+                self.parentWidget().layout().invalidate()
+
+    def text(self) -> str:
+        """The whole message, even while a docked one shows an elided line."""
+        return self._full if self._single else super().text()
+
+    def is_elided(self) -> bool:
+        return self._single and bool(self._full) and QLabel.text(self) != self._full
 
     def show_message(self, text: str, level: str = "error") -> None:
         self.setObjectName({"error": "noticeError", "success": "noticeSuccess", "warn": "noticeWarn"}[level])
         self.style().unpolish(self)
         self.style().polish(self)
-        self.setText(text)
+        self._full = text
         self._wanted = bool(text)
+        self._show_text()
         self._apply_wanted()
+
+    def _show_text(self) -> None:
+        if self._single and self._full:
+            self.setText(self.fontMetrics().elidedText(self._full, Qt.TextElideMode.ElideRight,
+                                                       max(0, self.width() - 26)))
+            self.setToolTip(self._full)
+        else:
+            self.setText(self._full)
+            self.setToolTip("")
+
+    def show_details(self) -> None:
+        if self._full:
+            from morv.ui import modal
+            modal.Message("تفاصيل الرسالة", self._full, self.window(),
+                          error=self.objectName() == "noticeError").exec()
+
+    def mouseReleaseEvent(self, event) -> None:
+        super().mouseReleaseEvent(event)
+        if self.is_elided() and event.button() == Qt.MouseButton.LeftButton:
+            self.show_details()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if self._single and self._full:
+            self._show_text()
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if self._single and event.type() in (QEvent.Type.FontChange, QEvent.Type.StyleChange):
+            self._fit_height()
 
     def _apply_wanted(self) -> None:
         # A parentless widget turned visible is a native top-level window, which flashes a title bar on screen

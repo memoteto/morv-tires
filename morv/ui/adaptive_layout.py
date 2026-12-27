@@ -5,7 +5,7 @@ from PySide6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QHea
                                QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
 
 from morv.ui.tokens import LAYOUT
-from morv.ui.widgets import Notice, action_row, icon_button, muted, primary_button
+from morv.ui.widgets import InvoiceFooter, Notice, action_row, icon_button, muted, primary_button
 
 
 def scroll_content(content: QWidget) -> QScrollArea:
@@ -229,6 +229,17 @@ class InvoiceWorkspace(QWidget):
             if restore_focus:
                 focus.setFocus()
         self.footer.set_row_width(available if columns == 1 else 0)
+        room = self.footer.notice_room() if isinstance(self.footer, InvoiceFooter) else 0
+        if room:
+            # A message may only push things when there is spare height: otherwise its slot stays open (blank)
+            shown = self.footer.notice_shown()
+            reserve = True
+            if columns == 2:
+                frame = self._summary_panel.contentsMargins()
+                need = (self._summary_host.sizeHint().height() + self.footer.sizeHint().height()
+                        + (0 if shown else room) + self._panel_layout.spacing() + frame.top() + frame.bottom())
+                reserve = need > self.height() - margins.top() - margins.bottom()
+            self.footer.reserve_notice(reserve)
         if columns == 2:
             # Use only the height needed by the summary, while reserving the footer on short screens.
             height = self.height() - margins.top() - margins.bottom()
@@ -674,6 +685,8 @@ class HeaderPlacement:
         else:
             host.addWidget(self.header)
         self.header.show()
+        # Apply the new geometry now: a deferred pass would make the page jump by the header's height after opening.
+        self._root.activate()
 
 
 class PageFrame(QWidget):

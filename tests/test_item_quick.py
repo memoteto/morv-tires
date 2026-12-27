@@ -164,6 +164,15 @@ class ItemQuickTest(unittest.TestCase):
         after = self.load(self.tire).last_sale
         self.assertEqual((after.number, after.date), (later.number, "2026-11-12"))
 
+    def test_last_sale_names_its_tax_basis_only_when_the_line_carries_tax(self):
+        self.buy(self.sup_a, self.tire, 10, 80000, "2424")
+        self.sell(self.tire, 1, 150000, "2026-11-10")
+        sale = self.load(self.tire).last_sale
+        taxed = self.con.execute("SELECT tax_rate FROM sale_lines ORDER BY id DESC LIMIT 1").fetchone()[0]
+        inclusive = self.con.execute("SELECT prices_tax_inclusive FROM sales ORDER BY id DESC LIMIT 1").fetchone()[0]
+        expected = "" if not taxed else ("شامل الضريبة" if inclusive else "قبل الضريبة")
+        self.assertEqual(sale.basis, expected)
+
     def test_last_sale_customer_name_is_withheld_when_not_allowed(self):
         self.buy(self.sup_a, self.tire, 3, 80000, "2424")
         self.sell(self.tire, 1, 150000, "2026-11-10", self.cust)
