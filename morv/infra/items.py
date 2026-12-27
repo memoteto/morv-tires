@@ -10,6 +10,7 @@ from morv.infra.db.connection import transaction
 from morv.infra.users import audit, is_active_manager, require
 
 KINDS = item_kinds.LABELS
+MAX_MIN_QTY = 100000          # one limit for the engine, the item card and the reorder approval
 FIXED_KEYS = {"name", "code", "barcode", "brand", "model", "price_retail", "price_wholesale", "price_super",
               "min_qty", "notes"}
 
@@ -192,8 +193,8 @@ def _clean(con, it: Item, previous_category: str = "") -> Item:
     it.price_super = it.price_super or it.price_wholesale
     if min(it.price_retail, it.price_wholesale, it.price_super) <= 0:
         raise ItemError("الأسعار أكبر من صفر")
-    if it.min_qty < 0:
-        raise ItemError("حد الطلب لا يكون سالبًا")
+    if type(it.min_qty) is not int or not 0 <= it.min_qty <= MAX_MIN_QTY:
+        raise ItemError(f"حد الطلب عدد صحيح من 0 إلى {MAX_MIN_QTY}")
     if it.barcode and len(it.barcode) < 4:
         raise ItemError("الباركود 4 خانات على الأقل")
     clean_attrs = {}
@@ -310,11 +311,22 @@ def create(con, by, it: Item) -> Item:
     return get(con, it.id)
 
 
-def update(con, by, it: Item) -> Item:
+def update(con, by, it: Item, *, loaded_min: int | None = None) -> Item:
+    """Update an item. `loaded_min` is the reorder minimum the editing screen was opened with.
+
+    A screen that did not change the minimum never writes its old copy over a minimum approved meanwhile;
+    one that did change it is refused when the stored minimum is no longer the one it started from.
+    """
     require(con, by, "items.manage", ItemError)
     with transaction(con):
         # Kind and legacy category must be read under the same write lock as the update.
         old = get(con, it.id)
+        if loaded_min is not None and old.min_qty != loaded_min:
+            if it.min_qty == loaded_min:
+                it.min_qty = old.min_qty
+            else:
+                raise ItemError(f"تغيّر حد الطلب من {loaded_min} إلى {old.min_qty} من جلسة أخرى؛ "
+                                "أعد فتح بطاقة الصنف قبل تعديله")
         vat = _vat_change(con, by, it, (old.tax_treatment, old.tax_rate))
         _clean(con, it, old.attrs.get("cat", "") if old.kind == "tire" else "")
         _unique_errors(con, it, old)

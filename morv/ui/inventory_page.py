@@ -274,7 +274,7 @@ class ItemDialog(Modal):
         elif fld.key == "min_qty":
             w = QSpinBox()
             w.setObjectName("stepper")
-            w.setRange(0, 100000)
+            w.setRange(0, items.MAX_MIN_QTY)
             w.setValue(int(current or 0))
         elif fld.ftype in ("num", "size") or fld.key in ("code", "barcode"):
             w = ltr_edit(hint, submit=fld.key == "barcode")     # a scanner's trailing Enter must not save the card
@@ -615,7 +615,10 @@ class ItemDialog(Modal):
             if (treatment, rate) != previous:
                 it.tax_treatment, it.tax_rate = treatment, rate
         try:
-            self.saved = (items.update if self.it else items.create)(self.session.con, self.session.user, it)
+            if self.it:
+                self.saved = items.update(self.session.con, self.session.user, it, loaded_min=self.it.min_qty)
+            else:
+                self.saved = items.create(self.session.con, self.session.user, it)
         except items.ItemError as e:
             self.notice.show_message(str(e))
             return

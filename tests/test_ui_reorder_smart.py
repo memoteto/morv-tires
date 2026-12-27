@@ -7,61 +7,14 @@ from unittest.mock import patch
 
 from morv.infra import purchase_requests as requests, reorder_settings, users
 from morv.infra.db.connection import open_db
-from tests.nrv_helpers import NrvBase
-from tests.qt_app import get_app, own_widget, require_qt
+from tests.reorder_ui_base import SmartUiBase
+from tests.qt_app import own_widget, require_qt
 
-TABLES = ("journal_entries", "journal_lines", "stock_lots", "stock_movements", "cost_layers", "purchase_invoices",
-          "purchase_lines", "sales", "sale_lines", "sale_returns")
 ROOT = Path(__file__).resolve().parents[1]
 
 
 @require_qt()
-class SmartListUiTest(NrvBase):
-    def setUp(self):
-        super().setUp()
-        from morv.ui.session import Session
-        self.app = get_app()
-        self.session = Session(self.con, self.admin)
-        self.b = self.item("B-1")
-        self.buy(self.b, 20, 100000, "2024", "sm-buy-b", day="2026-09-01")
-        self.c = self.item("C-1")
-        self.buy(self.c, 50, 100000, "2024", "sm-buy-c", day="2026-09-01")
-        self.sell(45, "sm-sale-c", day=(date.today() - timedelta(days=5)).isoformat(), item=self.c)
-        self.con.execute("UPDATE items SET min_qty=30 WHERE id=?", (self.b,))
-        self.con.execute("UPDATE items SET min_qty=10 WHERE id=?", (self.c,))
-        self.con.execute("UPDATE items SET min_qty=0 WHERE id=?", (self.tire,))
-        reorder_settings.set_general(self.con, self.admin, 10, 5)
-
-    def dialog(self, session=None):
-        from morv.ui.reorder_list_dialog import ReorderListDialog
-        return own_widget(self, ReorderListDialog(session or self.session))
-
-    def rows(self, dlg):
-        return {r[0]: r for r in dlg.model.rows}
-
-    def position(self, dlg, item_id):
-        return [r[0] for r in dlg.model.rows].index(item_id)
-
-    def snapshot(self):
-        return {t: self.con.execute(f"SELECT * FROM {t} ORDER BY 1").fetchall() for t in TABLES}
-
-    def minimum(self, item_id):
-        return self.con.execute("SELECT min_qty FROM items WHERE id=?", (item_id,)).fetchone()[0]
-
-    def limited_session(self, name, perms):
-        from morv.ui.session import Session
-        return Session(self.con, self.user(name, perms=perms))
-
-    def request_run(self, action):
-        from morv.ui.purchase_request_dialog import PurchaseRequestDialog
-        opened = []
-
-        def run(dialog):
-            opened.append(dialog)
-            action(dialog)
-            return PurchaseRequestDialog.DialogCode.Accepted if dialog.saved else PurchaseRequestDialog.DialogCode.Rejected
-        return opened, patch.object(PurchaseRequestDialog, "exec", autospec=True, side_effect=run)
-
+class SmartListUiTest(SmartUiBase):
     def test_priority_leads_the_reason_and_the_nearest_stock_out_comes_first(self):
         from morv.core import reorder_plan
         from morv.ui import reorder_list_dialog as ui
@@ -426,16 +379,6 @@ class SmartListUiTest(NrvBase):
         dlg.move_filter.setCurrentIndex(dlg.move_filter.findData(reorder_plan.FAST))
         self.assertEqual(dlg.model.hidden_ids, {self.b})
 
-    def offer(self, item_id, supplier, *, key, price, qty=10, lead=None, expires_in=10):
-        from morv.core.rfq import QuoteLine, QuoteTerms
-        from morv.infra import rfq
-        today = date.today()
-        rfq.save_quote(self.con, self.admin, request_key=key, rfq_revision_id=None, supplier_id=supplier,
-                       reference=key.upper(), issued=today.isoformat(),
-                       expires=(today + timedelta(days=expires_in)).isoformat(),
-                       terms=QuoteTerms(price_mode="none", lead_days=lead),
-                       lines=(QuoteLine(None, f"lot-{key}", qty, price, offered_item_id=item_id, conformity="match"),))
-
     def test_the_comparison_opens_advisory_for_the_selected_item_with_its_quantity_and_reference_date(self):
         from morv.ui import reorder_list_dialog as ui
         self.offer(self.c, self.sup, key="cmp-offer-0001", price=95000, lead=14)
@@ -481,27 +424,6 @@ class SmartListUiTest(NrvBase):
         self.assertEqual(len(supplier_offers.offers_for_item(self.con, self.admin, self.c, today=today.isoformat())), 1)
         later = (today + timedelta(days=5)).isoformat()
         self.assertEqual(supplier_offers.offers_for_item(self.con, self.admin, self.c, today=later), [])
-
-    def supplier(self, name):
-        return self.con.execute("INSERT INTO suppliers (name, name_norm, mobile) VALUES (?, ?, ?) RETURNING id",
-                                (name, name, f"0100{abs(hash(name)) % 10**7:07d}")).fetchone()[0]
-
-    def timing_window(self, offers, *, stockout, qty=40):
-        """Open the real advisory dialog on item C with the given offers; return it once it has calculated."""
-        from morv.infra import supplier_offers
-        from morv.ui.rfq_decision import DecisionDialog
-        from tests.qt_app import wait_until
-        self.timing_calls = getattr(self, "timing_calls", 0) + 1
-        for index, (name, price, lead) in enumerate(offers):
-            self.offer(self.c, self.supplier(name), key=f"timing-offer-{self.timing_calls}{index:03d}", price=price,
-                       lead=lead, qty=100)
-        today = date.today().isoformat()
-        found = supplier_offers.offers_for_item(self.con, self.admin, self.c, today=today)
-        window = own_widget(self, DecisionDialog(self.session, found, advisory=True, reference_date=today,
-                                                 item=dict(id=self.c, name="C-1", qty=qty), stockout_days=stockout))
-        window.show()
-        self.assertTrue(wait_until(lambda: window.data is not None and window.ready_serial == window.serial))
-        return window
 
     def test_every_offer_lookup_of_the_list_uses_the_reference_date_of_the_list(self):
         from morv.infra import reorder_list, supplier_offers
@@ -570,7 +492,8 @@ class SmartListUiTest(NrvBase):
         self.assertEqual(seen["reference"], dlg.end)
         self.assertEqual(seen["qty"], {self.c: 12, self.b: 8})
         self.assertEqual(seen["offers"], 2)                                        # both items' offers, once each
-        self.assertEqual(set(seen["stock"]), {self.c})                              # B has no trusted stock-out date
+        self.assertEqual(seen["stock"][self.c] is not None, True)
+        self.assertIsNone(seen["stock"][self.b])                                    # B has no trusted stock-out date
         self.assertEqual(self.snapshot(), before)
 
     def test_the_basket_dialog_prices_all_lines_with_the_central_engine_and_untick_removes_a_line(self):
@@ -605,36 +528,37 @@ class SmartListUiTest(NrvBase):
         from fractions import Fraction
         window = self.timing_window([("مورد بطيء", 90000, 14), ("مورد سريع", 97000, 2), ("مورد صامت", 99000, None)],
                                     stockout={self.c: Fraction(10, 3)})
-        notes = "\n".join(window.timing_notes)
-        self.assertIn("الأقل تكلفة: مورد بطيء", notes)
-        self.assertIn("بعد النفاد المتوقع", notes)
-        self.assertIn("الأقل تكلفة بين العروض التي تصل قبل النفاد: مورد سريع", notes)
-        self.assertNotIn("مورد صامت", notes)
+        warnings, info = "\n".join(window.timing_warnings), "\n".join(window.timing_info)
+        self.assertIn("الخطة المختارة — مورد بطيء", warnings)
+        self.assertIn("بعد النفاد المتوقع", warnings)
+        self.assertIn("الأقل تكلفة بين العروض المفردة الكاملة التي تصل قبل النفاد: مورد سريع", info)
+        self.assertNotIn("مورد صامت", warnings + info)                  # never the in-time offer, never a guess
         self.assertTrue(window.timing_alert and window.advisory_alert)
-        self.assertFalse(window.timing_label.isHidden())
-        self.assertIn("توقيت التوريد", window.feedback)
+        self.assertFalse(window.timing_warning.isHidden() or window.timing_label.isHidden())
+        self.assertIn("تحذير توقيت التوريد", window.feedback)
+        self.assertNotIn("الأقل تكلفة بين", window.timing_warning.text())    # good news and warnings stay apart
 
     def test_a_cheapest_offer_without_a_lead_time_is_not_assumed_in_time(self):
         from fractions import Fraction
         window = self.timing_window([("مورد صامت", 90000, None), ("مورد سريع", 97000, 2)],
                                     stockout={self.c: Fraction(10, 3)})
-        notes = "\n".join(window.timing_notes)
-        self.assertRegex(notes.split("\n")[0], "^الأقل تكلفة: مورد صامت .* — مدة التوريد غير مذكورة")
-        self.assertIn("الأقل تكلفة بين العروض التي تصل قبل النفاد: مورد سريع", notes)
-        self.assertNotIn("يصل قبل النفاد المتوقع (", notes.split("\n")[0])
+        self.assertRegex(window.timing_warnings[0], "^الخطة المختارة — مورد صامت .*مدة التوريد غير مذكورة")
+        self.assertIn("الأقل تكلفة بين العروض المفردة الكاملة التي تصل قبل النفاد: مورد سريع", "\n".join(window.timing_info))
 
     def test_when_no_complete_offer_arrives_in_time_the_dialog_says_so(self):
         from fractions import Fraction
         window = self.timing_window([("مورد أول", 90000, 14), ("مورد ثان", 97000, None)],
                                     stockout={self.c: Fraction(3)})
-        self.assertIn("لا يوجد عرض كامل مؤكد وصوله قبل النفاد المتوقع", "\n".join(window.timing_notes))
+        self.assertIn("لا يوجد عرض مفرد كامل مؤكد وصوله قبل النفاد المتوقع", "\n".join(window.timing_warnings))
+        self.assertEqual(window.timing_info, [])
 
     def test_no_note_when_the_cheapest_arrives_in_time_or_no_stockout_is_expected(self):
         from fractions import Fraction
         window = self.timing_window([("مورد أول", 90000, 2), ("مورد ثان", 97000, 14)], stockout={self.c: Fraction(10)})
-        self.assertEqual(len(window.timing_notes), 1)                              # in time: one line, no warning
-        self.assertIn("يصل قبل النفاد المتوقع", window.timing_notes[0])
-        self.assertNotIn("بعد النفاد", window.timing_notes[0])
+        self.assertEqual(window.timing_warnings, [])                                # in time: good news only
+        self.assertEqual(len(window.timing_info), 1)
+        self.assertIn("يصل قبل النفاد المتوقع", window.timing_info[0])
+        self.assertFalse(window.timing_alert)
         quiet = self.timing_window([("مورد ثالث", 91000, 30)], stockout={})
         self.assertEqual(quiet.timing_notes, [])
         self.assertTrue(quiet.timing_label.isHidden())

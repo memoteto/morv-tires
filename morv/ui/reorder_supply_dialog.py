@@ -60,16 +60,22 @@ class SupplyDialog(Modal):
         self.save_btn.setEnabled(self.can_general or self.can_item)
 
     def save(self):
-        try:
-            if self.can_general and (_value(self.lead), _value(self.safety)) != tuple(self.saved_general):
-                reorder_settings.set_general(self.session.con, self.session.user, _value(self.lead),
-                                             _value(self.safety))
-                self.saved_general = (_value(self.lead), _value(self.safety))
-            if self.can_item and (_value(self.own_lead), _value(self.own_safety)) != tuple(self.saved_own):
-                reorder_settings.set_item(self.session.con, self.session.user, self.item[0],
-                                          _value(self.own_lead), _value(self.own_safety))
-                self.saved_own = (_value(self.own_lead), _value(self.own_safety))
+        general_now = (_value(self.lead), _value(self.safety))
+        general_change = ((tuple(self.saved_general), general_now)
+                          if self.can_general and general_now != tuple(self.saved_general) else None)
+        item_change = None
+        if self.can_item:
+            own_now = (_value(self.own_lead), _value(self.own_safety))
+            if own_now != tuple(self.saved_own):
+                item_change = (self.item[0], tuple(self.saved_own), own_now)
+        try:           # one atomic save: both stores are written together or not at all
+            reorder_settings.save(self.session.con, self.session.user, general_change=general_change,
+                                  item_change=item_change)
         except (reorder_settings.ReorderSettingsError, DatabaseFailure) as error:
             self.notice.show_message(str(error))
             return
+        if general_change:
+            self.saved_general = general_now
+        if item_change:
+            self.saved_own = item_change[2]
         self.accept()

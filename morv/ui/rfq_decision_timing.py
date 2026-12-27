@@ -1,53 +1,88 @@
-"""Advisory delivery-time check: cheapest offer versus the offer that arrives before stock-out."""
-from morv.core import reorder_plan
+"""Advisory delivery-time check: the plan's real picks against each item's expected stock-out."""
+from morv.core import reorder_plan as rp
 
 
 class TimingMixin:
-    def offer_timing(self, index: int) -> reorder_plan.Timing:
-        """Delivery time of one offer against the earliest expected stock-out of the needed items it supplies."""
-        offer = self.data.offers[index]
+    def plan_offer_items(self, plan) -> dict[int, dict[int, int]]:
+        """Offer index -> {needed item id: quantity} exactly as the plan's picks assign them."""
         need_by_line = {n.request_line_id: n.item_id for n in self.data.needs}
         links = dict(self.data.matches)
-        covered = {need_by_line[links[lid]] for lid in offer.line_ids if links.get(lid) in need_by_line}
-        return reorder_plan.offer_timing(offer.terms.lead_days, [self.stockout_days.get(i) for i in covered])
+        out: dict[int, dict[int, int]] = {}
+        for pick in plan.picks:
+            if pick.qty <= 0:
+                continue
+            offer = self.data.offers[pick.offer_index]
+            item = need_by_line.get(links.get(offer.line_ids[pick.line_index]))
+            if item is not None:
+                items = out.setdefault(pick.offer_index, {})
+                items[item] = items.get(item, 0) + pick.qty
+        return out
 
-    def compute_timing_notes(self) -> list[str]:
-        """Sentences about arrival versus stock-out; an unknown delivery time is never read as in time."""
-        if not self.stockout_days or not self.data or not self.data.needs:
-            return []
-        name = lambda i: self.data.offers[i].name
+    def plan_timing(self, plan) -> tuple[list[tuple[int, rp.Timing]], rp.Timing | None]:
+        """Timing of every offer the plan buys from, judged on the items and quantities it takes there."""
+        rows = [(index, rp.offer_timing(self.data.offers[index].terms.lead_days,
+                                        [self.stockout_days.get(item) for item in items]))
+                for index, items in sorted(self.plan_offer_items(plan).items())]
+        return rows, rp.worst(t for _, t in rows)
+
+    def timing_lines(self, plan, label: str) -> list[tuple[str, rp.Timing]]:
+        """One sentence per offer of the plan; a single-supplier plan and a split plan are read the same way."""
+        rows, _worst = self.plan_timing(plan)
+        lines = []
+        for index, timing in rows:
+            text = rp.timing_text(timing)
+            if text:
+                lines.append((f"{label}{self.data.offers[index].name}: {text}", timing))
+        return lines
+
+    def compute_timing(self) -> tuple[list[str], list[str]]:
+        """(information, warnings): the chosen plan, then the cheapest single offer confirmed before stock-out.
+
+        An unknown stock-out date or delivery time never becomes a confirmed verdict.
+        """
+        if not any(v is not None for v in self.stockout_days.values()) or not self.data or not self.data.needs:
+            return [], []
+        info, warnings = [], []
         complete = [r for r in self.ranking.values() if r.plan and r.plan.complete]
-        if not complete:                          # no single offer covers the basket: judge the chosen plan's offers
-            plan = self.plan
-            notes = []
-            for index in sorted({i for i, _ in (plan.baskets if plan else ())}):
-                text = reorder_plan.timing_text(self.offer_timing(index))
-                if text:
-                    notes.append(f"{name(index)}: {text}")
-            return notes
-        cheapest = min(complete, key=lambda r: (bool(r.plan.warnings), r.plan.economic, r.plan.payable))
-        timing = self.offer_timing(cheapest.offer_index)
-        notes = []
-        text = reorder_plan.timing_text(timing)
-        if text:
-            notes.append(f"الأقل تكلفة: {name(cheapest.offer_index)} — {text}")
-        if timing.kind in (reorder_plan.LATE, reorder_plan.LEAD_MISSING):
-            safe = [r for r in complete if self.offer_timing(r.offer_index).kind
-                    in (reorder_plan.IN_TIME, reorder_plan.NO_DEADLINE)]
-            if safe:
-                best = min(safe, key=lambda r: (bool(r.plan.warnings), r.plan.economic, r.plan.payable))
-                notes.append(f"الأقل تكلفة بين العروض التي تصل قبل النفاد: {name(best.offer_index)} — "
-                             f"{reorder_plan.timing_text(self.offer_timing(best.offer_index)) or 'لا نفاد متوقع'}")
+        subject = self.plan if self.plan and self.plan.complete else None
+        label = "الخطة المختارة — "
+        if subject is None and complete:
+            subject = min(complete, key=lambda r: (bool(r.plan.warnings), r.plan.economic, r.plan.payable)).plan
+            label = "الأقل تكلفة — "
+        if subject is None:
+            return [], []
+        subject_rows, verdict = self.plan_timing(subject)
+        for text, timing in self.timing_lines(subject, label):
+            (info if timing.kind == rp.IN_TIME else warnings).append(text)
+        if verdict is not None and verdict.kind in (rp.LATE, rp.LEAD_MISSING, rp.UNCONFIRMED):
+            confirmed = [r for r in complete
+                         if (w := self.plan_timing(r.plan)[1]) is not None and w.kind == rp.IN_TIME]
+            if confirmed:
+                best = min(confirmed, key=lambda r: (bool(r.plan.warnings), r.plan.economic, r.plan.payable))
+                info.append(f"الأقل تكلفة بين العروض المفردة الكاملة التي تصل قبل النفاد: "
+                            f"{self.data.offers[best.offer_index].name}")
             else:
-                notes.append("لا يوجد عرض كامل مؤكد وصوله قبل النفاد المتوقع")
-        return notes
+                warnings.append("لا يوجد عرض مفرد كامل مؤكد وصوله قبل النفاد المتوقع")
+        return info, warnings
 
     def show_timing(self):
-        """Fill the timing line under the result card and add it to the comparison alerts."""
-        self.timing_notes = self.compute_timing_notes()
-        self.timing_alert = bool(self.timing_notes)
-        self.timing_label.setText("\n".join(self.timing_notes))
-        self.timing_label.setVisible(self.timing_alert)
-        if self.timing_alert:
-            self.feedback = "\n".join(part for part in (getattr(self, "feedback", ""),
-                                                        "توقيت التوريد:", *self.timing_notes) if part)
+        """Fill the timing lines under the result card; information and warnings are kept apart."""
+        info, warnings = self.compute_timing()
+        self.timing_info, self.timing_warnings = info, warnings
+        self.timing_notes = [*info, *warnings]
+        self.timing_alert = bool(warnings)
+        self.timing_label.setText("\n".join(info))
+        self.timing_label.setVisible(bool(info))
+        self.timing_warning.setText("\n".join(warnings))
+        self.timing_warning.setVisible(bool(warnings))
+        if warnings:
+            self.feedback = "\n".join(part for part in (getattr(self, "feedback", ""), "تحذير توقيت التوريد:",
+                                                        *warnings) if part)
+
+    def clear_timing(self):
+        """Forget the previous comparison's timing lines the moment a refresh starts or fails."""
+        self.timing_info, self.timing_warnings, self.timing_notes, self.timing_alert = [], [], [], False
+        if hasattr(self, "timing_label"):
+            for label in (self.timing_label, self.timing_warning):
+                label.clear()
+                label.hide()

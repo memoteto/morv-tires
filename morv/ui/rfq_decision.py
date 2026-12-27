@@ -42,7 +42,7 @@ class DecisionDialog(AdvisoryMixin, TimingMixin, NeedsMixin, PlanMixin, Document
         self.focus_item = item['id'] if item else None
         self.reference_date = reference_date      # one date for the offers' validity and the comparison; None = today
         self.stockout_days = dict(stockout_days or {})    # item id -> days until it runs out; absent = not known
-        self.timing_notes, self.timing_alert = [], False
+        self.timing_info, self.timing_warnings, self.timing_notes, self.timing_alert = [], [], [], False
         super().__init__('مقارنة صنف بين عروض الموردين' if item else 'مقارنة سلة الشراء' if basket else
                          'حساب عرض المورد' if advisory and len(selection)==1 else
                          'شراء من عرض مورد' if len(selection)==1 else 'مقارنة عروض الموردين',parent)
@@ -269,6 +269,8 @@ class DecisionDialog(AdvisoryMixin, TimingMixin, NeedsMixin, PlanMixin, Document
         self.total.setText('جار تحديث الحساب…')
         if self.advisory:
             self.result_card.hide()
+            self.clear_timing()                  # a refresh never shows the last comparison's lines
+            self.feedback = ''
             self.advisory_proven = False
             self.advisory_alert = False
             self.financial_button.setText('أفضل الأسعار')
@@ -349,6 +351,9 @@ class DecisionDialog(AdvisoryMixin, TimingMixin, NeedsMixin, PlanMixin, Document
         self.approve_button.setEnabled(False)
         self.set_feedback('تعذر تحديث المقارنة: '+error)
         if self.advisory:
+            self.result_card.hide()              # nothing from the previous result survives a failed refresh
+            self.clear_timing()
+            self.advisory_proven = False
             self.advisory_alert = True
             self.update_advisory_options()
 

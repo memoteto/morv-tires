@@ -316,3 +316,36 @@ def identity_for_revision(con, by, revision_id):
     if row is None:
         raise RfqError('العرض غير موجود')
     return row[0]
+
+
+@dataclass(frozen=True)
+class Excluded:
+    offer_id: int
+    supplier: str
+    reason: str
+
+
+CANCELLED_REQUEST = "مرتبط بطلب عروض ملغى"
+
+
+def comparison_offers(con, by, item_ids, *, today=None):
+    """(offers to compare, excluded): live offers of the items minus those tied to a cancelled request.
+
+    An excluded offer comes back with its reason, so one cancelled request never blocks the eligible ones.
+    """
+    found: dict[tuple[int, int], None] = {}
+    for item_id in item_ids:
+        for pair in offers_for_item(con, by, item_id, state='offered', today=today):
+            found[pair] = None
+    eligible, excluded = [], []
+    for offer_id, revision in sorted(found):
+        row = con.execute(
+            'SELECT p.name, cur.state FROM supplier_quote_revisions q JOIN supplier_quotes s ON s.id=q.quote_id '
+            'JOIN suppliers p ON p.id=s.supplier_id LEFT JOIN rfq_revisions r ON r.id=q.rfq_revision_id '
+            'LEFT JOIN rfq_requests req ON req.id=r.request_id '
+            'LEFT JOIN rfq_revisions cur ON cur.id=req.current_revision_id WHERE q.id=?', (revision,)).fetchone()
+        if row and row[1] == 'cancelled':
+            excluded.append(Excluded(offer_id, row[0], CANCELLED_REQUEST))
+        else:
+            eligible.append((offer_id, revision))
+    return eligible, excluded

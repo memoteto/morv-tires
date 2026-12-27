@@ -49,19 +49,82 @@ class ReorderSettingsMigrationTest(unittest.TestCase):
         self.assertEqual(current_version(con), self.target.version)
         self.assertEqual(tuple(con.execute("PRAGMA foreign_key_check")), ())
 
-    def test_a_fresh_database_has_the_table_with_its_limits(self):
+    def fresh(self):
         con = open_db(self.path, create=True)
         self.addCleanup(con.close)
         migrate(con, self.migrations)
+        return con
+
+    @staticmethod
+    def make_item(con, code):
+        return con.execute("INSERT INTO items (kind, code, name, name_norm, price_retail, price_wholesale, price_super) "
+                           "VALUES ('tire',?,?,?,1,1,1) RETURNING id", (code, "إطار", "اطار")).fetchone()[0]
+
+    def test_a_fresh_database_has_the_table_with_its_columns(self):
+        con = self.fresh()
         columns = [r[1] for r in con.execute("PRAGMA table_info(item_reorder_settings)")]
         self.assertEqual(columns, ["item_id", "lead_days", "safety_days", "updated_by", "updated_at"])
-        item = con.execute("INSERT INTO items (kind, code, name, name_norm, price_retail, price_wholesale, price_super) "
-                           "VALUES ('tire','MG-F','إطار','اطار',1,1,1) RETURNING id").fetchone()[0]
-        con.execute("INSERT INTO item_reorder_settings (item_id, lead_days, safety_days) VALUES (?, 0, NULL)", (item,))
+
+    def test_the_day_columns_take_whole_numbers_in_range_and_zero_is_not_null(self):
+        con = self.fresh()
+        items = [self.make_item(con, f"MG-C{i}") for i in range(12)]
+        good = iter(items)
+        for lead, safety in ((0, None), (None, 0), (365, 365), (2.0, 3), (None, None)):
+            con.execute("INSERT INTO item_reorder_settings (item_id, lead_days, safety_days) VALUES (?,?,?)",
+                        (next(good), lead, safety))
+        self.assertEqual(con.execute("SELECT lead_days, safety_days FROM item_reorder_settings ORDER BY item_id"
+                                     ).fetchall(), [(0, None), (None, 0), (365, 365), (2, 3), (None, None)])
+        self.assertEqual(con.execute("SELECT typeof(lead_days) FROM item_reorder_settings WHERE item_id=?",
+                                     (items[3],)).fetchone()[0], "integer")
+        self.assertEqual(con.execute("SELECT count(*) FROM item_reorder_settings WHERE lead_days IS NULL").fetchone()[0], 2)
+        self.assertEqual(con.execute("SELECT count(*) FROM item_reorder_settings WHERE lead_days = 0").fetchone()[0], 1)
+        for column in ("lead_days", "safety_days"):
+            for bad in (3.5, 0.5, -1, 366, "abc", "3.5"):
+                with self.subTest(column=column, value=bad), self.assertRaises(sqlite3.IntegrityError):
+                    con.execute(f"INSERT INTO item_reorder_settings (item_id, {column}) VALUES (?, ?)",
+                                (items[-1], bad))
+        self.assertEqual(con.execute("SELECT count(*) FROM item_reorder_settings WHERE item_id=?",
+                                     (items[-1],)).fetchone()[0], 0)
+
+    def test_the_foreign_key_to_items_is_enforced_on_its_own(self):
+        con = self.fresh()
+        item = self.make_item(con, "MG-FK")
         with self.assertRaises(sqlite3.IntegrityError):
-            con.execute("INSERT INTO item_reorder_settings (item_id, lead_days) VALUES (?, 400)", (item + 1,))
+            con.execute("INSERT INTO item_reorder_settings (item_id, lead_days) VALUES (?, 5)", (item + 100,))
+        con.execute("INSERT INTO item_reorder_settings (item_id, lead_days) VALUES (?, 5)", (item,))
         with self.assertRaises(sqlite3.IntegrityError):
-            con.execute("INSERT INTO item_reorder_settings (item_id, safety_days) VALUES (999, -1)")
+            con.execute("DELETE FROM items WHERE id=?", (item,))                  # an override keeps its item
+
+    def test_backups_of_versions_85_and_86_restore_and_upgrade_with_their_fake_data(self):
+        from morv.infra import backup
+        con = self.old_db()
+        admin = users.create_user(con, None, "mg86_bk", "مدير", "Admin12345", "manager")
+        con.execute("INSERT INTO suppliers (name, name_norm, mobile) VALUES ('مورد','مورد','01000000001')")
+        tire = self.make_item(con, "MG-BK")
+        purchasing.post_invoice(con, admin, request_key="mg86-bk-0001", supplier_id=1, supplier_invoice_no="S-9",
+                                invoice_date="2026-11-01", lines=[PurchaseLine(tire, 4, 100000, "2423")])
+        folder = self.path.parent / "backups"
+        v85 = backup.create_backup(con, "manual", dest_dir=folder, plain=True)
+        self.assertTrue(v85.ok and backup.restore_test(con, v85.path).ok)
+        migrate(con, self.migrations)
+        reorder_settings.set_item(con, admin, tire, 0, 4)
+        v86 = backup.create_backup(con, "manual", dest_dir=folder, plain=True)
+        self.assertTrue(v86.ok and backup.restore_test(con, v86.path).ok)
+        for source, version in ((v85.path, self.target.version - 1), (v86.path, self.target.version)):
+            copy = self.path.parent / f"restored-{version}.db"
+            copy.write_bytes(source.read_bytes())
+            restored = open_db(copy)
+            self.addCleanup(restored.close)
+            self.assertEqual(current_version(restored), version)
+            self.assertEqual(restored.execute("SELECT qty_received FROM stock_lots").fetchone(), (4,))
+            self.assertEqual(restored.execute("SELECT count(*) FROM purchase_invoices").fetchone()[0], 1)
+            self.assertEqual(restored.execute("SELECT code FROM items WHERE id=?", (tire,)).fetchone(), ("MG-BK",))
+            migrate(restored, self.migrations)                              # a restored older backup upgrades cleanly
+            self.assertEqual(current_version(restored), self.target.version)
+            self.assertEqual(restored.execute("SELECT lead_days, safety_days FROM item_reorder_settings").fetchall(),
+                             [(0, 4)] if version == self.target.version else [])
+            self.assertEqual(restored.execute("SELECT qty_received FROM stock_lots").fetchone(), (4,))
+            self.assertEqual(tuple(restored.execute("PRAGMA foreign_key_check")), ())
 
     def test_the_new_table_works_through_the_settings_module_after_an_upgrade(self):
         con = self.old_db()

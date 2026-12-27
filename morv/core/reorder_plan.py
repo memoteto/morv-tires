@@ -268,6 +268,7 @@ IN_TIME = "in_time"                # the offer arrives no later than the expecte
 LATE = "late"                      # the offer arrives after the expected stock-out
 LEAD_MISSING = "lead_missing"      # the offer states no delivery time: arrival is never assumed
 NO_DEADLINE = "no_deadline"        # no stock-out is expected from trusted data: nothing to compare with
+UNCONFIRMED = "unconfirmed"        # in time for the items with a trusted date, but others have none: no verdict
 
 
 @dataclass(frozen=True)
@@ -287,7 +288,11 @@ def stockout_days(p: Plan) -> Fraction | None:
 
 
 def offer_timing(lead_days: int | None, stockouts) -> Timing:
-    """Compare a delivery time with the earliest stock-out among the supplied items that have one."""
+    """Compare a delivery time with the earliest stock-out of the supplied items; None means not known.
+
+    Only a late arrival is certain from one item; in time is confirmed only when every item has a date.
+    """
+    stockouts = list(stockouts)
     known = [d for d in stockouts if d is not None]
     if not known:
         return Timing(NO_DEADLINE, lead_days, None, None)
@@ -295,7 +300,9 @@ def offer_timing(lead_days: int | None, stockouts) -> Timing:
     if lead_days is None:
         return Timing(LEAD_MISSING, None, earliest, None)
     gap = Fraction(lead_days) - earliest
-    return Timing(LATE if gap > 0 else IN_TIME, lead_days, earliest, gap)
+    if gap > 0:
+        return Timing(LATE, lead_days, earliest, gap)
+    return Timing(IN_TIME if len(known) == len(stockouts) else UNCONFIRMED, lead_days, earliest, gap)
 
 
 def timing_text(t: Timing) -> str:
@@ -307,4 +314,15 @@ def timing_text(t: Timing) -> str:
         return f"مدة التوريد غير مذكورة؛ لا يمكن التأكد من وصوله قبل النفاد ({left})"
     if t.kind == LATE:
         return f"توريد {ltr(t.lead_days)} يومًا يصل بعد النفاد المتوقع بنحو {ltr(_num(t.gap))} يومًا ({left})"
+    if t.kind == UNCONFIRMED:
+        return (f"توريد {ltr(t.lead_days)} يومًا يصل قبل النفاد المتوقع للأصناف ذات البيانات ({left})؛ "
+                "لا توجد بيانات نفاد موثوقة لبقية الأصناف فلا حكم مؤكد")
     return f"توريد {ltr(t.lead_days)} يومًا يصل قبل النفاد المتوقع ({left})"
+
+
+_SEVERITY = (LATE, LEAD_MISSING, UNCONFIRMED, IN_TIME, NO_DEADLINE)
+
+
+def worst(timings) -> Timing | None:
+    """The least safe timing of a plan's offers: late, no lead time, unconfirmed, in time, none."""
+    return min(timings, key=lambda t: _SEVERITY.index(t.kind), default=None)

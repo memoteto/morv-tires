@@ -45,6 +45,12 @@ class AdvisoryMixin:
         self.timing_label.setTextFormat(Qt.TextFormat.PlainText)
         self.timing_label.hide()
         self.body.addWidget(self.timing_label)
+        self.timing_warning = muted('')          # warnings are kept apart from good news and use the warning tone
+        self.timing_warning.setWordWrap(True)
+        self.timing_warning.setTextFormat(Qt.TextFormat.PlainText)
+        self.timing_warning.setProperty('financialTone', 'warn')
+        self.timing_warning.hide()
+        self.body.addWidget(self.timing_warning)
         self.advisory_proven = False
         self._comparison_fit_timer = QTimer(self, singleShot=True, interval=0)
         self._comparison_fit_timer.timeout.connect(self.fit_comparison_content)

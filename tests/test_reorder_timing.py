@@ -27,6 +27,22 @@ class TimingTest(unittest.TestCase):
         self.assertEqual(rp.offer_timing(6, [Fraction(20), Fraction(4), None]).kind, rp.LATE)
         self.assertEqual(rp.offer_timing(6, [None, None]).kind, rp.NO_DEADLINE)
 
+    def test_in_time_for_some_items_and_unknown_for_others_is_never_confirmed(self):
+        timing = rp.offer_timing(3, [Fraction(10), None])
+        self.assertEqual(timing.kind, rp.UNCONFIRMED)
+        self.assertIn("لا حكم مؤكد", rp.timing_text(timing))
+        self.assertEqual(rp.offer_timing(3, [Fraction(10), Fraction(8)]).kind, rp.IN_TIME)
+
+    def test_the_worst_timing_of_a_plan_is_the_least_safe_one(self):
+        late, missing = rp.offer_timing(14, [Fraction(3)]), rp.offer_timing(None, [Fraction(3)])
+        unconfirmed, fine = rp.offer_timing(3, [Fraction(9), None]), rp.offer_timing(3, [Fraction(9)])
+        free = rp.offer_timing(3, [None])
+        self.assertIs(rp.worst([fine, free, unconfirmed, missing, late]), late)
+        self.assertIs(rp.worst([fine, free, unconfirmed, missing]), missing)
+        self.assertIs(rp.worst([fine, free, unconfirmed]), unconfirmed)
+        self.assertIs(rp.worst([free, fine]), fine)
+        self.assertIsNone(rp.worst([]))
+
     def test_no_trusted_speed_gives_no_deadline_but_an_empty_shelf_is_already_out(self):
         self.assertIsNone(rp.stockout_days(plan(20, sold=0)))
         self.assertIsNone(rp.stockout_days(plan(5, sold=3, avail=3)))                  # 3 available days: not trusted

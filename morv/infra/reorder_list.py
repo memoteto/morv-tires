@@ -1,4 +1,5 @@
 """Read-only suggested purchase list built on the shortage, sales and supplier offer readers."""
+import hashlib
 from contextlib import nullcontext
 from dataclasses import dataclass
 from fractions import Fraction
@@ -6,7 +7,7 @@ from datetime import date, timedelta
 
 from morv.core import reorder_plan
 from morv.core.rfq import decode_line, decode_terms
-from morv.infra import inventory_report, item_kind_sql, reorder_settings, rfq_prices, stock_asof, supplier_offers, users
+from morv.infra import inventory_report, items, item_kind_sql, reorder_settings, rfq_prices, stock_asof, supplier_offers, users
 from morv.infra.db.connection import read_snapshot, transaction
 
 PERIODS = (30, 60, 90)
@@ -60,6 +61,7 @@ class ReorderList:
     cover_days: int
     offers_visible: bool
     rows: tuple[Row, ...]
+    inputs: str = ""                         # what the figures were computed from: see inputs_signature
 
 
 def can_view(con, by) -> bool:
@@ -70,6 +72,21 @@ def can_see_offers(con, by) -> bool:
     """Supplier prices are cost data: they need the offers right and the cost-visibility right."""
     return (by is not None and users.has_permission(con, by, "purchases.rfq.view")
             and rfq_prices.can_see_purchases(con, by))
+
+
+def inputs_signature(con) -> str:
+    """A digest of every reorder minimum and supply/safety value: a change anywhere makes a list stale.
+
+    It is read inside the build's snapshot and again before an action, so a minimum approved, or a supply
+    setting saved, in another session is noticed instead of being planned on with old figures.
+    """
+    seen = (tuple(con.execute("SELECT id, min_qty FROM items ORDER BY id")), reorder_settings.general(con),
+            tuple(sorted(reorder_settings.overrides(con).items())))
+    return hashlib.sha256(repr(seen).encode()).hexdigest()
+
+
+def is_current(con, signature: str) -> bool:
+    return bool(signature) and inputs_signature(con) == signature
 
 
 def _offers(con, by, item_id: int, end: str) -> tuple[OfferPrice, ...]:
@@ -111,6 +128,7 @@ def build(con, by, *, days: int = DEFAULT_DAYS, cover_days: int = DEFAULT_COVER_
         held = dict(con.execute("SELECT item_id, sum(qty_on_hand) FROM stock_lots GROUP BY item_id"))
         sold = inventory_report.net_sold(con, start, end)
         flow = stock_asof.flow(con, start, end)               # one batch read, the same window and date as the sales
+        signature = inputs_signature(con)          # taken in the same snapshot as every figure below
         general = reorder_settings.general(con)
         own = reorder_settings.overrides(con)
         offers_visible = can_see_offers(con, by)
@@ -148,7 +166,7 @@ def build(con, by, *, days: int = DEFAULT_DAYS, cover_days: int = DEFAULT_COVER_
             (rows if item_id in shortages else risk).append(row)
         risk.sort(key=lambda r: (reorder_plan.PRIORITIES.index(r.priority), r.plan.days_left is None,
                                  r.plan.days_left or 0, r.code))
-    return ReorderList(start, end, days, cover_days, offers_visible, tuple(rows + risk))
+    return ReorderList(start, end, days, cover_days, offers_visible, tuple(rows + risk), signature)
 
 
 def _legacy_priority(on_hand: int | None) -> str:
@@ -174,7 +192,7 @@ def approve_minimums(con, by, changes) -> int:
     seen = set()
     for item_id, seen_min, new_min in changes:
         if any(type(v) is not int for v in (item_id, seen_min, new_min)) or new_min < 0 or seen_min < 0 \
-                or new_min > 2147483647 or item_id in seen:
+                or new_min > items.MAX_MIN_QTY or item_id in seen:
             raise MinimumChangeError("بيانات اعتماد الحد غير صالحة")
         seen.add(item_id)
     with transaction(con):

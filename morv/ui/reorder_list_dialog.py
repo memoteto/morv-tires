@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QComboBox, QFrame, QHBoxLayout, QPushButton, QScro
 from morv.core import item_kinds, reorder_plan
 from morv.core.money import fmt
 from morv.core.text import ltr
-from morv.infra import item_quick, purchase_requests as requests, reorder_list, supplier_offers, users
+from morv.infra import item_quick, items, purchase_requests as requests, reorder_list, supplier_offers, users
 from morv.infra.db.connection import DatabaseFailure
 from morv.ui import theme
 from morv.ui.adaptive_layout import AdaptiveFields
@@ -64,6 +64,7 @@ class ReorderModel(TupleModel):
     """Rows: id, code, name, on hand, min, sold, qty, reason, offer text, source; edits stay here."""
 
     def __init__(self, offers_visible: bool):
+        self.offers_shown = offers_visible
         center = Qt.AlignmentFlag.AlignCenter
         leading = Qt.AlignmentFlag.AlignLeading | Qt.AlignmentFlag.AlignVCenter
         columns = [
@@ -103,7 +104,8 @@ class ReorderModel(TupleModel):
                 return row[R_QTY] or 0
             if role == Qt.ItemDataRole.ToolTipRole and index.column() == C_QTY:
                 return "اضغط لتعديل الكمية؛ التعديل لهذه الجلسة فقط"
-            if role == Qt.ItemDataRole.ToolTipRole and index.column() == C_OFFER and row[R_SOURCE].offers:
+            if (role == Qt.ItemDataRole.ToolTipRole and index.column() == C_OFFER and row[R_SOURCE].offers
+                    and self.offers_shown):
                 return "\n".join(offer_lines(row[R_SOURCE]))
             if role == Qt.ItemDataRole.ForegroundRole and index.column() == C_REASON:
                 color = {reorder_plan.URGENT: "danger", reorder_plan.NEAR: "warn"}.get(row[R_SOURCE].priority)
@@ -230,7 +232,8 @@ class ReorderListDialog(DocumentTableDialog):
         self.body.addWidget(self.summary)
         self.model = ReorderModel(offers_visible)
         self.earlier, self.end, self.period_note, self.result_note = {}, "", "", ""
-        self.stale, self.parked = False, {}
+        self.stale, self.parked, self.inputs, self.last_error = False, {}, "", ""
+        self.offers_visible = offers_visible
         self.view = self.add_document_table(
             self.model, QuantityEditor, stretch_column=C_REASON, select_all=self.select_all,
             column_weights={1: 3, 2: 1, 3: 1, 4: 1, 5: 1, 6: 5, **({C_OFFER: 3} if self.model.columnCount() > C_OFFER else {})},
@@ -329,24 +332,30 @@ class ReorderListDialog(DocumentTableDialog):
     def reload(self, *_args) -> bool:
         """Rebuild the list; on a failure the rows stay as they were but the list is marked stale."""
         self.editor.finish()
+        self.last_error = ""
+        if not self.refresh_permissions():
+            self.last_error = "لم تعد تملك صلاحية قائمة الشراء المقترحة"
+            return False
         days = self.custom.value() if self.period.currentData() == CUSTOM else self.period.currentData()
         try:
             result = reorder_list.build(self.session.con, self.session.user, days=days,
                                         cover_days=self.cover.currentData())
         except (reorder_list.ReorderListError, DatabaseFailure) as error:
-            self.set_stale(True, f"{error}")
+            self.last_error = f"{error}"
+            self.set_stale(True, self.last_error)
             return False
         self.set_stale(False)
+        self.inputs = result.inputs
         self.days, self.cover_days, self.end = result.days, result.cover_days, result.end
         ordered = sorted(result.rows, key=self._sort_key)
         self.model.load([(r.item_id, r.code, r.name, r.on_hand, r.min_qty, r.sold,
                           r.qty if r.qty is not None else r.suggestion.qty, r.reason,
-                          offer_cell(r) if result.offers_visible else "", r) for r in ordered])
+                          offer_cell(r) if self.offers_visible else "", r) for r in ordered])
         try:
             self.earlier = requests.earlier_requests(self.session.con, self.session.user, [r.item_id for r in ordered])
         except (requests.RequestError, DatabaseFailure):
             self.earlier = {}
-        self.result_note = "عروض الموردين مرجع للسعر فقط ولا تدخل في الرصيد" if result.offers_visible else ""
+        self.result_note = "عروض الموردين مرجع للسعر فقط ولا تدخل في الرصيد" if self.offers_visible else ""
         self.period_note = f"البيع من {ltr(result.start)} إلى {ltr(result.end)}"
         self._fill_filters(ordered)
         self.apply_filters()
@@ -361,6 +370,52 @@ class ReorderListDialog(DocumentTableDialog):
         order = reorder_plan.PRIORITIES.index(row.priority) if row.priority in reorder_plan.PRIORITIES else 99
         return (order, days_left is None, days_left or 0, row.code)
 
+    def refresh_permissions(self) -> bool:
+        """Re-read what the user may do now; a right lost while the window is open takes effect at once.
+
+        Returns False when even viewing the list is no longer allowed (the list is then emptied).
+        """
+        session = self.session
+        if not reorder_list.can_view(session.con, session.user):
+            self.can_create = self.can_approve = self.offers_visible = False
+            for button in (self.approve_btn, self.supply_btn, self.compare_btn, self.basket_btn):
+                button.setVisible(False)
+            if self.create_btn is not None:
+                self.create_btn.setEnabled(False)
+            self.model.load([])
+            self.set_stale(True, "لم تعد تملك صلاحية قائمة الشراء المقترحة")
+            return False
+        self.can_create = session.can(requests.MANAGE) and session.can(requests.VIEW)
+        self.can_approve = session.can("items.manage") and users.is_active_manager(session.con, session.user)
+        self.offers_visible = session.can_see_cost() and reorder_list.can_see_offers(session.con, session.user)
+        self.model.offers_shown = self.offers_visible
+        self.approve_btn.setVisible(self.can_approve)
+        self.supply_btn.setVisible(session.can("settings.edit") or session.can("items.manage"))
+        for button in (self.compare_btn, self.basket_btn):
+            button.setVisible(self.offers_visible)
+        self.supplier_filter.setVisible(self.offers_visible)
+        if self.model.columnCount() > C_OFFER:
+            self.view.setColumnHidden(C_OFFER, not self.offers_visible)
+        if self.create_btn is not None:
+            self.create_btn.setVisible(self.can_create)
+        return True
+
+    def check_current(self) -> bool:
+        """False, and the list marked stale, when a minimum or supply setting changed in another session."""
+        if self.stale:
+            return False
+        if not self.refresh_permissions():
+            return False
+        try:
+            current = reorder_list.is_current(self.session.con, self.inputs)
+        except DatabaseFailure as error:
+            self.set_stale(True, f"تعذر التحقق من حداثة القائمة: {error}")
+            return False
+        if not current:
+            self.set_stale(True, "تغيّر حد طلب أو إعداد توريد من جلسة أخرى بعد حساب القائمة")
+            return False
+        return True
+
     def set_stale(self, stale: bool, message: str = ""):
         """A list that could not be refreshed may show out-of-date needs, so nothing is created from it."""
         self.stale = stale
@@ -369,10 +424,11 @@ class ReorderListDialog(DocumentTableDialog):
         self.refresh_btn.setVisible(stale)
         self.refresh_create()
 
-    def reload_keep_edits(self, *_args, prefix: str = "") -> bool:
+    def reload_keep_edits(self, *_args, failure_prefix: str = "") -> bool:
         """Rebuild keeping typed quantities and selections; an edited row that left the list is parked.
 
         A parked quantity comes back if the item returns, and the user is told which items left the list.
+        On a failure the message is `failure_prefix` plus the real reason; success shows only its own notes.
         """
         self.editor.finish()
         quantities = {r[0]: (r[R_ITEM], r[R_QTY], r[0] in self.model.checked_ids)
@@ -380,8 +436,8 @@ class ReorderListDialog(DocumentTableDialog):
         quantities.update(self.parked)
         checked, had = set(self.model.checked_ids), bool(self.model.rows)
         if not self.reload():
-            if prefix:
-                self.set_stale(True, prefix)
+            if failure_prefix:
+                self.set_stale(True, f"{failure_prefix}: {self.last_error}")
             return False
         if not had and not quantities:
             return True
@@ -402,7 +458,7 @@ class ReorderListDialog(DocumentTableDialog):
         lost = "؛ ".join(f"{name} ({ltr(qty)})" for name, qty, _was in self.parked.values())
         note = (f"خرجت من القائمة بعد إعادة الحساب أصناف كانت لها كمية معدلة ولم تُحفظ في أي طلب: {lost}. "
                 "تعود كميتها إن عاد الصنف إلى القائمة." if lost else "")
-        self.notice.show_message(" ".join(part for part in (prefix, note) if part))
+        self.notice.show_message(note, "warn" if note else "error")
         return True
 
     def _fill_filters(self, rows):
@@ -453,9 +509,11 @@ class ReorderListDialog(DocumentTableDialog):
         row = self.model.rows[index.row()]
         # The first line must start with Arabic: one paragraph takes its direction from its first strong letter.
         lines = [priority_reason(row), *self.movement_lines(row[R_SOURCE])]
-        if row[R_SOURCE].offers:
+        self.offers_visible = self.offers_visible and self.session.can_see_cost() \
+            and reorder_list.can_see_offers(self.session.con, self.session.user)      # lost mid-session: gone now
+        if self.offers_visible and row[R_SOURCE].offers:
             lines += ["العروض السارية اليوم:", *offer_lines(row[R_SOURCE])]
-        if self.model.columnCount() > C_OFFER:                 # the same right as the offers: it is cost data
+        if self.offers_visible:                                # the same right as the offers: it is cost data
             lines += self.last_purchase_lines(row[0])
         lines += self.earlier_lines(row[0])
         self.detail.setText("\n".join(lines))
@@ -505,7 +563,12 @@ class ReorderListDialog(DocumentTableDialog):
         """Set only `min_qty` of the selected visible rows to the suggested minimum, after a preview."""
         self.editor.finish()
         changes = self.model.suggested_changes()
-        if not changes or not self.can_approve or self.stale:
+        if not changes or not self.can_approve or self.stale or not self.check_current():
+            return
+        too_big = [name for _i, name, _old, new in changes if new > items.MAX_MIN_QTY]
+        if too_big:                  # never lower a suggestion silently to the card's limit
+            self.notice.show_message(f"الحد المقترح يتجاوز الأقصى {ltr(items.MAX_MIN_QTY)} للأصناف: "
+                                     + "؛ ".join(too_big) + "؛ عدّله من بطاقة الصنف ولم يُعتمد شيء")
             return
         body = "\n".join(f"• {name}: {ltr(old)} ← {ltr(new)}" for _i, name, old, new in changes)
         if not self.confirm(f"سيُعدَّل حد الطلب فقط للأصناف التالية ({ltr(len(changes))} صنف):\n{body}\n\n"
@@ -518,9 +581,9 @@ class ReorderListDialog(DocumentTableDialog):
             self.notice.show_message(str(error))
             return
         done = f"تم اعتماد حد الطلب لـ {ltr(len(changes))} صنف"
-        if not self.reload_keep_edits(prefix=f"{done}، لكن تعذر تحديث القائمة"):
-            return
-        self.notice.show_message(" ".join(part for part in (done + ".", self.notice.text()) if part))
+        if not self.reload_keep_edits(failure_prefix=f"{done}، لكن تعذر تحديث القائمة"):
+            return                       # the stale notice already carries the real reason
+        self.notice.show_message(" ".join(part for part in (done + ".", self.notice.text()) if part), "success")
 
     def refresh_compare(self, *_args):
         index = self.view.currentIndex()
@@ -535,8 +598,8 @@ class ReorderListDialog(DocumentTableDialog):
 
     @staticmethod
     def stockouts(sources):
-        """Days until each item runs out, only where the plan has a trusted answer; absent means not known."""
-        return {s.item_id: s.stockout_days for s in sources if s.stockout_days is not None}
+        """Days until each item runs out; None where no trusted speed says, which is never read as a date."""
+        return {s.item_id: s.stockout_days for s in sources}
 
     def compare_offers(self):
         """Open the existing advisory comparison for the selected item at this list's reference date.
@@ -545,17 +608,11 @@ class ReorderListDialog(DocumentTableDialog):
         """
         self.editor.finish()
         index = self.view.currentIndex()
-        if self.stale or not index.isValid():
+        if not index.isValid() or not self.check_current() or not self.offers_visible:
             return
         row = self.model.rows[index.row()]
-        try:
-            found = supplier_offers.offers_for_item(self.session.con, self.session.user, row[0], state="offered",
-                                                    today=self.end)
-        except (ValueError, DatabaseFailure) as error:
-            self.notice.show_message(str(error))
-            return
+        found = self.eligible_offers([row[0]], "لهذا الصنف")
         if not found:
-            self.notice.show_message("لا توجد عروض سارية لهذا الصنف في تاريخ المرجع")
             return
         from morv.ui.rfq_decision import DecisionDialog
         dialog = DecisionDialog(self.session, found, self, advisory=True, reference_date=self.end,
@@ -566,24 +623,33 @@ class ReorderListDialog(DocumentTableDialog):
         finally:
             dialog.deleteLater()
 
+    def eligible_offers(self, item_ids, subject):
+        """Offers fit for the advisory comparison at the list's date; excluded ones are named with the reason."""
+        try:
+            found, excluded = supplier_offers.comparison_offers(self.session.con, self.session.user, item_ids,
+                                                                today=self.end)
+        except (ValueError, DatabaseFailure) as error:
+            self.notice.show_message(str(error))
+            return []
+        if excluded:
+            self.notice.show_message("استُبعد من المقارنة: " + "؛ ".join(
+                f"{e.supplier} (عرض {ltr(e.offer_id)}) — {e.reason}" for e in excluded), "warn")
+        if not found:
+            if not excluded:
+                self.notice.show_message(f"لا توجد عروض سارية {subject} في تاريخ المرجع")
+            return []
+        return found
+
     def compare_basket(self):
         """Compare every ticked line as one basket in the existing advisory engine; nothing is written."""
         self.editor.finish()
-        if self.stale:
+        if not self.check_current() or not self.offers_visible:
             return
         lines = self.basket()
         if not lines:
             return
-        found = set()
-        try:
-            for item_id, _name, _qty, _source in lines:
-                found.update(supplier_offers.offers_for_item(self.session.con, self.session.user, item_id,
-                                                             state="offered", today=self.end))
-        except (ValueError, DatabaseFailure) as error:
-            self.notice.show_message(str(error))
-            return
+        found = self.eligible_offers([i for i, *_rest in lines], "لأصناف السلة")
         if not found:
-            self.notice.show_message("لا توجد عروض سارية لأصناف السلة في تاريخ المرجع")
             return
         from morv.ui.rfq_decision import DecisionDialog
         dialog = DecisionDialog(self.session, found, self, advisory=True, reference_date=self.end,
@@ -614,14 +680,19 @@ class ReorderListDialog(DocumentTableDialog):
         if self.stale:
             self.notice.show_message("القائمة غير محدّثة؛ حدّثها قبل إنشاء الطلب")
             return
+        if not self.check_current() or not self.can_create:
+            return
         lines = self.model.selected_lines()
         if not lines:
             self.notice.show_message("حدد صنفًا واحدًا على الأقل بكمية مطلوبة")
             return
+        if not self.confirm_items_available(lines):
+            return
         self._creating = True
         try:
             note = f"من قائمة الشراء المقترحة: بيع {self.days} يومًا وتغطية {self.cover_days} يومًا"
-            dialog = PurchaseRequestDialog(self.session, parent=self, preset=Preset(lines, note))
+            dialog = PurchaseRequestDialog(self.session, parent=self, preset=Preset(
+                lines, note, tuple((i, self.model_name(i)) for i, _q in lines)))
             try:
                 if dialog.exec() == PurchaseRequestDialog.DialogCode.Accepted:
                     self.saved = dialog.saved
@@ -634,19 +705,50 @@ class ReorderListDialog(DocumentTableDialog):
         if self.saved is not None:
             self.accept()
 
+    def confirm_items_available(self, lines) -> bool:
+        """Every chosen item must still exist and be active; the affected ones are named, never skipped.
+
+        The list is refreshed (their edits are parked, not lost) and the user reviews the selection again.
+        """
+        try:
+            gone = [(i, name) for i, name in ((i, self.model_name(i)) for i, _q in lines)
+                    if not requests.needs(self.session.con, self.session.user, i)]
+        except (requests.RequestError, DatabaseFailure) as error:
+            self.notice.show_message(f"تعذر التحقق من الأصناف المختارة: {error}")
+            return False
+        if not gone:
+            return True
+        names = "؛ ".join(name for _i, name in gone)
+        self.reload_keep_edits()
+        self.notice.show_message(f"لم يعد متاحًا للطلب (غير موجود أو غير نشط): {names}. "
+                                 "راجع الاختيار ثم أنشئ الطلب من جديد.", "warn")
+        return False
+
+    def model_name(self, item_id) -> str:
+        return next((r[R_ITEM] for r in self.model.rows if r[0] == item_id), str(item_id))
+
     def _take_back(self, dialog):
-        """Quantities and selections changed in the request dialog stay in this list after a cancel."""
+        """After a cancel, the request dialog's quantities and ticks return to the list, each on its own.
+
+        A typed quantity is kept even on an unticked row or a row that had none; an item removed there is unticked.
+        """
         taken = {row[0]: row[5] for row in dialog.model.rows}
         for position, row in enumerate(self.model.rows):
-            if row[0] not in taken or not row[R_QTY] or row[0] in self.model.hidden_ids:
+            item = row[0]
+            if item in self.model.hidden_ids:
                 continue
-            if row[0] not in dialog.model.checked_ids:
-                self.model.checked_ids.discard(row[0])
-                continue
-            self.model.checked_ids.add(row[0])
-            if taken[row[0]] != row[R_QTY]:
-                self.model.setData(self.model.index(position, C_QTY), taken[row[0]])
-        self.model.dataChanged.emit(self.model.index(0, 0), self.model.index(len(self.model.rows) - 1, 0))
+            if item in taken and taken[item] and taken[item] != row[R_QTY]:
+                self.model.rows[position] = (*row[:R_QTY], taken[item], *row[R_QTY + 1:])
+                self.model.edited_ids.add(item)
+            ticked = item in taken and item in dialog.model.checked_ids
+            if ticked and self.model.rows[position][R_QTY]:
+                self.model.checked_ids.add(item)
+            else:
+                self.model.checked_ids.discard(item)
+        if self.model.rows:
+            self.model.dataChanged.emit(self.model.index(0, 0),
+                                        self.model.index(len(self.model.rows) - 1, self.model.columnCount() - 1))
+        self.refresh_create()
 
 
 def open_reorder_list(session, parent=None):
