@@ -26,6 +26,7 @@ class OfferPrice:
     unit_price: int | None
     basis: str
     expires_on: str
+    lead_days: int | None = None             # the supplier's own delivery days when the offer states them
 
 
 @dataclass(frozen=True)
@@ -86,8 +87,9 @@ def _offers(con, by, item_id: int, end: str) -> tuple[OfferPrice, ...]:
         price = decode_line(data).unit_price
         old = best.get(offer_id)
         if old is None or (price is not None and (old.unit_price is None or price < old.unit_price)):
-            best[offer_id] = OfferPrice(offer_id, supplier, price, rfq_prices.BASIS[decode_terms(terms).price_mode],
-                                        expires_on)
+            decoded = decode_terms(terms)
+            best[offer_id] = OfferPrice(offer_id, supplier, price, rfq_prices.BASIS[decoded.price_mode], expires_on,
+                                        decoded.lead_days)
     return tuple(sorted(best.values(), key=lambda o: (o.unit_price is None, o.unit_price or 0, o.offer_id)))
 
 
@@ -118,14 +120,17 @@ def build(con, by, *, days: int = DEFAULT_DAYS, cover_days: int = DEFAULT_COVER_
             lead, safety = reorder_settings.resolve(general, own.get(item_id))
             avail = reorder_plan.available_days(flow.opening.get(item_id, 0), flow.events.get(item_id, []), start, days)
             smart = reorder_plan.plan(known, min_qty, flow.sound_net(item_id), avail, days, cover_days, lead, safety)
-            ready = (known is not None and smart.speed_per_day is not None and lead is not None
-                     and safety is not None)
+            # The smart plan is used when it has what it needs: a trusted speed with both supply values set, or an
+            # untrusted speed (a new item) where it falls back to the approved minimum instead of the old rule,
+            # whose speed is diluted by the days the item was not yet available.
+            ready = known is not None and smart.priority != reorder_plan.UNSURE and (
+                smart.speed_per_day is None or (lead is not None and safety is not None))
             legacy = reorder_plan.suggest(known, min_qty, sold.get(item_id, 0), days, cover_days)
             if item_id in shortages:
                 chosen = smart if ready else None
                 priority = smart.priority if ready else _legacy_priority(known)
-            elif ready and smart.priority in (reorder_plan.URGENT, reorder_plan.NEAR) and (smart.qty or 0) > 0:
-                chosen, priority = smart, smart.priority                   # above the minimum but running out soon
+            elif ready and (smart.qty or 0) > 0:
+                chosen, priority = smart, smart.priority          # above the minimum but short of the cover target
             else:
                 continue
             offers = _offers(con, by, item_id, end) if offers_visible else ()
@@ -134,7 +139,8 @@ def build(con, by, *, days: int = DEFAULT_DAYS, cover_days: int = DEFAULT_COVER_
                       chosen.qty if chosen else legacy.qty, priority, chosen, flow.sound_net(item_id),
                       smart.suggested_min, kind, brand)
             (rows if item_id in shortages else risk).append(row)
-        risk.sort(key=lambda r: (reorder_plan.PRIORITIES.index(r.priority), r.plan.days_left or 0, r.code))
+        risk.sort(key=lambda r: (reorder_plan.PRIORITIES.index(r.priority), r.plan.days_left is None,
+                                 r.plan.days_left or 0, r.code))
     return ReorderList(start, end, days, cover_days, offers_visible, tuple(rows + risk))
 
 
@@ -166,6 +172,8 @@ def approve_minimums(con, by, changes) -> int:
         seen.add(item_id)
     with transaction(con):
         users.require(con, by, "items.manage", MinimumChangeError)
+        if not users.is_active_manager(con, by):
+            raise MinimumChangeError("اعتماد حد الطلب للمدير فقط")
         for item_id, seen_min, _new in changes:
             row = con.execute("SELECT code, min_qty, active FROM items WHERE id=?", (item_id,)).fetchone()
             if row is None or not row[2]:

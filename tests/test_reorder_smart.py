@@ -66,7 +66,7 @@ class ListTest(SmartBase):
     def test_per_item_override_beats_the_general_setting_and_zero_is_a_value(self):
         reorder_settings.set_general(self.con, self.admin, 10, 5)
         reorder_settings.set_item(self.con, self.admin, self.a, 0, 0)
-        self.assertIsNone(self.row(self.build(), self.a))               # lead 0: it lasts 6 days, no longer late
+        self.assertNotEqual(self.row(self.build(), self.a).priority, rp.URGENT)    # lead 0: 6 days left, not late
         reorder_settings.set_item(self.con, self.admin, self.a, None, None)
         self.assertIsNotNone(self.row(self.build(), self.a))            # the override is cleared: general applies
 
@@ -220,3 +220,62 @@ class DefectiveDemandTest(Stage1Base):
         self.assertEqual((flow.sold[self.tire], flow.returned[self.tire], flow.sound_net(self.tire)), (10, 2, 8))
         self.assertEqual(accounting, 7)                                         # 12 sold less 5 returned: a different number
         self.assertEqual({t: self.con.execute(f"SELECT * FROM {t} ORDER BY 1").fetchall() for t in before}, before)
+
+
+class ReviewFindingsTest(NrvBase):
+    """Review findings: normal items short of the cover target, new items, manager-only and lowered minimums."""
+
+    def setUp(self):
+        super().setUp()
+        self.con.execute("UPDATE items SET min_qty=0 WHERE id=?", (self.tire,))
+
+    def build(self, **kw):
+        return reorder_list.build(self.con, self.admin, today=TODAY, **kw)
+
+    def test_a_normal_item_short_of_the_cover_target_is_listed_with_its_quantity(self):
+        item = self.item("N-1")                                  # 70 left, 2 a day, 60 days of cover wanted
+        self.buy(item, 130, 100000, "2024", "find-buy-n", day="2026-09-01")
+        self.sell(60, "find-sale-n", day="2026-11-20", item=item)
+        reorder_settings.set_general(self.con, self.admin, 5, 2)
+        row = next((r for r in self.build(cover_days=60).rows if r.item_id == item), None)
+        self.assertIsNotNone(row)
+        self.assertEqual((row.on_hand, row.priority, row.qty), (70, rp.NORMAL, 50))
+
+    def test_a_new_item_with_few_available_days_uses_its_approved_minimum_not_the_old_rule(self):
+        item = self.item("W-1")                                  # received 3 days before the end: speed untrusted
+        self.buy(item, 10, 100000, "2124", "find-buy-w", day="2026-11-28")
+        self.sell(6, "find-sale-w", day="2026-11-30", item=item)
+        self.con.execute("UPDATE items SET min_qty=10 WHERE id=?", (item,))
+        row = next(r for r in self.build().rows if r.item_id == item)
+        self.assertEqual((row.on_hand, row.qty, row.plan.speed_per_day), (4, 6, None))
+        self.assertEqual((row.priority, row.plan.effective_min), (rp.NEAR, 10))
+
+    def test_only_a_manager_can_approve_minimums(self):
+        item = self.item("M-1")
+        self.con.execute("UPDATE items SET min_qty=5 WHERE id=?", (item,))
+        clerk = self.user("clerkone", perms=("items.manage", "purchases.requests.view"))
+        with self.assertRaises(reorder_list.MinimumChangeError):
+            reorder_list.approve_minimums(self.con, clerk, [(item, 5, 9)])
+        self.assertEqual(self.con.execute("SELECT min_qty FROM items WHERE id=?", (item,)).fetchone()[0], 5)
+
+    def test_a_lower_minimum_can_be_approved_and_is_audited(self):
+        item = self.item("L-1")
+        self.con.execute("UPDATE items SET min_qty=40 WHERE id=?", (item,))
+        self.assertEqual(reorder_list.approve_minimums(self.con, self.admin, [(item, 40, 12)]), 1)
+        self.assertEqual(self.con.execute("SELECT min_qty FROM items WHERE id=?", (item,)).fetchone()[0], 12)
+        self.assertIn("40 → 12", self.con.execute("SELECT detail FROM audit_log WHERE action='item.min_qty'").fetchone()[0])
+
+    def test_the_offer_lead_days_are_read_with_the_offer(self):
+        from datetime import date, timedelta
+        from morv.core.rfq import QuoteLine, QuoteTerms
+        from morv.infra import rfq
+        item = self.item("O-1")
+        self.buy(item, 5, 100000, "2024", "find-buy-o", day="2026-09-01")
+        self.con.execute("UPDATE items SET min_qty=9 WHERE id=?", (item,))
+        today = date.today()
+        rfq.save_quote(self.con, self.admin, request_key="find-offer-0001", rfq_revision_id=None,
+                       supplier_id=self.sup, reference="REF-F", issued=today.isoformat(),
+                       expires=(today + timedelta(days=10)).isoformat(), terms=QuoteTerms(price_mode="none", lead_days=14),
+                       lines=(QuoteLine(None, "lead-find", 10, 11000, offered_item_id=item, dot="2324"),))
+        row = next(r for r in reorder_list.build(self.con, self.admin, today=today.isoformat()).rows if r.item_id == item)
+        self.assertEqual([o.lead_days for o in row.offers], [14])

@@ -105,6 +105,7 @@ class SmartListUiTest(NrvBase):
 
     def test_approving_the_suggested_minimum_changes_only_min_qty_and_is_audited(self):
         dlg = self.dialog()
+        dlg.model.setData(dlg.model.index(self.position(dlg, self.b), 0), 0, 10)       # only C is selected
         before = self.snapshot()
         cursor = self.con.execute("SELECT * FROM items WHERE id=?", (self.c,))
         names = [d[0] for d in cursor.description]
@@ -300,3 +301,15 @@ class SmartListUiTest(NrvBase):
         self.assertIsNone(dlg.saved)
         self.assertEqual(self.con.execute("SELECT count(*) FROM purchase_requests").fetchone()[0], 0)
         self.assertEqual(self.rows(dlg)[self.c][ui.R_QTY], 31)
+
+    def test_a_non_manager_with_the_items_right_gets_no_approval_button_and_cannot_approve(self):
+        dlg = self.dialog(self.limited_session("itemsonly", ("items.manage", "purchases.requests.view")))
+        self.assertTrue(dlg.approve_btn.isHidden())
+        with patch.object(dlg, "confirm", return_value=True):
+            dlg.approve_minimums()
+        self.assertEqual(self.minimum(self.c), 10)
+
+    def test_a_lower_suggested_minimum_is_offered_for_approval(self):
+        dlg = self.dialog()
+        lowered = [c for c in dlg.model.suggested_changes() if c[0] == self.b]
+        self.assertEqual(lowered[0][2:], (30, 0))             # B sells nothing, so the suggestion is below its minimum

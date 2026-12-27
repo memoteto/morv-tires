@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QComboBox, QHBoxLayout, QPushButton, QSpinBox, QWi
 from morv.core import item_kinds, reorder_plan
 from morv.core.money import fmt
 from morv.core.text import ltr
-from morv.infra import item_quick, purchase_requests as requests, reorder_list
+from morv.infra import item_quick, purchase_requests as requests, reorder_list, users
 from morv.infra.db.connection import DatabaseFailure
 from morv.ui import theme
 from morv.ui.adaptive_layout import AdaptiveFields
@@ -46,6 +46,7 @@ def offer_cell(row) -> str:
 
 def offer_lines(row) -> list[str]:
     lines = [f"{o.supplier} · {money(o.unit_price)} ({o.basis}) · ساري حتى {ltr(o.expires_on)}"
+             + ("" if o.lead_days is None else f" · توريد {ltr(o.lead_days)} يومًا")
              for o in row.offers[:MAX_OFFER_LINES]]
     if len(row.offers) > MAX_OFFER_LINES:
         lines.append(f"و{ltr(len(row.offers) - MAX_OFFER_LINES)} عروض أخرى سارية")
@@ -142,13 +143,13 @@ class ReorderModel(TupleModel):
         return tuple((r[R_ITEM], r[R_QTY]) for r in self.rows
                      if r[0] in self.checked_ids and r[R_QTY] and r[0] not in self.hidden_ids)
 
-    def raised_minimums(self):
-        """Selected visible rows whose suggested minimum is above the approved one: (id, name, seen, new)."""
+    def suggested_changes(self):
+        """Selected visible rows whose suggested minimum differs from the approved one: (id, name, seen, new)."""
         found = []
         for r in self.rows:
             suggested = r[R_SOURCE].suggested_min
             if (r[0] in self.checked_ids and r[0] not in self.hidden_ids and suggested is not None
-                    and suggested > r[R_MIN]):
+                    and suggested != r[R_MIN]):
                 found.append((r[0], r[R_ITEM], r[R_MIN], suggested))
         return tuple(found)
 
@@ -242,7 +243,8 @@ class ReorderListDialog(DocumentTableDialog):
         self.supply_btn.setAutoDefault(False)
         self.approve_btn.clicked.connect(self.approve_minimums)
         self.supply_btn.clicked.connect(self.edit_supply)
-        self.approve_btn.setVisible(session.can("items.manage"))
+        self.can_approve = session.can("items.manage") and users.is_active_manager(session.con, session.user)
+        self.approve_btn.setVisible(self.can_approve)
         self.supply_btn.setVisible(session.can("settings.edit") or session.can("items.manage"))
         self.add_footer_widget(self.supply_btn, trailing=True)
         self.add_footer_widget(self.approve_btn, trailing=True)
@@ -416,7 +418,7 @@ class ReorderListDialog(DocumentTableDialog):
     def refresh_create(self, *_args):
         if self.create_btn is not None:
             self.create_btn.setEnabled(bool(self.model.selected_lines()) and self.saved is None)
-        self.approve_btn.setEnabled(bool(self.model.raised_minimums()))
+        self.approve_btn.setEnabled(bool(self.model.suggested_changes()))
 
     def confirm(self, text, yes_text="اعتماد") -> bool:
         dialog = Confirm("قائمة الشراء المقترحة", text, self, yes_text=yes_text)
@@ -426,10 +428,10 @@ class ReorderListDialog(DocumentTableDialog):
             dialog.deleteLater()
 
     def approve_minimums(self):
-        """Raise only `min_qty` of the selected visible rows to the suggested minimum, after a preview."""
+        """Set only `min_qty` of the selected visible rows to the suggested minimum, after a preview."""
         self.editor.finish()
-        changes = self.model.raised_minimums()
-        if not changes or not self.session.can("items.manage"):
+        changes = self.model.suggested_changes()
+        if not changes or not self.can_approve:
             return
         body = "\n".join(f"• {name}: {ltr(old)} ← {ltr(new)}" for _i, name, old, new in changes)
         if not self.confirm(f"سيُعدَّل حد الطلب فقط للأصناف التالية ({ltr(len(changes))} صنف):\n{body}\n\n"
