@@ -341,7 +341,7 @@ class ReorderListDialog(DocumentTableDialog):
         self.refresh_create()
 
     def reload_keep_edits(self, *_args, prefix: str = "") -> bool:
-        """Rebuild the list keeping typed quantities and selections; an edited row that left the list is parked.
+        """Rebuild keeping typed quantities and selections; an edited row that left the list is parked.
 
         A parked quantity comes back if the item returns, and the user is told which items left the list.
         """
