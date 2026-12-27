@@ -534,20 +534,19 @@ def _capture_pos_old_battery(win, page, session, app, out, tag, report, screen_h
     try:
         page._add_row(item_id, kind, name)
         _settle(app)
-        if page.old_battery.isVisible():
-            raise RuntimeError("audit: the old-battery row must stay hidden until it is asked for")
-        page.old_battery.request()
-        page._place_old_goods_rows()
+        if page.old_rows:
+            raise RuntimeError("audit: an old-goods row must never exist until it is asked for")
+        old = page.add_old_row("battery")
         _settle(app)
-        if page.old_battery.isHidden() or not page.old_battery.isVisible():
+        if old is None or not old.isVisible():
             raise RuntimeError("audit: old-battery row is not shown under the battery line")
         _capture_checked(win, app, out, f"page_pos_old_battery_empty_{tag}", report)
-        page.old_battery.qty.setText("2")
-        page.old_battery.unit_value.setText("150")
-        page.old_battery.description.setText("بطارية قديمة 65 أمبير")
+        old.qty.setText("2")
+        old.unit_value.setText("150")
+        old.description.setText("بطارية قديمة 65 أمبير")
         _settle(app)
         _capture_checked(win, app, out, f"page_pos_old_battery_filled_{tag}", report)
-        page.old_battery.clear()
+        old.clear_btn.click()
         dlg = ForgottenOldBatteryDialog(win)
         try:
             dlg.show()
@@ -565,39 +564,30 @@ def _capture_pos_old_battery(win, page, session, app, out, tag, report, screen_h
 
 
 def _capture_pos_trade_in(win, page, session, app, out, tag, report, screen_h):
-    """Capture the POS old-goods control, valuation dialog and seeded stock."""
+    """Capture the POS invoice with a battery and a tire received as table rows, and seed old-goods stock."""
     from morv.core.old_goods import TradeIn
     from morv.core.sales_rules import Payment
     from morv.infra import sales, settings
     from morv.infra.sales import SaleLineIn
-    from morv.ui.trade_in_dialog import TradeInDialog
 
     if page._rows:
         raise RuntimeError("audit: POS trade-in requires an empty audit draft")
     item_id, kind, name = _audit_accessory(session.con, session.user)
-    items = [TradeIn("battery", "بطارية قديمة 65 أمبير", 1, 20000)]
     try:
         page._add_row(item_id, kind, name)
         row = page._rows[-1]
         row["qty_spin"].setValue(2)
         row["qty_spin"].editingFinished.emit()
         _settle(app)
-        page.trade_in.items = items
-        page.trade_in.refresh()
+        for category, text, value in (("battery", "بطارية قديمة 65 أمبير", "200"), ("tire", "إطار قديم", "100")):
+            old = page.add_old_row(category)
+            old.description.setText(text)
+            old.unit_value.setText(value)
         page._refresh_change()
         _settle(app)
-        if page.trade_in.isHidden() or not page.trade_in.edit_btn.isVisible():
-            raise RuntimeError("audit: old-goods row or its edit button is hidden")
+        if len(page.old_rows) != 2 or not all(r.isVisible() for r in page.old_rows):
+            raise RuntimeError("audit: old-goods rows are hidden")
         _capture_checked(win, app, out, f"page_pos_trade_in_{tag}", report)
-        dlg = TradeInDialog(180000, items, win)
-        try:
-            dlg.show()
-            _settle(app)
-            _capture_checked(dlg, app, out, f"dlg_trade_in_{tag}", report, dialog=True, screen_h=screen_h)
-        finally:
-            dlg.close()
-            dlg.deleteLater()
-            _settle(app)
     finally:
         page._reset_after_post()
         _flush_deleted(app)

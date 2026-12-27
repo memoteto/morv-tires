@@ -79,10 +79,10 @@ def run_one(out: Path, size: tuple) -> dict:
                     page._add_row(battery[0], battery[1], battery[2], qty=1)
                     page._add_row(ids["service"][0][0], "service", ids["service"][0][1], qty=1)
                     if scene == "pos_old":
-                        page.old_battery.request()
-                        page.old_battery.qty.setText("2")
-                        page.old_battery.unit_value.setText("150")
-                        page.old_battery.description.setText("بطارية قديمة 65 أمبير")
+                        old = page.add_old_row("battery")
+                        old.qty.setText("2")
+                        old.unit_value.setText("150")
+                        old.description.setText("بطارية قديمة 65 أمبير")
             else:
                 win.go_key("purchases")
                 ui_audit._settle(app)

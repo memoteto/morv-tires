@@ -1,0 +1,141 @@
+"""Old goods have one path: rows of the items table. Old drafts convert into them without loss or duplication."""
+import copy
+from unittest import mock
+
+from morv.infra import drafts
+from morv.ui import pos_drafts
+from morv.ui.draft_ui import DraftPayloadError
+from tests.draft_fixture import ShopFixture, posted_signature
+from tests.qt_app import require_qt
+
+TRADE_ROWS = "SELECT category, qty, value, description FROM sale_trade_ins ORDER BY line_no"
+
+
+def shown(page):
+    return [(r.category, r.description.text(), r.qty.text(), r.unit_value.text()) for r in page.old_rows]
+
+
+@require_qt()
+class OldGoodsSinglePathTest(ShopFixture):
+    def invoice(self, page):
+        self.add(page, "tire", 2)
+        self.assertEqual(page.total_minor(), 300000)
+
+    def legacy(self, page):
+        """What a draft saved before the unification held: dialog lines plus the two fixed rows."""
+        payload = copy.deepcopy(pos_drafts.capture(page))
+        payload["old"] = {
+            "items": [{"category": "battery", "description": "بطارية قديمة", "qty": 2, "value": 20000},
+                      {"category": "tire", "description": "إطار 205", "qty": 3, "value": 1001}],
+            "battery": {"description": "", "qty": "1", "unit": ""},
+            "tire": {"description": "إطار صف", "qty": "2", "unit": "7.50"}}
+        return payload
+
+    def test_the_old_dialog_and_card_no_longer_exist(self):
+        from morv.ui import trade_in_dialog
+        self.assertFalse({"TradeInControl", "TradeInDialog"} & set(vars(trade_in_dialog)))
+        page = self.page()
+        self.assertEqual(page.old_rows, [])
+        self.assertFalse(hasattr(page, "trade_in"))
+        self.assertFalse(hasattr(page, "old_battery") or hasattr(page, "old_tire"))
+
+    def test_both_entries_end_in_rows_of_the_items_table_and_never_stack_empty_rows(self):
+        page = self.page()
+        self.add(page, "battery", 1)
+        page.item_search.extra[2]()                                        # the search action
+        with mock.patch("morv.ui.pos_page.ask_forgotten_old_battery", return_value="register"):
+            page.post()                                                    # the forgotten-battery answer
+        self.assertEqual(len(page.old_rows), 1)                            # the waiting empty row was reused
+        row = page.old_rows[0]
+        self.assertIs(row.parentWidget(), page._line_table)
+        self.assertGreaterEqual(page._rows_container.indexOf(row), 0)
+        self.assertIsNone(page.posted)
+        row.unit_value.setText("100")
+        page.item_search.extra[2]()                                        # a filled row: the next request adds another
+        self.assertEqual(len(page.old_rows), 2)
+
+    def test_rows_round_trip_through_a_draft_without_loss_or_duplication(self):
+        page = self.page()
+        self.fill_rich(page)
+        before = shown(page)
+        self.assertEqual([r[0] for r in before], ["battery", "tire"])
+        original = pos_drafts.capture(page)
+        self.assertTrue(page.drafts.suspend())
+        self.assertEqual(page.old_rows, [])
+        draft = drafts.list_mine(self.con, self.admin, "sale")[0]
+        self.assertTrue(page.drafts.resume(draft.id))
+        self.assertEqual(shown(page), before)
+        self.assertEqual(pos_drafts.capture(page), original)
+        pos_drafts.restore(page, original)                                 # restoring again never doubles the rows
+        pos_drafts.restore(page, original)
+        self.assertEqual(shown(page), before)
+
+    def test_an_old_draft_converts_into_rows_keeping_every_value(self):
+        page = self.page()
+        self.invoice(page)
+        pos_drafts.restore(page, self.legacy(page))
+        self.assertEqual([(i.category, i.qty, i.value) for i in page._old_row_items()],
+                         [("battery", 2, 20000), ("tire", 1, 1001), ("tire", 2, 1500)])
+        self.assertEqual(page._old_value(), 22501)
+        self.assertEqual(page.old_rows[1].description.text(), "إطار 205 × 3")  # an odd total stays exact, count kept
+        again = pos_drafts.capture(page)
+        self.assertIn("rows", again["old"])
+        self.assertNotIn("items", again["old"])                            # saved again in the one shape
+
+    def test_an_old_draft_posts_exactly_what_the_same_rows_post(self):
+        baseline = self.clone_db()
+        from morv.ui.pos_page import PosPage
+        from morv.ui.session import Session
+        from morv.ui.widgets import dispose
+        from morv.infra import users
+        other = PosPage(Session(baseline, users.get_user(baseline, self.admin.id)))
+        self.addCleanup(dispose, other, self.app)
+        other.show()
+        self.invoice(other)
+        for category, text, qty, unit in (("battery", "بطارية قديمة", "2", "100.00"), ("tire", "إطار 205 × 3", "1", "10.01"),
+                                          ("tire", "إطار صف", "2", "7.50")):
+            row = other.add_old_row(category)
+            row.description.setText(text)
+            row.qty.setText(qty)
+            row.unit_value.setText(unit)
+        other.pay1_received.setText("2774.99")
+        other.post()
+        self.assertIsNotNone(other.posted, other.notice.text())
+        expected = (posted_signature(baseline), baseline.execute(TRADE_ROWS).fetchall())
+
+        page = self.page()
+        self.invoice(page)
+        pos_drafts.restore(page, self.legacy(page))
+        page.pay1_received.setText("2774.99")
+        page.post()
+        self.assertIsNotNone(page.posted, page.notice.text())
+        self.assertEqual((posted_signature(self.con), self.con.execute(TRADE_ROWS).fetchall()), expected)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM sale_trade_ins").fetchone()[0], 3)   # none received twice
+        self.assertEqual(page.old_rows, [])
+
+    def test_an_unreadable_old_draft_is_refused_whole_before_any_widget_changes(self):
+        page = self.page()
+        self.invoice(page)
+        payload = self.legacy(page)
+        payload["old"]["items"][0]["category"] = "spare"
+        too_many = self.legacy(page)
+        too_many["old"]["items"] = too_many["old"]["items"] * 3
+        for bad in (payload, too_many):
+            with self.assertRaises(DraftPayloadError):
+                pos_drafts.restore(page, bad)
+            self.assertEqual(page.old_rows, [])
+            self.assertEqual(len(page._rows), 1)
+
+    def test_the_summary_states_the_value_received_and_what_is_still_due(self):
+        page = self.page()
+        self.invoice(page)
+        page.show()
+        self.assertTrue(page.old_row.isHidden() and page.old_due_row.isHidden())
+        row = page.request_old_row("tire")
+        self.assertTrue(page.old_row.isHidden())                           # an empty row states nothing
+        row.unit_value.setText("250")
+        self.assertFalse(page.old_row.isHidden())
+        self.assertIn("250.00", page.old_value_label.text())
+        self.assertIn("2,750.00", page.old_due_label.text())
+        row.clear_btn.click()
+        self.assertTrue(page.old_row.isHidden() and page.old_due_row.isHidden())
