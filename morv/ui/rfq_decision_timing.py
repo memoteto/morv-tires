@@ -23,7 +23,10 @@ class TimingMixin:
         rows = [(index, rp.offer_timing(self.data.offers[index].terms.lead_days,
                                         [self.stockout_days.get(item) for item in items]))
                 for index, items in sorted(self.plan_offer_items(plan).items())]
-        return rows, rp.worst(t for _, t in rows)
+        verdict = rp.worst(t for _, t in rows)
+        if verdict is not None and verdict.kind == rp.IN_TIME and any(t.kind == rp.NO_DEADLINE for _, t in rows):
+            verdict = rp.Timing(rp.UNCONFIRMED, verdict.lead_days, verdict.days_left, verdict.gap)
+        return rows, verdict
 
     def timing_lines(self, plan, label: str) -> list[tuple[str, rp.Timing]]:
         """One sentence per offer of the plan; a single-supplier plan and a split plan are read the same way."""
@@ -54,6 +57,11 @@ class TimingMixin:
         subject_rows, verdict = self.plan_timing(subject)
         for text, timing in self.timing_lines(subject, label):
             (info if timing.kind == rp.IN_TIME else warnings).append(text)
+        if any(t.kind != rp.NO_DEADLINE for _i, t in subject_rows):      # a dated offer next to one without data
+            for index, timing in subject_rows:
+                if timing.kind == rp.NO_DEADLINE:
+                    warnings.append(f"{label}{self.data.offers[index].name}: لا توجد بيانات نفاد موثوقة لأصنافه؛ "
+                                    "لا حكم مؤكد على وصوله")
         if verdict is not None and verdict.kind in (rp.LATE, rp.LEAD_MISSING, rp.UNCONFIRMED):
             confirmed = [r for r in complete
                          if (w := self.plan_timing(r.plan)[1]) is not None and w.kind == rp.IN_TIME]

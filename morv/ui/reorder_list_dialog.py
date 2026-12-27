@@ -223,9 +223,8 @@ class ReorderListDialog(DocumentTableDialog):
                             (self.sort, "الترتيب")):
             combo.setAccessibleName(name)
             combo.setToolTip(name)
-            if combo is not self.supplier_filter or offers_visible:
-                bar_row.addWidget(combo, 1)
-            else:
+            bar_row.addWidget(combo, 1)                # always parented, so a later grant never makes a stray window
+            if combo is self.supplier_filter and not offers_visible:
                 combo.hide()
         self.body.addWidget(bar)
         self.summary = muted("")
@@ -563,7 +562,7 @@ class ReorderListDialog(DocumentTableDialog):
         """Set only `min_qty` of the selected visible rows to the suggested minimum, after a preview."""
         self.editor.finish()
         changes = self.model.suggested_changes()
-        if not changes or not self.can_approve or self.stale or not self.check_current():
+        if self.stale or not self.check_current() or not changes or not self.can_approve:
             return
         too_big = [name for _i, name, _old, new in changes if new > items.MAX_MIN_QTY]
         if too_big:                  # never lower a suggestion silently to the card's limit
@@ -583,7 +582,8 @@ class ReorderListDialog(DocumentTableDialog):
         done = f"تم اعتماد حد الطلب لـ {ltr(len(changes))} صنف"
         if not self.reload_keep_edits(failure_prefix=f"{done}، لكن تعذر تحديث القائمة"):
             return                       # the stale notice already carries the real reason
-        self.notice.show_message(" ".join(part for part in (done + ".", self.notice.text()) if part), "success")
+        parked = self.notice.text()
+        self.notice.show_message(" ".join(part for part in (done + ".", parked) if part), "warn" if parked else "success")
 
     def refresh_compare(self, *_args):
         index = self.view.currentIndex()
@@ -693,11 +693,12 @@ class ReorderListDialog(DocumentTableDialog):
             note = f"من قائمة الشراء المقترحة: بيع {self.days} يومًا وتغطية {self.cover_days} يومًا"
             dialog = PurchaseRequestDialog(self.session, parent=self, preset=Preset(
                 lines, note, tuple((i, self.model_name(i)) for i, _q in lines)))
+            opened_with = {row[0]: row[5] for row in dialog.model.rows}
             try:
                 if dialog.exec() == PurchaseRequestDialog.DialogCode.Accepted:
                     self.saved = dialog.saved
                 else:
-                    self._take_back(dialog)
+                    self._take_back(dialog, {i for i, _q in lines}, opened_with)
             finally:
                 dialog.deleteLater()
         finally:
@@ -719,23 +720,30 @@ class ReorderListDialog(DocumentTableDialog):
         if not gone:
             return True
         names = "؛ ".join(name for _i, name in gone)
-        self.reload_keep_edits()
+        refreshed = self.reload_keep_edits()
+        reason = "" if refreshed else f" تعذر تحديث القائمة: {self.last_error}."
         self.notice.show_message(f"لم يعد متاحًا للطلب (غير موجود أو غير نشط): {names}. "
-                                 "راجع الاختيار ثم أنشئ الطلب من جديد.", "warn")
+                                 f"راجع الاختيار ثم أنشئ الطلب من جديد.{reason}", "warn")
         return False
 
     def model_name(self, item_id) -> str:
         return next((r[R_ITEM] for r in self.model.rows if r[0] == item_id), str(item_id))
 
-    def _take_back(self, dialog):
+    def _take_back(self, dialog, preset_ids, opened_with):
         """After a cancel, the request dialog's quantities and ticks return to the list, each on its own.
 
         A typed quantity is kept even on an unticked row or a row that had none; an item removed there is unticked.
+        The dialog's other shortage rows return only a quantity the user really changed there; ticks stay as they were.
         """
         taken = {row[0]: row[5] for row in dialog.model.rows}
         for position, row in enumerate(self.model.rows):
             item = row[0]
             if item in self.model.hidden_ids:
+                continue
+            if item not in preset_ids:
+                if taken.get(item) and taken[item] != opened_with.get(item) and taken[item] != row[R_QTY]:
+                    self.model.rows[position] = (*row[:R_QTY], taken[item], *row[R_QTY + 1:])
+                    self.model.edited_ids.add(item)
                 continue
             if item in taken and taken[item] and taken[item] != row[R_QTY]:
                 self.model.rows[position] = (*row[:R_QTY], taken[item], *row[R_QTY + 1:])

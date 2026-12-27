@@ -58,9 +58,11 @@ class AuditFixesUiTest(SmartUiBase):
         rows = window.plan_offer_items(window.plan)
         names = {window.data.offers[i].name.split(" · ")[0]: items_ for i, items_ in rows.items()}
         self.assertEqual(names, {"مورد بعيد": {self.b: 8}, "مورد قريب": {self.c: 40}})     # a split plan
-        self.assertEqual(window.timing_warnings, [])                 # the slow offer is not charged for item C
-        self.assertEqual(len(window.timing_info), 1)
+        self.assertEqual(len(window.timing_info), 1)                 # item C arrives in time from the near supplier
         self.assertIn("مورد قريب", window.timing_info[0])
+        text = "\n".join(window.timing_warnings)                     # the slow offer is not charged for item C, and
+        self.assertNotIn("بعد النفاد", text)                          # item B has no data: no confirmed verdict
+        self.assertRegex(text, "مورد بعيد.*لا توجد بيانات نفاد موثوقة")
 
     def test_a_split_plan_with_one_late_supplier_is_flagged_for_that_supplier_only(self):
         slow = self.supplier("مورد بطيء")
@@ -267,25 +269,27 @@ class AuditFixesUiTest(SmartUiBase):
     def test_a_minimum_changed_in_another_session_makes_the_list_stale_for_every_action(self):
         from morv.ui.rfq_decision import DecisionDialog
         self.quote(self.supplier("مورد"), "aud-stale-0001", [self.line(self.c, 95000)])
-        dlg = self.dialog()
-        reorder_list.approve_minimums(self.other_connection(), self.admin, [(self.c, 10, 40)])
-        with patch.object(dlg, "confirm", return_value=True) as ask, \
-                patch.object(DecisionDialog, "exec", autospec=True, return_value=0) as opened:
-            dlg.approve_minimums()
-            dlg.compare_offers()
-            dlg.compare_basket()
-        ask.assert_not_called()
-        opened.assert_not_called()
-        self.assertTrue(dlg.stale)
-        self.assertIn("جلسة أخرى", dlg.notice.text())
-        opened, run = self.request_run(lambda d: d.save())
-        with run:
-            dlg.create_request()
-        self.assertEqual(opened, [])
+        actions = {"approve": lambda d: d.approve_minimums(), "compare": lambda d: d.compare_offers(),
+                   "basket": lambda d: d.compare_basket(), "create": lambda d: d.create_request()}
+        for name, action in actions.items():
+            with self.subTest(name):
+                dlg = self.dialog()                                         # a fresh list per action
+                dlg.view.setCurrentIndex(dlg.model.index(self.position(dlg, self.c), 1))
+                self.con.execute("UPDATE items SET min_qty=min_qty+1 WHERE id=?", (self.c,))
+                self.assertFalse(dlg.stale)                                 # nothing noticed it yet
+                opened, run = self.request_run(lambda d: d.save())
+                with patch.object(dlg, "confirm", return_value=True) as ask, run, \
+                        patch.object(DecisionDialog, "exec", autospec=True, return_value=0) as compared:
+                    action(dlg)
+                ask.assert_not_called()
+                compared.assert_not_called()
+                self.assertEqual(opened, [])
+                self.assertTrue(dlg.stale)
+                self.assertIn("جلسة أخرى", dlg.notice.text())
+                self.assertFalse(dlg.create_btn.isEnabled() or dlg.approve_btn.isEnabled() or dlg.compare_btn.isEnabled())
+                self.assertTrue(dlg.reload_keep_edits())                    # refreshing makes it usable again
+                self.assertFalse(dlg.stale)
         self.assertEqual(self.con.execute("SELECT count(*) FROM purchase_requests").fetchone()[0], 0)
-        self.assertFalse(dlg.create_btn.isEnabled() or dlg.approve_btn.isEnabled() or dlg.compare_btn.isEnabled())
-        self.assertTrue(dlg.reload_keep_edits())                          # refreshing makes it usable again
-        self.assertFalse(dlg.stale)
 
     def test_a_supply_setting_changed_in_another_session_also_makes_the_list_stale(self):
         dlg = self.dialog()
@@ -383,6 +387,38 @@ class AuditFixesUiTest(SmartUiBase):
         self.cancel_with(dlg, change)
         self.assertEqual(self.rows(dlg)[self.b][ui.R_QTY], 9)
         self.assertNotIn(self.b, dlg.model.checked_ids)                                 # the tick is independent
+
+    def test_untouched_rows_keep_their_list_quantity_when_a_request_dialog_is_cancelled(self):
+        from morv.ui import reorder_list_dialog as ui
+        dlg = self.dialog()
+        dlg.model.setData(dlg.model.index(self.position(dlg, self.b), ui.C_QTY), 25)       # typed, then unticked
+        dlg.model.checked_ids.discard(self.b)
+        before = self.rows(dlg)[self.b][ui.R_QTY]
+        self.cancel_with(dlg, lambda d: None)                                               # only C was sent
+        self.assertEqual(self.rows(dlg)[self.b][ui.R_QTY], before)
+        self.assertNotIn(self.b, dlg.model.checked_ids)
+
+    def test_the_supplier_filter_is_never_a_stray_window_when_the_offers_right_arrives_later(self):
+        user = self.user("later", perms=("purchases.requests.view",))
+        from morv.ui.session import Session
+        dlg = self.dialog(Session(self.con, user))
+        self.assertFalse(dlg.offers_visible)
+        self.assertFalse(dlg.supplier_filter.isWindow())
+        for right in ("purchases.rfq.view", "items.cost_view", "purchases.post"):
+            users.set_permission(self.con, self.admin, user.id, right, True)
+        dlg.reload()
+        self.assertFalse(dlg.supplier_filter.isWindow())
+
+    def test_a_revoked_approval_right_is_found_before_the_confirmation_is_asked(self):
+        user = self.user("approver", role="manager", perms=("purchases.requests.view", "items.manage"))
+        from morv.ui.session import Session
+        dlg = self.dialog(Session(self.con, user))
+        if not dlg.can_approve:
+            self.skipTest("fixture user cannot approve on this build")
+        with patch.object(users, "is_active_manager", return_value=False), \
+                patch.object(dlg, "confirm", return_value=True) as ask:
+            dlg.approve_minimums()
+        ask.assert_not_called()
 
     # ---- 9. earlier requests are re-read before saving ----------------------------------------------------------------
 
@@ -495,7 +531,8 @@ class AuditFixesUiTest(SmartUiBase):
                          sorted([{self.c: 40}, {self.b: 8}], key=lambda d: sorted(d)))
         late = "\n".join(window.timing_warnings)                      # C runs out in 3.33 days, supplier one needs 14
         self.assertIn("مورد الإطارات", late)
-        self.assertNotIn("مورد المخزون", late)
+        self.assertNotRegex(late, "مورد المخزون.*بعد النفاد")        # B has no trusted stock-out date: no verdict at all
+        self.assertRegex(late, "مورد المخزون.*لا توجد بيانات نفاد موثوقة")
         self.assertEqual(self.snapshot(), before)
 
     def test_advisory_use_writes_nothing_to_stock_costs_journal_requests_awards_or_comparisons(self):
