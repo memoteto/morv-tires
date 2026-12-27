@@ -443,13 +443,8 @@ class ReorderListDialog(DocumentTableDialog):
         except (reorder_list.MinimumChangeError, DatabaseFailure) as error:
             self.notice.show_message(str(error))
             return
-        done = {item_id: new for item_id, _n, _o, new in changes}
-        for position, row in enumerate(self.model.rows):
-            if row[0] in done:
-                self.model.rows[position] = (*row[:R_MIN], done[row[0]], *row[R_MIN + 1:])
-        self.model.dataChanged.emit(self.model.index(0, C_MIN), self.model.index(len(self.model.rows) - 1, C_MIN))
-        self.refresh_create()
-        self.notice.show_message(f"تم اعتماد حد الطلب لـ {ltr(len(done))} صنف")
+        self.reload_keep_edits()          # need, reason and priority follow the new minimum; typed quantities stay
+        self.notice.show_message(f"تم اعتماد حد الطلب لـ {ltr(len(changes))} صنف")
 
     def edit_supply(self):
         self.editor.finish()

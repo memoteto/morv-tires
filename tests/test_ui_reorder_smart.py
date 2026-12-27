@@ -313,3 +313,26 @@ class SmartListUiTest(NrvBase):
         dlg = self.dialog()
         lowered = [c for c in dlg.model.suggested_changes() if c[0] == self.b]
         self.assertEqual(lowered[0][2:], (30, 0))             # B sells nothing, so the suggestion is below its minimum
+
+    def test_approving_a_lower_minimum_recalculates_the_need_reason_and_priority(self):
+        from morv.ui import reorder_list_dialog as ui
+        dlg = self.dialog()
+        self.assertEqual(self.rows(dlg)[self.b][ui.R_QTY], 10)                 # 20 on hand, minimum 30, no sales
+        dlg.model.setData(dlg.model.index(self.position(dlg, self.c), 0), 0, 10)     # only B is selected
+        with patch.object(dlg, "confirm", return_value=True):
+            dlg.approve_minimums()
+        self.assertEqual(self.minimum(self.b), 0)
+        left = self.rows(dlg).get(self.b)
+        self.assertTrue(left is None or not left[ui.R_QTY])                    # no stale quantity of 10 remains
+        self.assertNotIn((self.b, 10), dlg.model.selected_lines())
+        self.assertEqual(self.minimum(self.c), 10)
+
+    def test_approving_a_new_minimum_refreshes_the_shown_minimum_and_keeps_typed_quantities(self):
+        from morv.ui import reorder_list_dialog as ui
+        dlg = self.dialog()
+        dlg.model.setData(dlg.model.index(self.position(dlg, self.c), ui.C_QTY), 66)
+        with patch.object(dlg, "confirm", return_value=True):
+            dlg.approve_minimums()
+        row = self.rows(dlg)[self.c]
+        self.assertEqual(row[ui.R_MIN], self.minimum(self.c))
+        self.assertEqual(row[ui.R_QTY], 66)                                    # the user's own edit is never erased
