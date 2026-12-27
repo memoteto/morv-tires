@@ -318,3 +318,13 @@ class RestockedItemTest(SmartBase):
         self.assertEqual(stock_asof.flow(self.con, START, TODAY).first_seen[item], "2026-09-01")
         fresh = self.row(self.build(), self.b)
         self.assertTrue(fresh.movement.new)                           # B was first received inside the window
+
+
+class DeleteWithOverrideTest(SmartBase):
+    def test_an_unused_item_with_a_supply_override_can_still_be_deleted(self):
+        from morv.infra import items
+        item = self.item("D-1")
+        reorder_settings.set_item(self.con, self.admin, item, 3, 2)
+        items.delete(self.con, self.admin, item)
+        self.assertIsNone(self.con.execute("SELECT 1 FROM items WHERE id=?", (item,)).fetchone())
+        self.assertEqual(self.con.execute("SELECT count(*) FROM item_reorder_settings").fetchone()[0], 0)

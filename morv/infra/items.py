@@ -366,6 +366,7 @@ def delete(con, by, item_id: int) -> None:
         raise ItemError("للصنف حركات مسجّلة؛ أوقفه بدل حذفه")
     it = get(con, item_id)
     with transaction(con):
+        con.execute("DELETE FROM item_reorder_settings WHERE item_id=?", (item_id,))   # its own supply override
         con.execute("DELETE FROM items WHERE id=?", (item_id,))
         audit(con, by, "item.delete", "item", item_id, f"{it.code} · {it.name}")
 
