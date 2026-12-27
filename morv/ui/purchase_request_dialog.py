@@ -1,5 +1,6 @@
 """Simple shortage selection and optional supplier entry for purchase requests."""
 import uuid
+from dataclasses import dataclass
 from datetime import date
 
 from PySide6.QtCore import QModelIndex, Qt
@@ -16,7 +17,16 @@ from morv.ui.document_table import DocumentEditor, DocumentTableDialog
 from morv.ui.item_search import ItemSearch
 from morv.ui.party_search import PartySearch
 from morv.ui.table_model import TupleModel
-from morv.ui.widgets import field, icon_button, space_button_icon
+from morv.ui.widgets import field, icon_button, muted, space_button_icon
+
+MAX_WARNED = 5
+
+
+@dataclass(frozen=True)
+class Preset:
+    """Lines a caller already confirmed (item id, quantity) and the note describing how they were found."""
+    lines: tuple
+    notes: str = ""
 
 
 class NeedsModel(TupleModel):
@@ -104,7 +114,7 @@ class NeedsEditor(DocumentEditor):
 
 
 class PurchaseRequestDialog(DocumentTableDialog):
-    def __init__(self, session, original=None, parent=None):
+    def __init__(self, session, original=None, parent=None, preset=None):
         super().__init__("تعديل طلب الشراء" if original else "طلب شراء جديد", parent)
         self.session, self.original = session, original
         self.saved = None
@@ -138,9 +148,25 @@ class PurchaseRequestDialog(DocumentTableDialog):
                     row = found[0] if found else (line.item_id, line.code, line.name, 0, 0, 0)
                 ordered.append((*row[:5], line.qty))
             rows = ordered + list(current.values())
+        elif preset:
+            self.notes.setText(preset.notes)
+            current = {r[0]: r for r in rows}
+            ordered = []
+            for item_id, qty in preset.lines:
+                row = current.pop(item_id, None)
+                if row is None:
+                    found = requests.needs(session.con, session.user, item_id)
+                    if not found:
+                        continue
+                    row = found[0]
+                ordered.append((*row[:5], qty))
+            rows = ordered + list(current.values())
         self.model = NeedsModel(rows)
         if original:
             self.model.checked_ids = {line.item_id for line in original.lines}
+            self.model.manual_ids = self.model.checked_ids - shortage_ids
+        elif preset:
+            self.model.checked_ids = {line[0] for line in ordered}          # only what the caller confirmed
             self.model.manual_ids = self.model.checked_ids - shortage_ids
         self.view = self.add_document_table(
             self.model, NeedsEditor, stretch_column=1, select_all=self.select_all,
@@ -148,6 +174,12 @@ class PurchaseRequestDialog(DocumentTableDialog):
             empty_text="لا توجد أصناف ناقصة. يمكنك إضافة صنف من البحث.")
         self.view.clicked.connect(self.remove_clicked)
         self.refresh_remove_column()
+        self.earlier = muted("")
+        self.earlier.setWordWrap(True)
+        self.earlier.setTextFormat(Qt.TextFormat.PlainText)
+        self.earlier.hide()
+        self.body.addWidget(self.earlier)
+        self._earlier_cache = {}
         self.notes_toggle = icon_button("إضافة ملاحظات", "fa6-plus")
         space_button_icon(self.notes_toggle)
         self.notes_toggle.setCheckable(True)
@@ -163,9 +195,11 @@ class PurchaseRequestDialog(DocumentTableDialog):
         self._focused_enter_filter.watch(self.notes_toggle)      # Enter elsewhere must not toggle the notes
         for signal in (self.model.dataChanged, self.model.rowsInserted, self.model.rowsRemoved):
             signal.connect(self.refresh_save)
+            signal.connect(self.refresh_earlier)
         for signal in (self.model.rowsInserted, self.model.rowsRemoved):
             signal.connect(self.refresh_remove_column)
         self.refresh_save()
+        self.refresh_earlier()
 
     def pick_supplier(self, row):
         self.supplier_id = row[0]
@@ -210,6 +244,34 @@ class PurchaseRequestDialog(DocumentTableDialog):
     def refresh_remove_column(self, *_args):
         self.view.setColumnHidden(NeedsModel.REMOVE, not self.model.manual_ids)
         self.view.columns.schedule()
+
+    def refresh_earlier(self, *_args):
+        """Warn about earlier requests listing a chosen item; the need is never reduced and saving is never blocked."""
+        wanted = sorted(self.model.checked_ids)
+        missing = [i for i in wanted if i not in self._earlier_cache]
+        if missing:
+            try:
+                found = requests.earlier_requests(self.session.con, self.session.user, missing,
+                                                  self.original.id if self.original else None)
+            except (requests.RequestError, DatabaseFailure):
+                found = {}
+            self._earlier_cache.update({i: found.get(i, []) for i in missing})
+        names = {row[0]: row[2] for row in self.model.rows}
+        lines = []
+        for item_id in wanted:
+            earlier = self._earlier_cache.get(item_id)
+            if not earlier:
+                continue
+            last = earlier[0]
+            more = f" (و{ltr(len(earlier) - 1)} طلبات أخرى)" if len(earlier) > 1 else ""
+            supplier = f" · المورد {last.supplier}" if last.supplier else ""
+            lines.append(f"• {names.get(item_id, '')}: في {ltr(last.number)} بتاريخ {ltr(last.day)} بكمية "
+                         f"{ltr(last.qty)}{supplier}{more}")
+        if len(lines) > MAX_WARNED:
+            lines = [*lines[:MAX_WARNED], f"و{ltr(len(lines) - MAX_WARNED)} أصناف أخرى مدرجة في طلبات سابقة"]
+        self.earlier.setVisible(bool(lines))
+        self.earlier.setText("\n".join(["تنبيه: أصناف مدرجة في طلبات شراء سابقة، وتنفيذها غير مؤكد في النظام "
+                                        "ولا يُخصم منها من الحاجة:", *lines]) if lines else "")
 
     def refresh_save(self, *_args):
         self.save_btn.setEnabled(bool(self.model.checked_ids))

@@ -1,0 +1,302 @@
+"""Smart purchase list dialog: priorities, filters, minimum approval, supply days and the central request path."""
+import ast
+from datetime import date, timedelta
+from pathlib import Path
+from unittest.mock import patch
+
+from morv.infra import purchase_requests as requests, reorder_settings, users
+from morv.infra.db.connection import open_db
+from tests.nrv_helpers import NrvBase
+from tests.qt_app import get_app, own_widget, require_qt
+
+TABLES = ("journal_entries", "journal_lines", "stock_lots", "stock_movements", "cost_layers", "purchase_invoices",
+          "purchase_lines", "sales", "sale_lines", "sale_returns")
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@require_qt()
+class SmartListUiTest(NrvBase):
+    def setUp(self):
+        super().setUp()
+        from morv.ui.session import Session
+        self.app = get_app()
+        self.session = Session(self.con, self.admin)
+        self.b = self.item("B-1")
+        self.buy(self.b, 20, 100000, "2024", "sm-buy-b", day="2026-09-01")
+        self.c = self.item("C-1")
+        self.buy(self.c, 50, 100000, "2024", "sm-buy-c", day="2026-09-01")
+        self.sell(45, "sm-sale-c", day=(date.today() - timedelta(days=5)).isoformat(), item=self.c)
+        self.con.execute("UPDATE items SET min_qty=30 WHERE id=?", (self.b,))
+        self.con.execute("UPDATE items SET min_qty=10 WHERE id=?", (self.c,))
+        self.con.execute("UPDATE items SET min_qty=0 WHERE id=?", (self.tire,))
+        reorder_settings.set_general(self.con, self.admin, 10, 5)
+
+    def dialog(self, session=None):
+        from morv.ui.reorder_list_dialog import ReorderListDialog
+        return own_widget(self, ReorderListDialog(session or self.session))
+
+    def rows(self, dlg):
+        return {r[0]: r for r in dlg.model.rows}
+
+    def position(self, dlg, item_id):
+        return [r[0] for r in dlg.model.rows].index(item_id)
+
+    def snapshot(self):
+        return {t: self.con.execute(f"SELECT * FROM {t} ORDER BY 1").fetchall() for t in TABLES}
+
+    def minimum(self, item_id):
+        return self.con.execute("SELECT min_qty FROM items WHERE id=?", (item_id,)).fetchone()[0]
+
+    def limited_session(self, name, perms):
+        from morv.ui.session import Session
+        return Session(self.con, self.user(name, perms=perms))
+
+    def request_run(self, action):
+        from morv.ui.purchase_request_dialog import PurchaseRequestDialog
+        opened = []
+
+        def run(dialog):
+            opened.append(dialog)
+            action(dialog)
+            return PurchaseRequestDialog.DialogCode.Accepted if dialog.saved else PurchaseRequestDialog.DialogCode.Rejected
+        return opened, patch.object(PurchaseRequestDialog, "exec", autospec=True, side_effect=run)
+
+    def test_priority_leads_the_reason_and_the_nearest_stock_out_comes_first(self):
+        from morv.core import reorder_plan
+        from morv.ui import reorder_list_dialog as ui
+        dlg = self.dialog()
+        first = dlg.model.rows[0]
+        self.assertEqual(first[0], self.c)
+        self.assertEqual(first[ui.R_SOURCE].priority, reorder_plan.URGENT)
+        self.assertTrue(dlg.model.index(0, ui.C_REASON).data().startswith("عاجل — "))
+        dlg.sort.setCurrentIndex(dlg.sort.findData(ui.SORT_CODE))
+        self.assertEqual(dlg.model.rows[0][0], self.b)
+
+    def test_changing_the_order_keeps_typed_quantities_and_selection(self):
+        from morv.ui import reorder_list_dialog as ui
+        dlg = self.dialog()
+        dlg.model.setData(dlg.model.index(self.position(dlg, self.c), ui.C_QTY), 77)
+        dlg.model.setData(dlg.model.index(self.position(dlg, self.b), 0), 0, 10)       # uncheck B
+        dlg.sort.setCurrentIndex(dlg.sort.findData(ui.SORT_CODE))
+        self.assertEqual(self.rows(dlg)[self.c][ui.R_QTY], 77)
+        self.assertEqual(dlg.model.checked_ids, {self.c})
+
+    def test_filters_hide_rows_and_hidden_rows_are_never_selected_or_saved(self):
+        from morv.core import reorder_plan
+        dlg = self.dialog()
+        dlg.priority_filter.setCurrentIndex(dlg.priority_filter.findData(reorder_plan.URGENT))
+        self.assertEqual(dlg.model.hidden_ids, {self.b})
+        self.assertEqual(tuple(i for i, _q in dlg.model.selected_lines()), (self.c,))
+        opened, run = self.request_run(lambda d: d.save())
+        with run:
+            dlg.create_request()
+        self.assertEqual({line.item_id for line in requests.get(self.con, self.admin, dlg.saved).lines}, {self.c})
+        dlg.priority_filter.setCurrentIndex(0)
+        self.assertEqual(dlg.model.hidden_ids, set())
+        self.assertIn(self.b, dlg.model.checked_ids)           # the hidden row kept its own selection
+
+    def test_filters_by_brand_and_kind_use_what_the_rows_hold(self):
+        self.con.execute("UPDATE items SET brand='ألفا' WHERE id=?", (self.b,))
+        self.con.execute("UPDATE items SET brand='بيتا' WHERE id=?", (self.c,))
+        dlg = self.dialog()
+        dlg.brand_filter.setCurrentIndex(dlg.brand_filter.findData("ألفا"))
+        self.assertEqual(dlg.model.hidden_ids, {self.c})
+        self.assertGreater(dlg.kind_filter.count(), 1)
+
+    def test_approving_the_suggested_minimum_changes_only_min_qty_and_is_audited(self):
+        dlg = self.dialog()
+        before = self.snapshot()
+        cursor = self.con.execute("SELECT * FROM items WHERE id=?", (self.c,))
+        names = [d[0] for d in cursor.description]
+        card = dict(zip(names, cursor.fetchone(), strict=True))
+        suggested = self.rows(dlg)[self.c][-1].suggested_min
+        self.assertGreater(suggested, 10)
+        self.assertTrue(dlg.approve_btn.isEnabled())
+        with patch.object(dlg, "confirm", return_value=True) as ask:
+            dlg.approve_minimums()
+        ask.assert_called_once()
+        self.assertEqual((self.minimum(self.c), self.minimum(self.b)), (suggested, 30))
+        after = dict(zip(names, self.con.execute("SELECT * FROM items WHERE id=?", (self.c,)).fetchone(), strict=True))
+        self.assertEqual({k for k in card if card[k] != after[k]} - {"updated_at"}, {"min_qty"})
+        self.assertEqual(self.snapshot(), before)
+        self.assertTrue(self.con.execute("SELECT 1 FROM audit_log WHERE action='item.min_qty' AND detail LIKE ?",
+                                         (f"%10 → {suggested}%",)).fetchone())
+        self.assertFalse(dlg.approve_btn.isEnabled())
+
+    def test_declining_the_preview_changes_nothing(self):
+        dlg = self.dialog()
+        with patch.object(dlg, "confirm", return_value=False):
+            dlg.approve_minimums()
+        self.assertEqual(self.minimum(self.c), 10)
+
+    def test_a_minimum_changed_in_another_session_is_never_overwritten(self):
+        dlg = self.dialog()
+        other = open_db(self.dir / "t.db")
+        self.addCleanup(other.close)
+        other.execute("UPDATE items SET min_qty=12 WHERE id=?", (self.c,))
+        other.commit()
+        with patch.object(dlg, "confirm", return_value=True):
+            dlg.approve_minimums()
+        self.assertEqual(self.minimum(self.c), 12)
+        self.assertIn("تغيّر", dlg.notice.text())
+        self.assertEqual(self.rows(dlg)[self.c][4], 10)         # the screen is not silently rewritten either
+
+    def test_approval_needs_the_items_right(self):
+        viewer = self.dialog(self.limited_session("viewonly", ("purchases.requests.view",)))
+        self.assertTrue(viewer.approve_btn.isHidden())
+        with patch.object(viewer, "confirm", return_value=True):
+            viewer.approve_minimums()
+        self.assertEqual(self.minimum(self.c), 10)
+
+    def test_supply_dialog_saves_general_and_item_values_and_keeps_unset_apart_from_zero(self):
+        from morv.ui.reorder_supply_dialog import UNSET, SupplyDialog
+        dlg = SupplyDialog(self.session, (self.c, "C-1"))
+        own_widget(self, dlg)
+        self.assertEqual((dlg.lead.value(), dlg.safety.value()), (10, 5))
+        self.assertEqual((dlg.own_lead.value(), dlg.own_safety.value()), (UNSET, UNSET))
+        dlg.own_lead.setValue(0)
+        dlg.save()
+        self.assertEqual(reorder_settings.overrides(self.con)[self.c], (0, None))
+        dlg.lead.setValue(UNSET)
+        dlg.own_lead.setValue(UNSET)
+        dlg.save()
+        self.assertEqual(reorder_settings.general(self.con), (None, 5))
+        self.assertNotIn(self.c, reorder_settings.overrides(self.con))
+
+    def test_supply_dialog_is_locked_without_the_rights(self):
+        from morv.ui.reorder_supply_dialog import SupplyDialog
+        dlg = own_widget(self, SupplyDialog(self.limited_session("viewonly", ("purchases.requests.view",)),
+                                            (self.c, "C-1")))
+        self.assertFalse(dlg.save_btn.isEnabled())
+        self.assertFalse(dlg.lead.isEnabled())
+        self.assertIsNone(dlg.own_lead)
+
+    def test_new_supply_days_recalculate_without_dropping_typed_quantities(self):
+        from morv.ui import reorder_list_dialog as ui
+        dlg = self.dialog()
+        dlg.model.setData(dlg.model.index(self.position(dlg, self.c), ui.C_QTY), 66)
+        reorder_settings.set_general(self.con, self.admin, 3, 1)
+        dlg.reload_keep_edits()
+        self.assertEqual(self.rows(dlg)[self.c][ui.R_QTY], 66)
+        self.assertIn(self.c, dlg.model.checked_ids)
+
+    def test_request_dialog_takes_only_confirmed_lines_and_forces_no_supplier(self):
+        from morv.ui.purchase_request_dialog import Preset, PurchaseRequestDialog
+        dlg = own_widget(self, PurchaseRequestDialog(self.session, preset=Preset(((self.c, 40),), "ملاحظة")))
+        self.assertEqual(dlg.model.checked_ids, {self.c})
+        self.assertEqual(dlg.notes.text(), "ملاحظة")
+        self.assertIsNone(dlg.supplier_id)
+        self.assertEqual(dlg.model.selected_lines(), ((self.c, 40),))
+        dlg.save()
+        saved = requests.get(self.con, self.admin, dlg.saved)
+        self.assertEqual((saved.supplier_id, saved.supplier_name), (None, ""))
+
+    def test_cancelling_the_request_returns_to_the_list_with_the_edits(self):
+        from morv.ui import reorder_list_dialog as ui
+        dlg = self.dialog()
+
+        def edit(request):
+            request.model.setData(request.model.index(0, request.model.QTY), 123)
+            request.model.checked_ids.discard(self.b)
+        before = self.snapshot()
+        opened, run = self.request_run(edit)
+        with run:
+            dlg.create_request()
+        self.assertIsNone(dlg.saved)
+        self.assertEqual(self.rows(dlg)[self.c][ui.R_QTY], 123)
+        self.assertEqual(dlg.model.checked_ids, {self.c})
+        self.assertEqual(self.con.execute("SELECT count(*) FROM purchase_requests").fetchone()[0], 0)
+        self.assertEqual(self.snapshot(), before)
+        self.assertTrue(dlg.create_btn.isEnabled())
+
+    def test_an_earlier_request_warns_from_its_last_sealed_revision_and_never_blocks_or_deducts(self):
+        from morv.ui.purchase_request_dialog import Preset, PurchaseRequestDialog
+        first = requests.save(self.con, self.admin, request_key="earlier-key-01", day="2026-12-01",
+                              lines=((self.c, 7),), supplier_id=self.sup)
+        gone = requests.save(self.con, self.admin, request_key="earlier-key-02", day="2026-12-02",
+                             lines=((self.c, 5),))
+        requests.save(self.con, self.admin, request_key="earlier-key-03", day="2026-12-02", lines=((self.b, 5),),
+                      request_id=gone, expected_revision=requests.get(self.con, self.admin, gone).revision_id)
+        requests.save(self.con, self.admin, request_key="earlier-key-04", day="2026-12-01", lines=((self.c, 9),),
+                      supplier_id=self.sup, request_id=first,
+                      expected_revision=requests.get(self.con, self.admin, first).revision_id)
+        dlg = own_widget(self, PurchaseRequestDialog(self.session, preset=Preset(((self.c, 40),), "")))
+        text = dlg.earlier.text()
+        self.assertFalse(dlg.earlier.isHidden())
+        self.assertIn(f"PR-{first:06d}", text)
+        self.assertIn("9", text)
+        self.assertNotIn("7", text.replace("2026", ""))
+        self.assertNotIn(f"PR-{gone:06d}", text)               # that request no longer lists the item
+        self.assertIn("غير مؤكد", text)
+        self.assertIn("مورد وهمي", text)
+        self.assertEqual(dlg.model.selected_lines(), ((self.c, 40),))     # nothing was deducted from the need
+        self.assertTrue(dlg.save_btn.isEnabled())
+        editing = own_widget(self, PurchaseRequestDialog(self.session, original=requests.get(self.con, self.admin, first)))
+        self.assertTrue(editing.earlier.isHidden())             # the request being edited is not its own duplicate
+        dlg.save()
+        self.assertIsNotNone(dlg.saved)
+
+    def test_cost_data_follows_the_right_in_the_list_and_never_enters_the_request(self):
+        from morv.ui import reorder_list_dialog as ui
+        manager = self.dialog()
+        manager.view.setCurrentIndex(manager.model.index(self.position(manager, self.c), 1))
+        manager.show_detail()
+        self.assertIn("آخر شراء حتى", manager.detail.text())
+        self.assertIn("بلا ضريبة", manager.detail.text())
+        viewer = self.dialog(self.limited_session("viewonly", ("purchases.requests.view",)))
+        viewer.view.setCurrentIndex(viewer.model.index(self.position(viewer, self.c), 1))
+        viewer.show_detail()
+        self.assertNotIn("آخر شراء", viewer.detail.text())
+        self.assertNotIn("ج.م", viewer.detail.text())
+        columns = [r[1] for r in self.con.execute("PRAGMA table_info(purchase_request_lines)")]
+        self.assertFalse([c for c in columns if "price" in c or "cost" in c])
+        self.assertGreater(ui.C_OFFER, ui.C_REASON)
+
+    def test_opening_filtering_sorting_and_saving_a_request_write_no_stock_cost_or_journal_rows(self):
+        dlg = self.dialog()
+        before = self.snapshot()
+        dlg.sort.setCurrentIndex(1)
+        dlg.priority_filter.setCurrentIndex(2)
+        dlg.priority_filter.setCurrentIndex(0)
+        opened, run = self.request_run(lambda d: d.save())
+        with run:
+            dlg.create_request()
+        self.assertIsNotNone(dlg.saved)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_the_smart_path_never_reaches_approval_reservation_or_invoice_conversion(self):
+        banned = ("rfq_comparison", "rfq_decision", "rfq_award", "reservations", "supplier_offers_convert",
+                  "purchasing", "purchase_drafts")
+        for name in ("morv/ui/reorder_list_dialog.py", "morv/ui/reorder_supply_dialog.py",
+                     "morv/ui/purchase_request_dialog.py", "morv/infra/reorder_list.py", "morv/infra/reorder_settings.py",
+                     "morv/core/reorder_plan.py"):
+            tree = ast.parse((ROOT / name).read_text(encoding="utf-8"))
+            imported = set()
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom):
+                    imported |= {node.module or "", *(a.name for a in node.names)}
+                elif isinstance(node, ast.Import):
+                    imported |= {a.name for a in node.names}
+            for word in banned:
+                self.assertFalse([m for m in imported if m.split(".")[-1] == word], f"{name} imports {word}")
+
+    def test_offer_comparison_still_opens_in_advisory_mode_from_offers_and_from_the_item(self):
+        tree = ast.parse((ROOT / "morv/ui/rfq_page.py").read_text(encoding="utf-8"))
+        calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "DecisionDialog"]
+        self.assertEqual(len(calls), 2)
+        for call in calls:
+            self.assertTrue(any(k.arg == "advisory" and getattr(k.value, "value", None) is True for k in call.keywords))
+
+    def test_permission_removed_before_saving_refuses_the_request_without_losing_the_list(self):
+        from morv.ui import reorder_list_dialog as ui
+        user = self.user("clerk", perms=("purchases.requests.view", "purchases.requests.manage"))
+        from morv.ui.session import Session
+        dlg = self.dialog(Session(self.con, user))
+        dlg.model.setData(dlg.model.index(self.position(dlg, self.c), ui.C_QTY), 31)
+        users.set_permission(self.con, self.admin, user.id, "purchases.requests.manage", False)
+        opened, run = self.request_run(lambda d: d.save())
+        with run:
+            dlg.create_request()
+        self.assertIsNone(dlg.saved)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM purchase_requests").fetchone()[0], 0)
+        self.assertEqual(self.rows(dlg)[self.c][ui.R_QTY], 31)

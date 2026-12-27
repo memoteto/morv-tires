@@ -1,28 +1,32 @@
 """Suggested purchase list: session-only edits and an optional, confirmed purchase request."""
 import uuid
-from datetime import date
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QBrush, QColor
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QSpinBox, QWidget
+from PySide6.QtWidgets import QComboBox, QHBoxLayout, QPushButton, QSpinBox, QWidget
 
-from morv.core import reorder_plan
+from morv.core import item_kinds, reorder_plan
 from morv.core.money import fmt
 from morv.core.text import ltr
-from morv.infra import purchase_requests as requests, reorder_list
+from morv.infra import item_quick, purchase_requests as requests, reorder_list
 from morv.infra.db.connection import DatabaseFailure
 from morv.ui import theme
 from morv.ui.adaptive_layout import AdaptiveFields
 from morv.ui.document_table import DocumentEditor, DocumentTableDialog
 from morv.ui.modal import Confirm
+from morv.ui.purchase_request_dialog import Preset, PurchaseRequestDialog
+from morv.ui.reorder_supply_dialog import SupplyDialog
 from morv.ui.table_model import TupleModel
 from morv.ui.widgets import field, muted
 
 UNKNOWN = "غير معروف"
 CUSTOM = -1
 MAX_OFFER_LINES = 3
+ALL_TEXT = {"priority": "كل الأولويات", "kind": "كل الأنواع", "brand": "كل الماركات", "supplier": "كل الموردين"}
+SORT_RISK, SORT_CODE = 0, 1
+HEIGHT_LINES = MAX_OFFER_LINES + 3
 R_ITEM, R_ON_HAND, R_MIN, R_SOLD, R_QTY, R_REASON, R_OFFER, R_SOURCE = 2, 3, 4, 5, 6, 7, 8, 9
-C_ON_HAND, C_QTY, C_REASON, C_OFFER = 2, 5, 6, 7
+C_ON_HAND, C_MIN, C_QTY, C_REASON, C_OFFER = 2, 3, 5, 6, 7
 
 
 def money(price: int | None) -> str:
@@ -48,6 +52,12 @@ def offer_lines(row) -> list[str]:
     return lines
 
 
+def priority_reason(row) -> str:
+    """The priority word first, then the reason; the first letter is Arabic so the cell reads right to left."""
+    label = reorder_plan.PRIORITY_TEXT.get(row[R_SOURCE].priority, "")
+    return f"{label} — {row[R_REASON]}" if label else row[R_REASON]
+
+
 class ReorderModel(TupleModel):
     """Rows: id, code, name, on hand, min, sold, qty, reason, offer text, source; edits stay here."""
 
@@ -58,7 +68,7 @@ class ReorderModel(TupleModel):
             ("", lambda r: ""), ("الصنف", lambda r: r[R_ITEM]),
             ("الرصيد", lambda r: UNKNOWN if r[R_ON_HAND] is None else ltr(r[R_ON_HAND])),
             ("حد الطلب", lambda r: ltr(r[R_MIN])), ("البيع في الفترة", lambda r: ltr(r[R_SOLD])),
-            ("المقترح", lambda r: UNKNOWN if r[R_QTY] is None else ltr(r[R_QTY])), ("سبب الاقتراح", lambda r: r[R_REASON]),
+            ("المقترح", lambda r: UNKNOWN if r[R_QTY] is None else ltr(r[R_QTY])), ("سبب الاقتراح", priority_reason),
         ]
         alignments = [center, leading, center, center, center, center, leading]
         if offers_visible:
@@ -66,6 +76,7 @@ class ReorderModel(TupleModel):
             alignments.append(leading)
         super().__init__(columns, column_alignments=tuple(alignments))
         self.checked_ids, self.default_checked, self.edited_ids = set(), frozenset(), set()
+        self.hidden_ids = set()                    # rows a filter hides: never selected, never saved
 
     def load(self, rows):
         self.checked_ids = {r[0] for r in rows if r[R_QTY]}
@@ -92,6 +103,10 @@ class ReorderModel(TupleModel):
                 return "اضغط لتعديل الكمية؛ التعديل لهذه الجلسة فقط"
             if role == Qt.ItemDataRole.ToolTipRole and index.column() == C_OFFER and row[R_SOURCE].offers:
                 return "\n".join(offer_lines(row[R_SOURCE]))
+            if role == Qt.ItemDataRole.ForegroundRole and index.column() == C_REASON:
+                color = {reorder_plan.URGENT: "danger", reorder_plan.NEAR: "warn"}.get(row[R_SOURCE].priority)
+                if color:
+                    return QBrush(QColor(theme.current_colors()[color]))
             if role == Qt.ItemDataRole.ForegroundRole and index.column() == C_ON_HAND and row[R_ON_HAND] is not None:
                 if row[R_ON_HAND] <= 0:
                     return QBrush(QColor(theme.current_colors()["danger"]))
@@ -114,16 +129,28 @@ class ReorderModel(TupleModel):
         return super().setData(index, value, role)
 
     def select_all(self, selected):
-        self.checked_ids = {r[0] for r in self.rows if r[R_QTY]} if selected else set()
+        self.checked_ids = {r[0] for r in self.rows if r[R_QTY] and r[0] not in self.hidden_ids} if selected else set()
         if self.rows:
             self.dataChanged.emit(self.index(0, 0), self.index(len(self.rows) - 1, 0),
                                   [Qt.ItemDataRole.CheckStateRole])
 
     def selected_lines(self):
-        return tuple((r[0], r[R_QTY]) for r in self.rows if r[0] in self.checked_ids and r[R_QTY])
+        return tuple((r[0], r[R_QTY]) for r in self.rows
+                     if r[0] in self.checked_ids and r[R_QTY] and r[0] not in self.hidden_ids)
 
     def selected_names(self):
-        return tuple((r[R_ITEM], r[R_QTY]) for r in self.rows if r[0] in self.checked_ids and r[R_QTY])
+        return tuple((r[R_ITEM], r[R_QTY]) for r in self.rows
+                     if r[0] in self.checked_ids and r[R_QTY] and r[0] not in self.hidden_ids)
+
+    def raised_minimums(self):
+        """Selected visible rows whose suggested minimum is above the approved one: (id, name, seen, new)."""
+        found = []
+        for r in self.rows:
+            suggested = r[R_SOURCE].suggested_min
+            if (r[0] in self.checked_ids and r[0] not in self.hidden_ids and suggested is not None
+                    and suggested > r[R_MIN]):
+                found.append((r[0], r[R_ITEM], r[R_MIN], suggested))
+        return tuple(found)
 
 
 class QuantityEditor(DocumentEditor):
@@ -170,16 +197,38 @@ class ReorderListDialog(DocumentTableDialog):
         self.cover.setCurrentIndex(reorder_list.COVER_CHOICES.index(reorder_list.DEFAULT_COVER_DAYS))
         self.body.addWidget(AdaptiveFields((field("فترة قياس سرعة البيع", holder),
                                             field("تغطية الشراء المطلوبة", self.cover))))
+        self.priority_filter, self.kind_filter, self.brand_filter, self.supplier_filter = (
+            QComboBox(), QComboBox(), QComboBox(), QComboBox())
+        self.priority_filter.addItem(ALL_TEXT["priority"], "")
+        for key in reorder_plan.PRIORITIES:
+            self.priority_filter.addItem(reorder_plan.PRIORITY_TEXT[key], key)
+        self.sort = QComboBox()
+        self.sort.addItem("الأقرب نفادًا أولًا", SORT_RISK)
+        self.sort.addItem("حسب الكود", SORT_CODE)
+        offers_visible = session.can_see_cost() and reorder_list.can_see_offers(session.con, session.user)
+        bar = QWidget()
+        bar_row = QHBoxLayout(bar)
+        bar_row.setContentsMargins(0, 0, 0, 0)
+        for combo, name in ((self.priority_filter, "الأولوية"), (self.kind_filter, "النوع"),
+                            (self.brand_filter, "الماركة"), (self.supplier_filter, "المورد"), (self.sort, "الترتيب")):
+            combo.setAccessibleName(name)
+            combo.setToolTip(name)
+            if combo is not self.supplier_filter or offers_visible:
+                bar_row.addWidget(combo, 1)
+            else:
+                combo.hide()
+        self.body.addWidget(bar)
         self.summary = muted("")
         self.body.addWidget(self.summary)
-        self.model = ReorderModel(session.can_see_cost() and reorder_list.can_see_offers(session.con, session.user))
+        self.model = ReorderModel(offers_visible)
+        self.earlier, self.end, self.period_note, self.result_note = {}, "", "", ""
         self.view = self.add_document_table(
             self.model, QuantityEditor, stretch_column=C_REASON, select_all=self.select_all,
             column_weights={1: 3, 2: 1, 3: 1, 4: 1, 5: 1, 6: 5, **({C_OFFER: 3} if self.model.columnCount() > C_OFFER else {})},
             empty_text="لا توجد أصناف تحت حد الطلب", multiline_rows=True)
         self.detail = muted("")
         self.detail.setTextFormat(Qt.TextFormat.PlainText)
-        self.detail.setMinimumHeight(self.detail.fontMetrics().lineSpacing() * (MAX_OFFER_LINES + 2))
+        self.detail.setMinimumHeight(self.detail.fontMetrics().lineSpacing() * HEIGHT_LINES)
         self.body.addWidget(self.detail)
         if self.can_create:
             self.create_btn = self.add_footer("إنشاء طلب شراء", self.create_request, "إغلاق")
@@ -187,7 +236,20 @@ class ReorderListDialog(DocumentTableDialog):
         else:
             self.create_btn = None
             self.add_close_footer()
+        self.approve_btn = QPushButton("اعتماد الحد المقترح")
+        self.supply_btn = QPushButton("أيام التوريد والأمان")
+        self.approve_btn.setAutoDefault(False)
+        self.supply_btn.setAutoDefault(False)
+        self.approve_btn.clicked.connect(self.approve_minimums)
+        self.supply_btn.clicked.connect(self.edit_supply)
+        self.approve_btn.setVisible(session.can("items.manage"))
+        self.supply_btn.setVisible(session.can("settings.edit") or session.can("items.manage"))
+        self.add_footer_widget(self.supply_btn, trailing=True)
+        self.add_footer_widget(self.approve_btn, trailing=True)
         self._controls = self._control_state()
+        for combo in (self.priority_filter, self.kind_filter, self.brand_filter, self.supplier_filter):
+            combo.currentIndexChanged.connect(self.apply_filters)
+        self.sort.currentIndexChanged.connect(self.reload_keep_edits)
         self.period.currentIndexChanged.connect(self._period_changed)
         self.custom.valueChanged.connect(self._recalculate)
         self.cover.currentIndexChanged.connect(self._recalculate)
@@ -237,14 +299,83 @@ class ReorderListDialog(DocumentTableDialog):
             self.notice.show_message(str(error))
             return
         self.notice.show_message("")
-        self.days, self.cover_days = result.days, result.cover_days
-        self.model.load([(r.item_id, r.code, r.name, r.on_hand, r.min_qty, r.sold, r.suggestion.qty, r.reason,
-                          offer_cell(r) if result.offers_visible else "", r) for r in result.rows])
-        note = "عروض الموردين مرجع للسعر فقط ولا تدخل في الرصيد" if result.offers_visible else ""
-        self.summary.setText(" · ".join(part for part in (
-            f"{ltr(len(result.rows))} صنف تحت حد الطلب", f"البيع من {ltr(result.start)} إلى {ltr(result.end)}", note) if part))
+        self.days, self.cover_days, self.end = result.days, result.cover_days, result.end
+        ordered = sorted(result.rows, key=self._sort_key)
+        self.model.load([(r.item_id, r.code, r.name, r.on_hand, r.min_qty, r.sold,
+                          r.qty if r.qty is not None else r.suggestion.qty, r.reason,
+                          offer_cell(r) if result.offers_visible else "", r) for r in ordered])
+        try:
+            self.earlier = requests.earlier_requests(self.session.con, self.session.user, [r.item_id for r in ordered])
+        except (requests.RequestError, DatabaseFailure):
+            self.earlier = {}
+        self.result_note = "عروض الموردين مرجع للسعر فقط ولا تدخل في الرصيد" if result.offers_visible else ""
+        self.period_note = f"البيع من {ltr(result.start)} إلى {ltr(result.end)}"
+        self._fill_filters(ordered)
+        self.apply_filters()
         self.view.columns.schedule()
         self.show_detail()
+
+    def _sort_key(self, row):
+        if self.sort.currentData() == SORT_CODE:
+            return (row.code,)
+        days_left = row.plan.days_left if row.plan is not None and row.plan.days_left is not None else None
+        order = reorder_plan.PRIORITIES.index(row.priority) if row.priority in reorder_plan.PRIORITIES else 99
+        return (order, days_left is None, days_left or 0, row.code)
+
+    def reload_keep_edits(self, *_args):
+        """A new order only reorders rows; typed quantities and selections are carried over by item."""
+        self.editor.finish()
+        quantities = {r[0]: r[R_QTY] for r in self.model.rows if r[0] in self.model.edited_ids}
+        checked, edited, had = set(self.model.checked_ids), set(self.model.edited_ids), bool(self.model.rows)
+        self.reload()
+        if not had:
+            return
+        for position, row in enumerate(self.model.rows):
+            if row[0] in quantities:
+                self.model.rows[position] = (*row[:R_QTY], quantities[row[0]], *row[R_QTY + 1:])
+        self.model.checked_ids = {i for i in checked if any(r[0] == i for r in self.model.rows)}
+        self.model.edited_ids = {i for i in edited if i in quantities}
+        if self.model.rows:
+            self.model.dataChanged.emit(self.model.index(0, 0),
+                                        self.model.index(len(self.model.rows) - 1, self.model.columnCount() - 1))
+
+    def _fill_filters(self, rows):
+        """Each filter lists what the current rows hold and keeps the user's choice while it still exists."""
+        kinds = sorted({r.kind for r in rows if r.kind})
+        brands = sorted({r.brand for r in rows if r.brand})
+        suppliers = sorted({o.supplier for r in rows for o in r.offers})
+        for combo, values, label, key in (
+                (self.kind_filter, kinds, lambda v: item_kinds.LABELS.get(v, v), "kind"),
+                (self.brand_filter, brands, str, "brand"), (self.supplier_filter, suppliers, str, "supplier")):
+            keep = combo.currentData()
+            combo.blockSignals(True)
+            combo.clear()
+            combo.addItem(ALL_TEXT[key], None)
+            for value in values:
+                combo.addItem(label(value), value)
+            at = combo.findData(keep)
+            combo.setCurrentIndex(at if at >= 0 else 0)
+            combo.blockSignals(False)
+
+    def row_matches(self, row) -> bool:
+        source = row[R_SOURCE]
+        return ((not self.priority_filter.currentData() or source.priority == self.priority_filter.currentData())
+                and (self.kind_filter.currentData() is None or source.kind == self.kind_filter.currentData())
+                and (self.brand_filter.currentData() is None or source.brand == self.brand_filter.currentData())
+                and (self.supplier_filter.currentData() is None
+                     or any(o.supplier == self.supplier_filter.currentData() for o in source.offers)))
+
+    def apply_filters(self, *_args):
+        """Hide the rows a filter excludes; hidden rows keep their edits but are never selected or saved."""
+        self.editor.finish()
+        self.model.hidden_ids = {r[0] for r in self.model.rows if not self.row_matches(r)}
+        for position, row in enumerate(self.model.rows):
+            self.view.setRowHidden(position, row[0] in self.model.hidden_ids)
+        shown = len(self.model.rows) - len(self.model.hidden_ids)
+        counted = (f"{ltr(shown)} من {ltr(len(self.model.rows))} صنف" if self.model.hidden_ids
+                   else f"{ltr(len(self.model.rows))} صنف في القائمة")
+        self.summary.setText(" · ".join(part for part in (counted, self.period_note, self.result_note) if part))
+        self.refresh_create()
 
     def show_detail(self, *_args):
         index = self.view.currentIndex()
@@ -253,29 +384,85 @@ class ReorderListDialog(DocumentTableDialog):
             return
         row = self.model.rows[index.row()]
         # The first line must start with Arabic: one paragraph takes its direction from its first strong letter.
-        lines = [row[R_REASON]]
+        lines = [priority_reason(row)]
         if row[R_SOURCE].offers:
             lines += ["العروض السارية اليوم:", *offer_lines(row[R_SOURCE])]
+        if self.model.columnCount() > C_OFFER:                 # the same right as the offers: it is cost data
+            lines += self.last_purchase_lines(row[0])
+        lines += self.earlier_lines(row[0])
         self.detail.setText("\n".join(lines))
+
+    def last_purchase_lines(self, item_id) -> list[str]:
+        try:
+            last = item_quick.last_purchase(self.session.con, item_id)
+        except DatabaseFailure:
+            return []
+        if last is None:
+            return ["آخر شراء: لا توجد فاتورة شراء مرحّلة"]
+        basis = last.basis or "بلا ضريبة"
+        return [f"آخر شراء حتى {ltr(self.end)}: {ltr(last.number)} بتاريخ {ltr(last.date)} بكمية {ltr(last.qty)} "
+                f"بسعر {money(last.unit_cost)} ({basis}) · {last.supplier}"]
+
+    def earlier_lines(self, item_id) -> list[str]:
+        found = self.earlier.get(item_id)
+        if not found:
+            return []
+        last = found[0]
+        supplier = f" · المورد {last.supplier}" if last.supplier else ""
+        more = f" (و{ltr(len(found) - 1)} طلبات أخرى)" if len(found) > 1 else ""
+        return [f"مدرج في طلب سابق {ltr(last.number)} بتاريخ {ltr(last.day)} بكمية {ltr(last.qty)}{supplier}{more}؛ "
+                "التنفيذ غير مؤكد ولم يُخصم من الحاجة"]
 
     def refresh_create(self, *_args):
         if self.create_btn is not None:
             self.create_btn.setEnabled(bool(self.model.selected_lines()) and self.saved is None)
+        self.approve_btn.setEnabled(bool(self.model.raised_minimums()))
 
-    def preview_text(self, lines) -> str:
-        body = "\n".join(f"• {name} — {ltr(qty)}" for name, qty in lines)
-        return (f"سيُنشأ طلب شراء بالأصناف والكميات التالية ({ltr(len(lines))} صنف):\n{body}\n\n"
-                "لن يُنشأ أمر شراء ولا فاتورة ولا قيد ولا حركة مخزون.")
-
-    def confirm(self, text, yes_text="إنشاء الطلب") -> bool:
-        dialog = Confirm("إنشاء طلب شراء" if yes_text == "إنشاء الطلب" else "قائمة الشراء المقترحة", text, self,
-                         yes_text=yes_text)
+    def confirm(self, text, yes_text="اعتماد") -> bool:
+        dialog = Confirm("قائمة الشراء المقترحة", text, self, yes_text=yes_text)
         try:
             return dialog.exec() == Confirm.DialogCode.Accepted
         finally:
             dialog.deleteLater()
 
+    def approve_minimums(self):
+        """Raise only `min_qty` of the selected visible rows to the suggested minimum, after a preview."""
+        self.editor.finish()
+        changes = self.model.raised_minimums()
+        if not changes or not self.session.can("items.manage"):
+            return
+        body = "\n".join(f"• {name}: {ltr(old)} ← {ltr(new)}" for _i, name, old, new in changes)
+        if not self.confirm(f"سيُعدَّل حد الطلب فقط للأصناف التالية ({ltr(len(changes))} صنف):\n{body}\n\n"
+                            "لن يتغير شيء آخر في بطاقة الصنف ولا في الرصيد أو الأسعار."):
+            return
+        try:
+            reorder_list.approve_minimums(self.session.con, self.session.user,
+                                          [(item_id, old, new) for item_id, _n, old, new in changes])
+        except (reorder_list.MinimumChangeError, DatabaseFailure) as error:
+            self.notice.show_message(str(error))
+            return
+        done = {item_id: new for item_id, _n, _o, new in changes}
+        for position, row in enumerate(self.model.rows):
+            if row[0] in done:
+                self.model.rows[position] = (*row[:R_MIN], done[row[0]], *row[R_MIN + 1:])
+        self.model.dataChanged.emit(self.model.index(0, C_MIN), self.model.index(len(self.model.rows) - 1, C_MIN))
+        self.refresh_create()
+        self.notice.show_message(f"تم اعتماد حد الطلب لـ {ltr(len(done))} صنف")
+
+    def edit_supply(self):
+        self.editor.finish()
+        index = self.view.currentIndex()
+        row = self.model.rows[index.row()] if index.isValid() else None
+        dialog = SupplyDialog(self.session, (row[0], row[R_ITEM]) if row else None, self)
+        try:
+            changed = dialog.exec() == SupplyDialog.DialogCode.Accepted
+        finally:
+            dialog.deleteLater()
+        if changed:
+            self.reload_keep_edits()
+
     def create_request(self):
+        """Hand the confirmed lines to the central request dialog; a cancel returns here with the edits kept."""
         self.editor.finish()
         if self._creating or self.saved is not None or not self.can_create:
             return
@@ -285,18 +472,33 @@ class ReorderListDialog(DocumentTableDialog):
             return
         self._creating = True
         try:
-            if not self.confirm(self.preview_text(self.model.selected_names())):
-                return
-            self.saved = requests.save(
-                self.session.con, self.session.user, request_key=self.request_key,
-                day=date.today().isoformat(), lines=lines,
-                notes=f"من قائمة الشراء المقترحة: بيع {self.days} يومًا وتغطية {self.cover_days} يومًا")
-        except (requests.RequestError, DatabaseFailure) as error:
-            self.notice.show_message(str(error))
-            return
+            note = f"من قائمة الشراء المقترحة: بيع {self.days} يومًا وتغطية {self.cover_days} يومًا"
+            dialog = PurchaseRequestDialog(self.session, parent=self, preset=Preset(lines, note))
+            try:
+                if dialog.exec() == PurchaseRequestDialog.DialogCode.Accepted:
+                    self.saved = dialog.saved
+                else:
+                    self._take_back(dialog)
+            finally:
+                dialog.deleteLater()
         finally:
             self._creating = False
-        self.accept()
+        if self.saved is not None:
+            self.accept()
+
+    def _take_back(self, dialog):
+        """Quantities and selections changed in the request dialog stay in this list after a cancel."""
+        taken = {row[0]: row[5] for row in dialog.model.rows}
+        for position, row in enumerate(self.model.rows):
+            if row[0] not in taken or not row[R_QTY] or row[0] in self.model.hidden_ids:
+                continue
+            if row[0] not in dialog.model.checked_ids:
+                self.model.checked_ids.discard(row[0])
+                continue
+            self.model.checked_ids.add(row[0])
+            if taken[row[0]] != row[R_QTY]:
+                self.model.setData(self.model.index(position, C_QTY), taken[row[0]])
+        self.model.dataChanged.emit(self.model.index(0, 0), self.model.index(len(self.model.rows) - 1, 0))
 
 
 def open_reorder_list(session, parent=None):

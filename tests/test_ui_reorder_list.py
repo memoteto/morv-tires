@@ -193,13 +193,25 @@ class ReorderListUiTest(NrvBase):
         dlg.cover.setCurrentIndex(dlg.cover.findData(60))
         self.assertEqual(dlg.cover_days, 60)
 
+    def request_dialog_run(self, save):
+        """Replace the modal loop of the central request dialog: either press save or cancel."""
+        from morv.ui.purchase_request_dialog import PurchaseRequestDialog
+        opened = []
+
+        def run(dialog):
+            opened.append(dialog)
+            if save:
+                dialog.save()
+            return PurchaseRequestDialog.DialogCode.Accepted if dialog.saved else PurchaseRequestDialog.DialogCode.Rejected
+        return opened, patch.object(PurchaseRequestDialog, "exec", autospec=True, side_effect=run)
+
     def test_nothing_is_created_without_confirmation(self):
         dlg = self.dialog()
         before = self.snapshot()
-        with patch.object(dlg, "confirm", return_value=False) as ask, \
-                patch.object(requests, "save") as save:
+        opened, run = self.request_dialog_run(save=False)
+        with run, patch.object(requests, "save") as save:
             dlg.create_request()
-        ask.assert_called_once()
+        self.assertEqual(len(opened), 1)
         save.assert_not_called()
         self.assertIsNone(dlg.saved)
         self.assertEqual(self.con.execute("SELECT count(*) FROM purchase_requests").fetchone()[0], 0)
@@ -210,30 +222,28 @@ class ReorderListUiTest(NrvBase):
         dlg = self.dialog()
         dlg.model.setData(dlg.model.index([r[0] for r in dlg.model.rows].index(self.c), ui.C_QTY), 55)
         before = self.snapshot()
-        shown = []
-        with patch.object(dlg, "confirm", side_effect=lambda text: shown.append(text) or True), \
-                patch.object(requests, "save", wraps=requests.save) as save:
+        opened, run = self.request_dialog_run(save=True)
+        with run, patch.object(requests, "save", wraps=requests.save) as save:
             dlg.create_request()
             dlg.create_request()      # a second click must not create anything
         save.assert_called_once()
-        self.assertEqual(len(shown), 1)
+        self.assertEqual(len(opened), 1)
+        self.assertEqual(set(opened[0].model.selected_lines()), {(self.b, 10), (self.c, 55)})
         rid = dlg.saved
         saved = requests.get(self.con, self.admin, rid)
         self.assertEqual({(l.item_id, l.qty) for l in saved.lines}, {(self.b, 10), (self.c, 55)})
-        for line in saved.lines:
-            self.assertIn(str(line.qty), shown[0])
-            self.assertIn(line.name, shown[0])
+        self.assertIn(str(dlg.days), saved.notes)
         self.assertEqual(self.con.execute("SELECT count(*) FROM purchase_requests").fetchone()[0], 1)
         self.assertEqual(self.snapshot(), before)      # no journal, stock, purchase or sale row changed
         self.assertEqual(self.con.execute("SELECT count(*) FROM purchase_request_revisions").fetchone()[0], 1)
 
     def test_same_key_replay_is_idempotent_in_the_central_path(self):
-        dlg = self.dialog()
-        with patch.object(dlg, "confirm", return_value=True):
-            dlg.create_request()
-            first = dlg.saved
-            dlg.saved = None      # even a forced second submit with the same key creates no second request
-            dlg.create_request()
+        from morv.ui.purchase_request_dialog import Preset, PurchaseRequestDialog
+        dlg = own_widget(self, PurchaseRequestDialog(self.session, preset=Preset(((self.b, 10),), "")))
+        dlg.save()
+        first = dlg.saved
+        dlg.saved = None      # even a forced second submit with the same key creates no second request
+        dlg.save()
         self.assertEqual(dlg.saved, first)
         self.assertEqual(self.con.execute("SELECT count(*) FROM purchase_requests").fetchone()[0], 1)
 
@@ -244,7 +254,7 @@ class ReorderListUiTest(NrvBase):
         self.assertFalse(dlg.create_btn.isEnabled())
         viewer = self.dialog(self.limited_session("viewonly", ("purchases.requests.view",)))
         self.assertIsNone(viewer.create_btn)
-        with patch.object(requests, "save") as save, patch.object(viewer, "confirm", return_value=True):
+        with patch.object(requests, "save") as save:
             viewer.create_request()
         save.assert_not_called()
 

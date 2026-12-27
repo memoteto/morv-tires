@@ -44,6 +44,8 @@ class Row:
     plan: reorder_plan.Plan | None = None    # None while the speed, supply days or safety days are not trusted
     sound_sold: int = 0                      # sellable units consumed by customers, apart from the accounting `sold`
     suggested_min: int | None = None
+    kind: str = ""
+    brand: str = ""
 
 
 @dataclass(frozen=True)
@@ -108,10 +110,10 @@ def build(con, by, *, days: int = DEFAULT_DAYS, cover_days: int = DEFAULT_COVER_
         own = reorder_settings.overrides(con)
         offers_visible = can_see_offers(con, by)
         stocked = {row[0]: row[1:] for row in con.execute(
-            f"SELECT id, code, name, min_qty FROM items WHERE active = 1 AND kind IN {item_kind_sql.in_list()}")}
+            f"SELECT id, code, name, min_qty, kind, brand FROM items WHERE active = 1 AND kind IN {item_kind_sql.in_list()}")}
         rows, risk = [], []
         for item_id in [*shortages, *(i for i in stocked if i in held and i not in shortages)]:
-            code, name, min_qty = stocked[item_id]
+            code, name, min_qty, kind, brand = stocked[item_id]
             known = held.get(item_id)
             lead, safety = reorder_settings.resolve(general, own.get(item_id))
             avail = reorder_plan.available_days(flow.opening.get(item_id, 0), flow.events.get(item_id, []), start, days)
@@ -130,7 +132,7 @@ def build(con, by, *, days: int = DEFAULT_DAYS, cover_days: int = DEFAULT_COVER_
             row = Row(item_id, code, name, known, min_qty, max(0, sold.get(item_id, 0)), legacy,
                       chosen.reason if chosen else reorder_plan.reason_text(legacy), offers,
                       chosen.qty if chosen else legacy.qty, priority, chosen, flow.sound_net(item_id),
-                      smart.suggested_min)
+                      smart.suggested_min, kind, brand)
             (rows if item_id in shortages else risk).append(row)
         risk.sort(key=lambda r: (reorder_plan.PRIORITIES.index(r.priority), r.plan.days_left or 0, r.code))
     return ReorderList(start, end, days, cover_days, offers_visible, tuple(rows + risk))
