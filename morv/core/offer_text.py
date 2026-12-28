@@ -403,7 +403,7 @@ def _parse_line(line_no, source, context, foreign_context=False):
     kind, size, ah, inferred = current
     if inferred:
         issues.append("ترتيب المقاس مفترض، راجع علامة R")
-    labels = {"tire": {"اطار", "اطارات", "كاوتش", "tire", "tyre", "tires", "tyres"},
+    labels = {"tire": {"اطار", "اطارات", "كاوتش", "كفر", "كفرات", "tire", "tyre", "tires", "tyres"},
               "battery": {"بطاريه", "بطاريات", "battery", "batteries"}}
     # A heading carrying quantity, DOT or PR cannot safely describe every following product.
     if new_marker and (not line or norm_ar(line) in labels[kind]):
@@ -475,6 +475,12 @@ def _parse_line(line_no, source, context, foreign_context=False):
     rest = _CURRENCY.sub(" ", rest)
     # Match normalized words only for country labels; preserve the exact source separately.
     normalized = norm_ar(rest)
+    # The marking determines the kind; a standalone product label is not a brand.
+    prefix = re.match(r"^(\w+)(?:\s*[:=]\s*|\s+)", normalized)
+    if prefix and any(prefix[1] in words for words in labels.values()):
+        if prefix[1] not in labels[kind]:
+            return ParsedLine(line_no, source, "unparsed", issues=("نوع الصنف لا يطابق المقاس أو السعة",)), None
+        normalized = normalized[prefix.end():]
     label = re.match(r"^(?:ماركه|ماركة|brand)(?:\s*[:=]\s*|\s+)", normalized, re.I)
     if label:
         candidate = normalized[label.end():]
@@ -492,6 +498,13 @@ def _parse_line(line_no, source, context, foreign_context=False):
     elif len(origins) > 1:
         issues.append("بلد التصنيع غير محدد")
     brand, remaining = _brand(" ".join(normalized.split()), kind)
+    # Match full catalogue brands first (e.g. JK Tyre); only an isolated trailing kind label is removable.
+    product_label = remaining.strip(" :=")
+    if any(product_label in words for words in labels.values()):
+        if product_label not in labels[kind]:
+            return ParsedLine(line_no, source, "unparsed", issues=("نوع الصنف لا يطابق المقاس أو السعة",)), None
+        if brand_catalog.find(kind, brand):
+            remaining = ""
     identified = bool(code or barcode)
     if not brand and not identified:
         issues.append("الماركة غير محددة")

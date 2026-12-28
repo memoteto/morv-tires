@@ -240,3 +240,19 @@ class PasteDialogRealCardsTest(unittest.TestCase):
         inherited = sources["لاسا تركي 5700"]
         self.assertEqual((inherited.parsed.status, inherited.item), ("unparsed", None))
         self.assertEqual(self.snapshot(), before)
+
+    def test_item_type_prefix_and_suffix_select_real_cards_in_the_dialog(self):
+        from morv.infra.items import Item, create
+        ids = self.make()
+        battery = create(self.f.con, self.f.by, Item(
+            None, "battery", "BT-PREFIX", "Bosch 70", brand="Bosch", price_retail=100000,
+            attrs={"ah": "70", "origin": "ألمانيا", "volt": "12V", "cca": "640", "tech": "EFB",
+                   "box": "L3", "pol": "الموجب يمين", "eq": "DIN H6", "dims": "278×175×190",
+                   "rc": "120", "term": "مخروطي قياسي", "ss": "نعم"}))
+        before = self.snapshot()
+        _dlg, rows = self.paste("إطار ماكسيس 235/65R16 تايلندي 5450 عدد 2\n"
+                                "أطلس إطار 205/70R15 تايلندي 3500 عدد 4\n"
+                                "بطارية بوش 70 أمبير ألماني 3500 عدد 3")
+        self.assertEqual([r.item.id for r in rows], [ids[6], ids[1], battery.id])
+        self.assertTrue(all(r.confirmed and r.parsed.qty for r in rows))
+        self.assertEqual(self.snapshot(), before)

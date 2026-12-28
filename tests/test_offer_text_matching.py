@@ -442,3 +442,40 @@ class BrandLabelTest(unittest.TestCase):
                 self.assertIsNone(parsed.origin)
                 self.assertTrue(parsed.issues)
                 self.assertFalse(match_candidates(parsed, [item(1, size="205/70R15", origin="Thailand")]))
+
+
+class ProductTypeLabelTest(unittest.TestCase):
+    def test_kind_label_before_or_after_brand_is_not_the_brand_or_model(self):
+        for kind, brand, marking, country, attrs, labels in (
+            ("tire", "ماكسيس", "235/65R16", "Thailand", {"size": "235/65R16"},
+             ("إطار", "إطار:", "كاوتش", "Tire", "tyre")),
+            ("battery", "فارتا", "70 أمبير", "Germany", {"ah": "70"},
+             ("بطارية", "بطارية:", "Battery")),
+        ):
+            card = item(1, brand, kind, origin=country, **attrs)
+            for label in labels:
+                for text in (f"{label} {brand} {marking}", f"{marking} {label} {brand}",
+                             f"{brand} {label} {marking}", f"{label} {marking} {brand}"):
+                    with self.subTest(text=text):
+                        result = parse_offer_text(f"{text} {country} 4500 عدد 2")[-1]
+                        self.assertEqual((result.brand, result.model, result.price, result.qty, result.issues),
+                                         (brand, None, 450000, 2, ()))
+                        self.assertEqual(match_candidates(result, [card]), (1,))
+
+    def test_label_does_not_change_actual_brand_or_model(self):
+        result = parse_offer_text("JK Tyre 235/65R16 4500")[-1]
+        self.assertEqual(result.brand, "جي كي تاير")
+        self.assertFalse(result.issues)
+        result = parse_offer_text("إطار ماكسيس M36 235/65R16 4500")[-1]
+        self.assertTrue(result.issues)
+        self.assertFalse(match_candidates(result, [item(1, "Maxxis", size="235/65R16")]))
+
+    def test_conflicting_kind_is_never_matched(self):
+        for text in ("بطارية ماكسيس 235/65R16 4500", "إطار فارتا 70 أمبير 4500",
+                     "بطارية ماكسيس 235/65R16 code T1 4500",
+                     "ماكسيس بطارية 235/65R16 code T1 4500"):
+            with self.subTest(text=text):
+                result = parse_offer_text(text)[-1]
+                self.assertTrue(result.issues)
+                self.assertFalse(match_candidates(result, [item(1, "Maxxis", size="235/65R16", code="T1"),
+                                                            item(2, "Varta", "battery", ah="70")]))
