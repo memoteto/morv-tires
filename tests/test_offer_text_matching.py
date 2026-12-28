@@ -387,3 +387,58 @@ class SignVersusSeparatorTest(unittest.TestCase):
         self.assertEqual((parsed.price, parsed.issues), (450000, ()))
         parsed = parse_offer_text("205/70R15\nAtlas عدد 10 قطع 4500 جنيه")[-1]
         self.assertEqual((parsed.price, parsed.qty, parsed.issues), (450000, 10, ()))
+
+    def test_every_recognized_price_label_preserves_a_signed_price(self):
+        for label in ("سعر", "السعر", "سعر الوحدة", "سعر الوحده", "سعر القطعة", "للقطعة", "للقطعه",
+                      "unit price", "per piece", "price", "total", "الإجمالي"):
+            for sign in ("-", "−", "–", "—"):
+                for punctuation in (" ", ": ", "= "):
+                    for space in ("", " "):
+                        with self.subTest(label=label, sign=sign, punctuation=punctuation, space=space):
+                            parsed = row(f"Atlas {label}{punctuation}{sign}{space}4500 جنيه")
+                            self.assertIsNone(parsed.price, parsed)
+                            self.assertTrue(parsed.issues)
+
+    def test_every_recognized_quantity_label_preserves_a_signed_quantity(self):
+        for label in ("عدد", "كمية", "الكمية", "كميه", "الكميه", "qty", "quantity"):
+            for sign in ("-", "−", "–", "—"):
+                for punctuation in (" ", ": ", "= "):
+                    for space in ("", " "):
+                        with self.subTest(label=label, sign=sign, punctuation=punctuation, space=space):
+                            parsed = row(f"Atlas {label}{punctuation}{sign}{space}10 قطع 4500 جنيه")
+                            self.assertIsNone(parsed.qty, parsed)
+                            self.assertTrue(parsed.issues)
+
+
+class TypedIdentityTest(unittest.TestCase):
+    def test_a_labelled_identifier_must_match_its_own_field(self):
+        card = item(1, "Atlas", size="205/70R15", code="6220000000000", barcode="6221111111111")
+        for text in ("Atlas code 6221111111111 3500", "Atlas barcode 6220000000000 3500",
+                     "Atlas code 6221111111111 barcode 6220000000000 3500"):
+            with self.subTest(text=text):
+                parsed = row(text)
+                self.assertEqual(match_candidates(parsed, [card]), ())
+                self.assertEqual([n.reason for n in near_matches(parsed, [card])], [offer_text.IDENTITY_CONFLICT])
+        correct = row("Atlas code 6220000000000 barcode 6221111111111 3500")
+        self.assertEqual(match_candidates(correct, [card]), (1,))
+
+
+class BrandLabelTest(unittest.TestCase):
+    def test_a_known_brand_after_a_leading_label_is_not_a_country_of_brand(self):
+        card = item(1, "Atlas", size="205/70R15", origin="Thailand")
+        for text in ("ماركة Atlas تايلاندي 3500", "ماركة:Atlas تايلاندي 3500",
+                     "brand Atlas Thailand 3500"):
+            with self.subTest(text=text):
+                parsed = row(text)
+                self.assertEqual((parsed.brand, parsed.origin, parsed.price, parsed.issues),
+                                 ("أطلس", "تايلاند", 350000, ()))
+                self.assertEqual(match_candidates(parsed, [card]), (1,))
+
+    def test_brand_country_and_unknown_brand_are_still_for_review(self):
+        for text in ("Atlas ماركة فرنسي 3500", "ماركة Atlas بلد الماركة فرنسا 3500",
+                     "ماركة غير معروفة صيني 2500"):
+            with self.subTest(text=text):
+                parsed = row(text)
+                self.assertIsNone(parsed.origin)
+                self.assertTrue(parsed.issues)
+                self.assertFalse(match_candidates(parsed, [item(1, size="205/70R15", origin="Thailand")]))

@@ -65,12 +65,13 @@ _INCLUSION = re.compile(
 _PERCENT = re.compile(
     r"(?<![\w.,])(?:\d[\d.,]*\s*(?:[%٪]|(?:percent|per\s+cent|بالميه|بالمايه|في\s+الميه|في\s+المايه)(?!\w))|"
     r"[%٪]\s*\d[\d.,]*(?![\w.,]))")
-_UNIT_PRICE_WORDS = r"(?:سعر الوحد[ةه]|للقطع[ةه]|unit price|per piece)"
+_UNIT_PRICE_WORDS = r"(?:سعر (?:الوحد[ةه]|القطع[ةه])|للقطع[ةه]|unit price|per piece)"
+_PRICE_WORDS = r"(?:ال)?سعر"
 _TOTAL_WORDS = r"(?:(?:ال)?[إا]جمال[يى]|total)"
 _TOTAL_LABEL = re.compile(rf"(?<!\w){_TOTAL_WORDS}(?!\w)", re.I)
 _PRICE_LABEL = re.compile(
     rf"(?<!\w)(?:{_UNIT_PRICE_WORDS}(?!\w)|"
-    r"(?:ال)?سعر(?!\w)\s*[:=]?\s*(?=[+−–—-]?\s*\d))", re.I)
+    rf"{_PRICE_WORDS}(?!\w)\s*[:=]?\s*(?=[+−–—-]?\s*\d))", re.I)
 _DOT_LABEL = r"\bDOT\s*[:=]?\s*"
 _SPACED_DOT = r"\d{2} +\d{2}"
 _RAW_SPACED_DOT = re.compile(rf"{_DOT_LABEL}({_SPACED_DOT})(?![\w.,])", re.I)
@@ -93,7 +94,8 @@ _FIELD_DASH_BEFORE = re.compile(
     rf"\s+[-–—−]\s+(?=\d[\d.,]*\s*(?:{_QTY_UNIT}|{_CURRENCY.pattern})(?!\w))", re.I)
 _FIELD_DASH_AFTER = re.compile(rf"(?<!\w)({_QTY_UNIT}|{_CURRENCY.pattern})\s+[-–—−]\s+(?![-–—−])", re.I)
 _LABEL_BEFORE_SIGN = re.compile(
-    r"(?<!\w)(?:(?:ال)?سعر|(?:ال)?[إا]جمال[يى]|(?:ال)?كمي[ةه]|عدد|qty|price|total|quantity)\s*[:=]?\s*$", re.I)
+    rf"(?<!\w)(?:{_UNIT_PRICE_WORDS}|{_PRICE_WORDS}|{_TOTAL_WORDS}|{_QTY_LABEL}|price|quantity)"
+    r"(?!\w)\s*[:=]?\s*$", re.I)
 
 
 def _strip_field_dashes(line: str) -> str:
@@ -106,7 +108,10 @@ def _strip_field_dashes(line: str) -> str:
         return " " if finished_field(line[:match.start()]) else match.group()
 
     line = _FIELD_DASH_BEFORE.sub(drop_before, line)
-    return _FIELD_DASH_AFTER.sub(r"\1 ", line)
+    def drop_after(match):
+        return match.group(1) + " " if finished_field(line[:match.end(1)]) else match.group()
+
+    return _FIELD_DASH_AFTER.sub(drop_after, line)
 _BARCODE = re.compile(r"(?<!\w)(?:بار\s*كود|barcode)\s*[:=#]?\s*(\d{8,14})(?!\w)", re.I)
 _CODE = re.compile(r"(?<!\w)(?:كود(?:\s+الصنف)?|code|sku)\s*[:=#]?\s*([A-Za-z0-9][A-Za-z0-9._-]{2,30})(?!\w)", re.I)
 _BRAND_ORIGIN = re.compile(r"(?<!\w)(?:بلد الماركه|ماركه|ماركة|بلد العلامه|brand)(?!\w)", re.I)
@@ -470,6 +475,12 @@ def _parse_line(line_no, source, context, foreign_context=False):
     rest = _CURRENCY.sub(" ", rest)
     # Match normalized words only for country labels; preserve the exact source separately.
     normalized = norm_ar(rest)
+    label = re.match(r"^(?:ماركه|ماركة|brand)(?:\s*[:=]\s*|\s+)", normalized, re.I)
+    if label:
+        candidate = normalized[label.end():]
+        known, _ = _brand(candidate, kind)
+        if known and brand_catalog.find(kind, known):
+            normalized = candidate
     origins = tuple(_ORIGIN.finditer(normalized))
     origin = None
     if len(origins) == 1:
@@ -595,8 +606,9 @@ def _has_identity(line, item) -> bool:
 
 
 def _identity_agrees(line, item) -> bool:
-    """The item owns every identifier the line states: a wrong second identifier is a contradiction."""
-    return all(_owned(value, item) for value in (line.code, line.barcode) if value)
+    """Every stated identifier must match its named field, never the other field."""
+    return all(scanner_fix(value) == scanner_fix(getattr(item, field, "") or "")
+               for field, value in (("code", line.code), ("barcode", line.barcode)) if value)
 
 
 def spec_mismatch(line: ParsedLine, item, *, identity: bool = False, brand: bool = True) -> str:
