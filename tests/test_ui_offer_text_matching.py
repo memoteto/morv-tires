@@ -210,3 +210,20 @@ class PasteDialogRealCardsTest(unittest.TestCase):
         self.assertEqual(report.count("NEAR: بلد الصنع في بطاقة الصنف فرنسا"), 2)
         self.assertIn("EXCLUDED: الماركة في البطاقة", report)
         self.assertEqual(self.snapshot(), before)
+
+    def test_titles_and_terms_are_not_rows_to_pick_and_an_unknown_code_is_only_reviewed(self):
+        ids = self.make()
+        text = ("عرض سعر شركة النور\n205/70R15\nأطلس تايلندي كود NOPE-1 3500\n"
+                "أطلس تايلندي 3500\nمدة التوريد 3 أيام\nالشحن مجاني")
+        from morv.ui.offer_text_dialog import OfferTextDialog
+        dlg = own_widget(self, OfferTextDialog(self.session))
+        dlg.show()
+        dlg.source.setPlainText(text)
+        dlg.analyze()
+        by_status = [(r.parsed.status, r.item and r.item.id) for r in dlg.model.rows]
+        self.assertNotIn("title", [status for status, _ in by_status])
+        self.assertEqual([(s, i) for s, i in by_status if s == "item"], [("item", None), ("item", ids[1])])
+        unknown = next(r for r in dlg.model.rows if r.parsed.code)
+        self.assertEqual(unknown.status(), "أصناف قريبة تحتاج مراجعة")
+        self.assertIn("الكود", unknown.near_text())
+        self.assertEqual([r.parsed.status for r in dlg.model.rows if r.parsed.status == "condition"], ["condition"] * 2)

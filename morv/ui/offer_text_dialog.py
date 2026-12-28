@@ -352,7 +352,7 @@ class OfferTextDialog(DocumentTableDialog):
             cache = {}
             rows = []
             for parsed in parsed_lines:
-                if parsed.status == 'blank':
+                if parsed.status in ('blank', 'title'):
                     continue
                 key = parsed.kind, parsed.size, parsed.ah
                 if parsed.status == 'item' and key[0] and (key[1] or key[2] is not None) and key not in cache:

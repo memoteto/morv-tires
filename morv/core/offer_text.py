@@ -14,8 +14,8 @@ MAX_LINE = 2_000
 # Only complete marking tokens are considered; the catalogue validator remains authoritative.
 _SIZE = re.compile(
     r"(?<![\w/.,+−–—-])(?<!\d[:×·∙⋅*÷])(?:\d{2}[X×]\d{1,2}\.\d{2}R\d{2}(?:\.5)?(?:LT)?|"
-    r"\d{2,3}\s*/\s*\d{2,3}\s*(?:Z?R|B|-|/)\s*\d{2,3}(?:\.5)?(?:C|LT)?|"
-    r"\d{1,3}(?:\.\d{2})?\s*[R-]\s*\d{2}(?:\.5)?(?:C|LT)?)(?![\w/])", re.I)
+    r"\d{2,3}\s*/\s*\d{2,3}\s*(?:Z?R|B|-|/)\s*\d{2,3}(?:\.5)?(?:\s?C|\s?LT)?|\d{3}-\d{2}-\d{2}|"
+    r"\d{1,3}(?:\.\d{2})?\s*[R-]\s*\d{2}(?:\.5)?(?:\s?C|\s?LT)?)(?![\w/])", re.I)
 _NUMBER = re.compile(r"(?<![\w.,+−–—-])(?:[-+−–—]\s*)?\d[\d,.]*(?![\w.,])")
 _NUMERIC_SPEC = r"[+−–—-]?\s*\d[\d,.]*(?:\s*(?:[-−–—/]|إلى|الى|أو|او|و)\s*[+−–—-]?\s*\d[\d,.]*)?"
 _BATTERY = re.compile(rf"(?<![\w.,/+−–—-])(?<!\d[:×·∙⋅*÷])({_NUMERIC_SPEC})\s*(?:AH|أمبير|امبير|امپر)(?!\w)", re.I)
@@ -54,7 +54,7 @@ _COMMERCIAL = re.compile(
     r"ضمان|الضمان|warranty|صلاحية العرض|صلاحيه العرض|صالح حت[ىي]|valid until|valid today|الدفع|دفع|مدة العرض|مده العرض|"
     r"العرض صالح|العرض حت[ىي]|العرض ينتهي|العرض قابل للتغيير|العرض سار(?:ي)?|هذا السعر اليوم فقط|أجرة الشحن|اجره الشحن|"
     r"freight|shipping|delivery|tax|insurance|discount|payment|validity|valid for|المصاريف|مصاريف|المصروفات|مصروفات|"
-    r"التامين|تامين|مده السداد|صلاحيه الاسعار)(?!\w)", re.I)
+    r"التامين|تامين|مده السداد|صلاحيه الاسعار|التوريد|توريد|مده التوريد|lead time|يسلم)(?!\w)", re.I)
 _GLOBAL_LABEL = re.compile(
     r"^(?:عرض(?: الاسعار)?|العرض|عروض|اسعار|الاسعار|شروط|شروط العرض|الفاتوره|التعامل|هذا السعر|"
     r"كل الاسعار|جميع الاسعار|الاسعار جميعها|السعر|سعر|العمله|عمله|currency|all prices|(?P<english>prices?|quotations?|offers?))(?:\s|:|$)", re.I)
@@ -80,6 +80,10 @@ _UNIT_TOTAL = re.compile(
     rf"(?<!\w){_UNIT_PRICE_WORDS}(?!\w)\s*[:=]?\s*(?P<unit>[0-9][0-9,.]*)"
     rf"(?:\s+{_CURRENCY.pattern})?\s+{_TOTAL_WORDS}(?!\w)\s*[:=]?\s*(?P<total>[0-9][0-9,.]*)"
     rf"(?:\s+{_CURRENCY.pattern})?\s*$", re.I)
+# The heading of the offer itself, before any size: a company quotation title is not a product line.
+_TITLE = re.compile(
+    r"^(?:عرض|عروض|قائمه|كشف|اسعار|الاسعار|quotation|offer|price list)(?!\w)|"
+    r"(?<!\w)(?:شركه|مؤسسه|مصنع|معرض|company|co|ltd|trading|للتجاره|للاستيراد)(?!\w)", re.I)
 _BARCODE = re.compile(r"(?<!\w)(?:بار\s*كود|barcode)\s*[:=#]?\s*(\d{8,14})(?!\w)", re.I)
 _CODE = re.compile(r"(?<!\w)(?:كود(?:\s+الصنف)?|code|sku)\s*[:=#]?\s*([A-Za-z0-9][A-Za-z0-9._-]{2,30})(?!\w)", re.I)
 _BRAND_ORIGIN = re.compile(r"(?<!\w)(?:بلد الماركه|ماركه|ماركة|بلد العلامه|brand)(?!\w)", re.I)
@@ -123,6 +127,8 @@ def _normal_source(text):
 
 def _size(text):
     compact = re.sub(r"\s+", "", text).upper()
+    if re.fullmatch(r"\d{3}-\d{2}-\d{2}", compact):         # 235-65-16 is read like 235/65/16: order assumed
+        compact = compact.replace("-", "/")
     inferred = False
     split = compact.split("/")
     if len(split) == 3 and all(p.isdigit() for p in split):
@@ -341,9 +347,10 @@ def _parse_line(line_no, source, context, foreign_context=False):
         token = mark.group(1).strip()
         if _MARK_SPLIT.search(line[:mark.start()]):
             return ParsedLine(line_no, source, "unparsed", issues=("سعة البطارية غير واضحة",)), None
-        if not re.fullmatch(r"[0-9]{1,3}", token) or not int(token):
+        whole = re.fullmatch(r"([0-9]{1,3})(?:[.,]0+)?", token)       # 70, 70.0 and 070 are the same capacity
+        if not whole or not int(whole.group(1)):
             return ParsedLine(line_no, source, "unparsed", issues=("سعة البطارية غير صالحة",)), None
-        current = ("battery", None, int(token), False)
+        current = ("battery", None, int(whole.group(1)), False)
         line = line[:mark.start()] + " " + line[mark.end():]
     else:
         current = context
@@ -358,6 +365,8 @@ def _parse_line(line_no, source, context, foreign_context=False):
     if not new_marker and _SECTION_HEADING.match(normalized):
         return ParsedLine(line_no, source, "unparsed", issues=("عنوان مقاس أو سعة غير محدد",)), None
     if current is None:
+        if _TITLE.search(normalized) and not any(ch.isdigit() for ch in normalized):
+            return ParsedLine(line_no, source, "title"), context          # the offer's own heading, not a product
         return ParsedLine(line_no, source, "unparsed",
                           issues=("حدد المقاس أو سعة البطارية",)), context
     kind, size, ah, inferred = current
@@ -524,6 +533,7 @@ ORIGIN_MISSING = "origin_missing"
 ORIGIN_DIFFERS = "origin_differs"
 IDENTITY_CONFLICT = "identity_conflict"
 BRAND_UNLISTED = "brand_unlisted"
+CODE_UNKNOWN = "code_unknown"
 
 
 @dataclass(frozen=True)
@@ -538,6 +548,8 @@ class Near:
             return "بلد الصنع غير مسجل في بطاقة الصنف"
         if self.reason == IDENTITY_CONFLICT:
             return "الكود أو الباركود يطابق هذا الصنف لكن مواصفاته تخالف العرض"
+        if self.reason == CODE_UNKNOWN:
+            return "الكود أو الباركود المكتوب في العرض غير موجود في بطاقات الأصناف؛ تحقق أنه الصنف المقصود"
         if self.reason == BRAND_UNLISTED:
             return "الماركة غير مدرجة في الكتالوج وتهجئتها تختلف عن العرض؛ تأكد أنها الماركة نفسها"
         return f"بلد الصنع في بطاقة الصنف {self.card_origin} والعرض {offered}"
@@ -597,8 +609,8 @@ def match_candidates(line: ParsedLine, items) -> tuple[int, ...]:
     if identified:
         return tuple(dict.fromkeys(item.id for item in identified
                                    if _same_item_spec(line, item, identity=True) and _origin_ok(line, item)))
-    if not line.brand:
-        return ()
+    if not line.brand or line.code or line.barcode:
+        return ()       # a code nobody owns is never a reason to fall back to the brand: it is only reviewed
     return tuple(dict.fromkeys(item.id for item in items if _same_item_spec(line, item) and _origin_ok(line, item)))
 
 
@@ -632,8 +644,11 @@ def near_matches(line: ParsedLine, items) -> tuple[Near, ...]:
         return tuple(found.values())
     if not line.brand:
         return ()
+    unowned = bool(line.code or line.barcode)
     for item in items:
-        if _same_item_spec(line, item):
+        if _same_item_spec(line, item) and unowned:
+            found[item.id] = Near(item.id, CODE_UNKNOWN)
+        elif _same_item_spec(line, item):
             if line.origin and (near := _origin_near(line, item)):
                 found[item.id] = near
         elif (not _listed(line.kind, line.brand) and not _listed(item.kind, item.brand) and item.brand

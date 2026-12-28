@@ -173,9 +173,12 @@ class CodeAndBarcodeTest(unittest.TestCase):
         other_brand = item(3, "Michelin", size="205/70R15", code="AT-205")
         self.assertEqual(match_candidates(line, [other_brand]), ())
 
-    def test_a_code_nobody_owns_changes_nothing(self):
+    def test_a_code_nobody_owns_never_falls_back_to_the_brand_it_is_only_reviewed(self):
         line = row("Atlas كود ZZ-9 3500")
-        self.assertEqual(match_candidates(line, [item(1, size="205/70R15")]), (1,))
+        card = item(1, size="205/70R15", code="AT-205")
+        self.assertEqual(match_candidates(line, [card]), ())
+        self.assertEqual([n.reason for n in near_matches(line, [card])], [offer_text.CODE_UNKNOWN])
+        self.assertEqual(match_candidates(row("Atlas 3500"), [card]), (1,))              # no code, no change
 
     def test_identity_does_not_excuse_a_country_conflict(self):
         line = row("Atlas كود AT-205 تايلندي 3500")
@@ -200,3 +203,46 @@ class UnlistedBrandTest(unittest.TestCase):
         self.assertEqual(near_matches(line, [item(1, "فيتور", size="205/65R15", origin="الصين")]), ())
         self.assertEqual(near_matches(line, [item(2, "فيتور", size="205/70R15", origin="تركيا")]), ())
         self.assertEqual(near_matches(line, [item(3, "Michelin", size="205/70R15", origin="الصين")]), ())
+
+
+def lines(text):
+    return parse_offer_text(text)
+
+
+class OfferFieldsTest(unittest.TestCase):
+    def test_capacity_is_one_number_however_it_is_written_and_a_fraction_is_not_a_capacity(self):
+        for written in ("70", "70.0", "70,0", "070", "٧٠.٠"):
+            with self.subTest(written):
+                first, second = lines(f"{written} امبير\nBosch 3500")
+                self.assertEqual((first.status, first.ah, second.status, second.ah, second.issues),
+                                 ("context", 70, "item", 70, ()))
+        self.assertEqual(lines("70.5 امبير\nBosch 3500")[0].status, "unparsed")
+        self.assertEqual(lines("0 امبير\nBosch 3500")[0].status, "unparsed")
+
+    def test_a_dashed_size_is_read_like_a_slashed_one_with_the_order_flagged_and_letters_kept(self):
+        first, second = lines("235-65-16\nAtlas 3500")
+        self.assertEqual((first.size, second.status, second.issues), ("235/65R16", "item",
+                                                                       ("ترتيب المقاس مفترض، راجع علامة R",)))
+        sizes = {text: lines(f"{text}\nAtlas 3500")[0].size for text in
+                 ("235/65R16", "235/65 R16 LT", "235/65R16LT", "235/65R16C", "235/65 R16 C", "235/65B16", "235/65ZR16")}
+        self.assertEqual(sizes, {"235/65R16": "235/65R16", "235/65 R16 LT": "235/65R16LT", "235/65R16LT": "235/65R16LT",
+                                 "235/65R16C": "235/65R16C", "235/65 R16 C": "235/65R16C", "235/65B16": "235/65B16",
+                                 "235/65ZR16": "235/65ZR16"})
+        self.assertEqual(len(set(sizes.values())), 5)                                     # R, LT, C, B, ZR stay apart
+        self.assertEqual(lines("235/65R16 Centurion 3500")[0].brand, "centurion")        # a word is not a suffix
+
+    def test_a_dash_between_price_and_quantity_is_never_a_sign_and_a_negative_price_is_never_positive(self):
+        for text in ("Atlas 3500 - 4", "Atlas 3500-4", "Atlas 4 - 3500", "Atlas -3500", "Atlas 3500 - 4 - 7"):
+            with self.subTest(text):
+                parsed = lines(f"235/65R16\n{text}")[1]
+                self.assertIsNone(parsed.price)
+                self.assertTrue(parsed.issues)
+        self.assertEqual(lines("235/65R16\nAtlas 3500 4 قطع")[1].price, 350000)
+
+    def test_titles_and_commercial_terms_are_not_products(self):
+        parsed = lines("عرض سعر شركة النور\nQuotation Nile Trading Co\n235/65R16\nAtlas تايلندي 3500\nالشحن مجاني\n"
+                       "خصم 5%\nالأسعار لا تشمل الضريبة\nمدة التوريد 3 أيام\nالتوريد خلال 3 أيام\nصلاحية العرض 7 أيام")
+        self.assertEqual([p.status for p in parsed], ["title", "title", "context", "item", "condition", "condition",
+                                                      "condition", "condition", "condition", "condition"])
+        self.assertEqual(parsed[0].issues + parsed[1].issues, ())
+        self.assertEqual(lines("Atlas تايلندي\n235/65R16\nAtlas 3500")[0].status, "unparsed")   # a product, not a title
