@@ -1,5 +1,6 @@
 """Matching pasted supplier offers to shop items that are filled the way real cards are, not as the parser expects."""
 from types import SimpleNamespace
+import itertools
 import unittest
 
 from morv.core import countries
@@ -246,3 +247,110 @@ class OfferFieldsTest(unittest.TestCase):
                                                       "condition", "condition", "condition", "condition"])
         self.assertEqual(parsed[0].issues + parsed[1].issues, ())
         self.assertEqual(lines("Atlas تايلندي\n235/65R16\nAtlas 3500")[0].status, "unparsed")   # a product, not a title
+
+
+FIVE_OFFERS = (
+    """15/205/70
+دينامو صيني خط ٢٧٠٠
+أطلس تايلندي خط ٣٥٠٠
+ديستون تايلندي ٣٥٠٠
+لاسا تركي ٤٦٠٠
+ماكسيس تايلندي ٤٥٠٠
+16/235/65
+فيتور صيني خط ٤٤٠٠
+ماكسيس تايلندي ٥٤٥٠
+لاسا تركي ٥٧٠٠
+ميشلان تايلندي ٧٤٠٠""",
+    """MAXXIS 235/65 R16 Thailand 5450
+LASSA 235-65-16 Turkey 5700
+MICHELIN 235/65R16 تايلندا 7400
+ATLAS 205/70R15 تايلند 3500
+دينامو 205/70/15 China 2700""",
+    """فارتا 70 أمبير ألماني 3500 جنيه
+بوش 60Ah كوري 2900 جنيه
+ACDelco 80 AH سعودي 4200
+كلورايد 55 امبير مصري 2600
+فارتا 70.0 أمبير Germany 3500""",
+    """عرض أسعار الإطارات
+الأسعار شاملة الضريبة
+ماكسيس 205/70R15 تايلندي - 10 قطع - 4500 جنيه
+لاسا 235/65R16 تركي - 4 قطع - 5700 جنيه
+ميشلان 235/65R16 تايلندي - 6 قطع - 7400 جنيه
+خصم 3%
+الشحن 250 جنيه
+الدفع نقدًا
+التوريد خلال 3 أيام""",
+    """ماكسيس 235/65R16 5450
+لاسا تركي 5700
+أطلس 205/70R15 تايلندي
+بطارية 70 أمبير 3400
+ماركة غير معروفة 205/70R15 صيني 2500
+ميشلان 235/65R16 تايلندي 7400 عدد 4""",
+)
+
+
+def expected_for(source):
+    """What each of the five offers' lines must come to, whatever surrounds it in a pasted message."""
+    qty_line = "ماكسيس 205/70R15 تايلندي - 10 قطع - 4500 جنيه"
+    if source == qty_line:
+        return {"status": "item", "price": 450000, "qty": 10, "size": "205/70R15", "origin": "تايلاند"}
+    if source == "لاسا تركي 5700":
+        return {"status": "unparsed", "size": None}                      # no size heading of its own: review
+    if source == "عرض أسعار الإطارات":
+        return {"status": "title"}
+    if source == "أطلس 205/70R15 تايلندي":
+        return {"status": "item", "price": None}                         # no price: never invented
+    return None
+
+
+class FiveOffersTest(unittest.TestCase):
+    def check(self, text):
+        for parsed in parse_offer_text(text):
+            wanted = expected_for(parsed.source)
+            for field, value in (wanted or {}).items():
+                with self.subTest(line=parsed.source, field=field):
+                    self.assertEqual(getattr(parsed, field), value, parsed.issues)
+
+    def test_each_offer_alone(self):
+        for source in FIVE_OFFERS:
+            self.check(source)
+
+    def test_every_order_and_spacing_of_the_five_offers_together(self):
+        for order in itertools.permutations(FIVE_OFFERS):
+            for sep in ("\n", "\n\n"):
+                self.check(sep.join(order))
+
+    def test_a_quantity_dash_price_line_still_rejects_real_negatives(self):
+        for text in ("205/70R15\nماكسيس تايلندي - 10 قطع - -4500 جنيه", "205/70R15\nماكسيس تايلندي -4500 جنيه",
+                     "205/70R15\nماكسيس تايلندي - -10 قطع - 4500 جنيه", "205/70R15\nماكسيس 4500 - 10"):
+            with self.subTest(text):
+                parsed = parse_offer_text(text)[-1]
+                self.assertTrue(parsed.price is None or parsed.qty is None or parsed.issues)
+                self.assertFalse(parsed.price and parsed.price < 0)
+                self.assertTrue(parsed.qty is None or parsed.qty > 0)
+        self.assertEqual(parse_offer_text("205/70R15\nماكسيس 4500 - 10 قطع")[-1].qty, 10)
+
+    def test_an_item_line_with_its_own_size_is_no_heading_for_the_lines_below(self):
+        after_heading = parse_offer_text("235/65R16\nماكسيس 235/65R16 5450\nلاسا تركي 5700")
+        self.assertEqual([p.status for p in after_heading], ["context", "item", "unparsed"])
+        self.assertEqual(parse_offer_text("235/65R16\nماكسيس 5450\nلاسا تركي 5700")[-1].size, "235/65R16")
+
+
+class IdentityPairTest(unittest.TestCase):
+    def cards(self):
+        return [item(1, "Atlas", size="205/70R15", code="AT-1", barcode="6221111111111"),
+                item(2, "Atlas", size="205/70R15", code="AT-2", barcode="6222222222222")]
+
+    def test_both_identifiers_must_point_at_the_same_card(self):
+        both = row("Atlas كود AT-1 باركود 6221111111111 3500")
+        self.assertEqual(match_candidates(both, self.cards()), (1,))
+        wrong_barcode = row("Atlas كود AT-1 باركود 6229999999999 3500")
+        self.assertEqual(match_candidates(wrong_barcode, self.cards()), ())
+        self.assertEqual([(n.item_id, n.reason) for n in near_matches(wrong_barcode, self.cards())],
+                         [(1, offer_text.IDENTITY_CONFLICT)])
+
+    def test_a_barcode_that_belongs_to_another_card_blocks_both(self):
+        crossed = row("Atlas كود AT-1 باركود 6222222222222 3500")
+        self.assertEqual(match_candidates(crossed, self.cards()), ())
+        self.assertEqual({n.item_id for n in near_matches(crossed, self.cards())}, {1, 2})
+        self.assertTrue(all(n.reason == offer_text.IDENTITY_CONFLICT for n in near_matches(crossed, self.cards())))

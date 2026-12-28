@@ -227,3 +227,16 @@ class PasteDialogRealCardsTest(unittest.TestCase):
         self.assertEqual(unknown.status(), "أصناف قريبة تحتاج مراجعة")
         self.assertIn("الكود", unknown.near_text())
         self.assertEqual([r.parsed.status for r in dlg.model.rows if r.parsed.status == "condition"], ["condition"] * 2)
+
+    def test_the_five_offers_pasted_together_against_the_shop_cards(self):
+        from tests.test_offer_text_matching import FIVE_OFFERS
+        self.make()
+        before = self.snapshot()
+        dlg, rows = self.paste("\n".join(FIVE_OFFERS))
+        sources = {r.parsed.source: r for r in dlg.model.rows}
+        qty = sources["ماكسيس 205/70R15 تايلندي - 10 قطع - 4500 جنيه"]
+        self.assertEqual((qty.parsed.price, qty.parsed.qty), (450000, 10))
+        self.assertNotIn("عرض أسعار الإطارات", [r.parsed.source for r in dlg.model.rows if r.parsed.status == "item"])
+        inherited = sources["لاسا تركي 5700"]
+        self.assertEqual((inherited.parsed.status, inherited.item), ("unparsed", None))
+        self.assertEqual(self.snapshot(), before)

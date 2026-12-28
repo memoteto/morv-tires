@@ -84,6 +84,13 @@ _UNIT_TOTAL = re.compile(
 _TITLE = re.compile(
     r"^(?:عرض|عروض|قائمه|كشف|اسعار|الاسعار|quotation|offer|price list)(?!\w)|"
     r"(?<!\w)(?:شركه|مؤسسه|مصنع|معرض|company|co|ltd|trading|للتجاره|للاستيراد)(?!\w)", re.I)
+_TITLE_SUBJECT = re.compile(
+    r"(?<!\w)(?:اطارات|كفرات|كاوتش|بطاريات|الاطارات|الكفرات|البطاريات|tires|tyres|batteries)(?!\w)", re.I)
+# A spaced dash between fields ("Thai - 10 pcs - 4500 EGP") only separates them when a unit or currency
+# marks the neighbouring field; a sign attached to a number ("-4500") or spaced with no unit stays a sign.
+_FIELD_DASH_BEFORE = re.compile(
+    rf"\s+[-–—−]\s+(?=\d[\d.,]*\s*(?:{_QTY_UNIT}|{_CURRENCY.pattern})(?!\w))", re.I)
+_FIELD_DASH_AFTER = re.compile(rf"(?<!\w)({_QTY_UNIT}|{_CURRENCY.pattern})\s+[-–—−]\s+", re.I)
 _BARCODE = re.compile(r"(?<!\w)(?:بار\s*كود|barcode)\s*[:=#]?\s*(\d{8,14})(?!\w)", re.I)
 _CODE = re.compile(r"(?<!\w)(?:كود(?:\s+الصنف)?|code|sku)\s*[:=#]?\s*([A-Za-z0-9][A-Za-z0-9._-]{2,30})(?!\w)", re.I)
 _BRAND_ORIGIN = re.compile(r"(?<!\w)(?:بلد الماركه|ماركه|ماركة|بلد العلامه|brand)(?!\w)", re.I)
@@ -303,6 +310,7 @@ def _remove_verified_total(rest, qty, source):
 def _parse_line(line_no, source, context, foreign_context=False):
     line = _normal_source(source)
     line = _BULLET.sub("", line)
+    line = _FIELD_DASH_AFTER.sub(r"\1 ", _FIELD_DASH_BEFORE.sub(" ", line))
     # A separated typographic dash is a list marker only before a complete tire marking.
     bullet = re.match(r"^[–—]\s+", line)
     if bullet and _SIZE.match(line, bullet.end()):
@@ -362,11 +370,13 @@ def _parse_line(line_no, source, context, foreign_context=False):
         if _BATTERY_LIKE.search(marks) or _SIZE_LIKE.search(marks):
             return ParsedLine(line_no, source, "unparsed", issues=("مقاس أو سعة غير واضحة",)), None
     new_marker = bool(sizes or batteries)
+    if (not new_marker and not any(ch.isdigit() for ch in normalized) and _TITLE.search(normalized)
+            and (current is None or _TITLE_SUBJECT.search(normalized))):
+        # A heading that names its subject starts a new offer wherever it appears: no size carries over.
+        return ParsedLine(line_no, source, "title"), None
     if not new_marker and _SECTION_HEADING.match(normalized):
         return ParsedLine(line_no, source, "unparsed", issues=("عنوان مقاس أو سعة غير محدد",)), None
     if current is None:
-        if _TITLE.search(normalized) and not any(ch.isdigit() for ch in normalized):
-            return ParsedLine(line_no, source, "title"), context          # the offer's own heading, not a product
         return ParsedLine(line_no, source, "unparsed",
                           issues=("حدد المقاس أو سعة البطارية",)), context
     kind, size, ah, inferred = current
@@ -485,6 +495,9 @@ def _parse_line(line_no, source, context, foreign_context=False):
     next_context = current
     if price is None and not brand_catalog.find(kind, brand):
         next_context = None
+    # A size written inside a product line is that product's own: it is no heading for the lines below it.
+    if new_marker:
+        next_context = None
     return ParsedLine(line_no, source, "item", kind, size, ah, brand, origin, price, qty, date_code,
                       remaining, tuple(issues), pr, model, unresolved, conditions, code, barcode), next_context
 
@@ -547,7 +560,7 @@ class Near:
         if self.reason == ORIGIN_MISSING:
             return "بلد الصنع غير مسجل في بطاقة الصنف"
         if self.reason == IDENTITY_CONFLICT:
-            return "الكود أو الباركود يطابق هذا الصنف لكن مواصفاته تخالف العرض"
+            return "الكود أو الباركود يطابق هذا الصنف لكن الآخر أو مواصفات الصنف لا تطابق العرض؛ احسم التعارض"
         if self.reason == CODE_UNKNOWN:
             return "الكود أو الباركود المكتوب في العرض غير موجود في بطاقات الأصناف؛ تحقق أنه الصنف المقصود"
         if self.reason == BRAND_UNLISTED:
@@ -555,10 +568,19 @@ class Near:
         return f"بلد الصنع في بطاقة الصنف {self.card_origin} والعرض {offered}"
 
 
+def _owned(value, item) -> bool:
+    return bool(value) and scanner_fix(value) in {scanner_fix(getattr(item, name, "") or "")
+                                                  for name in ("code", "barcode") if getattr(item, name, "")}
+
+
 def _has_identity(line, item) -> bool:
-    """The item's code or barcode is the one the offer line states."""
-    wanted = {scanner_fix(value) for value in (line.code, line.barcode) if value}
-    return bool(wanted) and bool(wanted & {scanner_fix(getattr(item, name, "") or "") for name in ("code", "barcode")})
+    """The item owns at least one of the code or barcode the offer line states."""
+    return _owned(line.code, item) or _owned(line.barcode, item)
+
+
+def _identity_agrees(line, item) -> bool:
+    """The item owns every identifier the line states: a wrong second identifier is a contradiction."""
+    return all(_owned(value, item) for value in (line.code, line.barcode) if value)
 
 
 def spec_mismatch(line: ParsedLine, item, *, identity: bool = False, brand: bool = True) -> str:
@@ -607,8 +629,8 @@ def match_candidates(line: ParsedLine, items) -> tuple[int, ...]:
         return ()
     identified = [item for item in items if _has_identity(line, item)]
     if identified:
-        return tuple(dict.fromkeys(item.id for item in identified
-                                   if _same_item_spec(line, item, identity=True) and _origin_ok(line, item)))
+        return tuple(dict.fromkeys(item.id for item in identified if _identity_agrees(line, item)
+                                   and _same_item_spec(line, item, identity=True) and _origin_ok(line, item)))
     if not line.brand or line.code or line.barcode:
         return ()       # a code nobody owns is never a reason to fall back to the brand: it is only reviewed
     return tuple(dict.fromkeys(item.id for item in items if _same_item_spec(line, item) and _origin_ok(line, item)))
@@ -636,7 +658,7 @@ def near_matches(line: ParsedLine, items) -> tuple[Near, ...]:
     for item in identified:
         if not item.active:
             continue
-        if not _same_item_spec(line, item, identity=True):
+        if not _identity_agrees(line, item) or not _same_item_spec(line, item, identity=True):
             found[item.id] = Near(item.id, IDENTITY_CONFLICT)
         elif line.origin and (near := _origin_near(line, item)):
             found[item.id] = near
