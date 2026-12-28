@@ -86,11 +86,27 @@ _TITLE = re.compile(
     r"(?<!\w)(?:شركه|مؤسسه|مصنع|معرض|company|co|ltd|trading|للتجاره|للاستيراد)(?!\w)", re.I)
 _TITLE_SUBJECT = re.compile(
     r"(?<!\w)(?:اطارات|كفرات|كاوتش|بطاريات|الاطارات|الكفرات|البطاريات|tires|tyres|batteries)(?!\w)", re.I)
-# A spaced dash between fields ("Thai - 10 pcs - 4500 EGP") only separates them when a unit or currency
-# marks the neighbouring field; a sign attached to a number ("-4500") or spaced with no unit stays a sign.
+# A spaced dash between fields ("Thai - 10 pcs - 4500 EGP") only separates them when a unit or currency marks the
+# neighbouring field and the dash follows a finished field. After a price or quantity label ("price - 4500") or
+# after another sign ("- - 4500") it is a minus sign and stays in the text for the value checks to reject.
 _FIELD_DASH_BEFORE = re.compile(
     rf"\s+[-–—−]\s+(?=\d[\d.,]*\s*(?:{_QTY_UNIT}|{_CURRENCY.pattern})(?!\w))", re.I)
-_FIELD_DASH_AFTER = re.compile(rf"(?<!\w)({_QTY_UNIT}|{_CURRENCY.pattern})\s+[-–—−]\s+", re.I)
+_FIELD_DASH_AFTER = re.compile(rf"(?<!\w)({_QTY_UNIT}|{_CURRENCY.pattern})\s+[-–—−]\s+(?![-–—−])", re.I)
+_LABEL_BEFORE_SIGN = re.compile(
+    r"(?<!\w)(?:(?:ال)?سعر|(?:ال)?[إا]جمال[يى]|(?:ال)?كمي[ةه]|عدد|qty|price|total|quantity)\s*[:=]?\s*$", re.I)
+
+
+def _strip_field_dashes(line: str) -> str:
+    """Drop a spaced dash that only separates two fields; every dash that can be a sign is kept."""
+    def finished_field(before):
+        before = before.rstrip()
+        return bool(before) and before[-1] not in "-–—−" and not _LABEL_BEFORE_SIGN.search(norm_ar(before))
+
+    def drop_before(match):
+        return " " if finished_field(line[:match.start()]) else match.group()
+
+    line = _FIELD_DASH_BEFORE.sub(drop_before, line)
+    return _FIELD_DASH_AFTER.sub(r"\1 ", line)
 _BARCODE = re.compile(r"(?<!\w)(?:بار\s*كود|barcode)\s*[:=#]?\s*(\d{8,14})(?!\w)", re.I)
 _CODE = re.compile(r"(?<!\w)(?:كود(?:\s+الصنف)?|code|sku)\s*[:=#]?\s*([A-Za-z0-9][A-Za-z0-9._-]{2,30})(?!\w)", re.I)
 _BRAND_ORIGIN = re.compile(r"(?<!\w)(?:بلد الماركه|ماركه|ماركة|بلد العلامه|brand)(?!\w)", re.I)
@@ -310,7 +326,7 @@ def _remove_verified_total(rest, qty, source):
 def _parse_line(line_no, source, context, foreign_context=False):
     line = _normal_source(source)
     line = _BULLET.sub("", line)
-    line = _FIELD_DASH_AFTER.sub(r"\1 ", _FIELD_DASH_BEFORE.sub(" ", line))
+    line = _strip_field_dashes(line)
     # A separated typographic dash is a list marker only before a complete tire marking.
     bullet = re.match(r"^[–—]\s+", line)
     if bullet and _SIZE.match(line, bullet.end()):

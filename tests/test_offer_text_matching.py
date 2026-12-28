@@ -354,3 +354,36 @@ class IdentityPairTest(unittest.TestCase):
         self.assertEqual(match_candidates(crossed, self.cards()), ())
         self.assertEqual({n.item_id for n in near_matches(crossed, self.cards())}, {1, 2})
         self.assertTrue(all(n.reason == offer_text.IDENTITY_CONFLICT for n in near_matches(crossed, self.cards())))
+
+
+class SignVersusSeparatorTest(unittest.TestCase):
+    NEGATIVE = ("Atlas سعر - 4500 جنيه", "Atlas سعر -4500 جنيه", "Atlas السعر : - 4500 جنيه", "Atlas price - 4500 EGP",
+                "Atlas سعر − ٤٥٠٠ جنيه", "Atlas سعر – 4500", "Atlas عدد - 10 قطع 4500 جنيه", "Atlas عدد -10 قطع 4500 جنيه",
+                "Atlas الكمية - 10 قطع 4500 جنيه", "Atlas qty - 10 pcs 4500 EGP", "Atlas 4500 جنيه عدد - 10 قطع",
+                "ماكسيس تايلندي - -10 قطع - 4500 جنيه", "ماكسيس تايلندي - 10 قطع - - 4500 جنيه",
+                "ماكسيس تايلندي - 10 قطع - -4500 جنيه", "ماكسيس تايلندي -10 قطع - 4500 جنيه",
+                "ماكسيس تايلندي - 10 قطع -4500 جنيه")
+
+    def test_a_minus_sign_is_never_silently_dropped_whatever_surrounds_it(self):
+        for text in self.NEGATIVE:
+            with self.subTest(text):
+                parsed = parse_offer_text(f"205/70R15\n{text}")[-1]
+                self.assertTrue(parsed.issues, "a negative value must be flagged")
+                self.assertFalse(parsed.price is not None and parsed.qty is not None and not parsed.issues)
+                self.assertNotEqual((parsed.price, parsed.qty), (450000, 10))
+                self.assertTrue(parsed.price is None or parsed.price > 0)
+                self.assertTrue(parsed.qty is None or parsed.qty > 0)
+
+    def test_the_same_dash_between_finished_fields_is_still_a_separator(self):
+        for text in ("ماكسيس 205/70R15 تايلندي - 10 قطع - 4500 جنيه", "Maxxis Thai - 10 pcs - 4500 EGP",
+                     "ماكسيس تايلندي - 10 قطع - 4500 جنيه", "ماكسيس تايلندي – ١٠ قطع – ٤٥٠٠ جنيه",
+                     "ماكسيس تايلندي - 4500 جنيه - 10 قطع"):
+            with self.subTest(text):
+                parsed = parse_offer_text(f"205/70R15\n{text}")[-1]
+                self.assertEqual((parsed.price, parsed.qty, parsed.issues), (450000, 10, ()))
+
+    def test_labelled_values_read_normally_without_a_sign(self):
+        parsed = parse_offer_text("205/70R15\nAtlas سعر 4500 جنيه")[-1]
+        self.assertEqual((parsed.price, parsed.issues), (450000, ()))
+        parsed = parse_offer_text("205/70R15\nAtlas عدد 10 قطع 4500 جنيه")[-1]
+        self.assertEqual((parsed.price, parsed.qty, parsed.issues), (450000, 10, ()))
