@@ -1,5 +1,6 @@
 """Tyre and battery brands with the countries the owner's catalogue documents, as suggestions."""
 from dataclasses import dataclass
+import re
 
 from morv.core.text import norm_ar
 
@@ -246,6 +247,26 @@ def _lookup() -> dict:
 
 
 _LOOKUP = _lookup()
+
+# The same aliases used by find(), with word boundaries and longest aliases first.
+def _mention_pattern(table):
+    aliases = sorted(table, key=lambda name: (-len(name), name))
+    all_names = "|".join(map(re.escape, aliases))
+    arabic_names = "|".join(re.escape(name) for name in aliases if re.match(r"[\u0600-\u06ff]", name))
+    return re.compile(rf"(?<!\w)(?:(?P<alias>{all_names})|و(?P<joined>{arabic_names}))(?!\w)")
+
+
+_MENTIONS = {kind: _mention_pattern(table) for kind, table in _LOOKUP.items()}
+
+
+def mentions(kind: str, normalized_text: str) -> tuple:
+    """(start, end, entry) for whole catalogue aliases in normalized text, not partial words."""
+    pattern = _MENTIONS.get(kind)
+    if pattern is None:
+        return ()
+    return tuple((match.start(), match.end(), _LOOKUP[kind][match["alias"] or match["joined"]])
+                 for match in pattern.finditer(normalized_text))
+
 
 
 def find(kind: str, brand: str) -> BrandEntry | None:

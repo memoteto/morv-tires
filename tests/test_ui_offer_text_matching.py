@@ -256,3 +256,18 @@ class PasteDialogRealCardsTest(unittest.TestCase):
         self.assertEqual([r.item.id for r in rows], [ids[6], ids[1], battery.id])
         self.assertTrue(all(r.confirmed and r.parsed.qty for r in rows))
         self.assertEqual(self.snapshot(), before)
+
+    def test_known_brand_anywhere_selects_only_the_matching_card_and_keeps_review(self):
+        ids = self.make()
+        before = self.snapshot()
+        dialog, rows = self.paste("متوفر الآن ماكسيس 235/65R16 تايلندي 5450 عدد 2\n"
+                                  "كوتش أطلس 205/70R15 تايلندي 3500 عدد 4\n"
+                                  "ماكسيس ميشلان 235/65R16 تايلندي 7400 عدد 2")
+        self.assertEqual([r.item.id for r in rows], [ids[6], ids[1]])
+        self.assertFalse(rows[0].confirmed)
+        self.assertIn("متوفر الان", rows[0].parsed.notes)
+        self.assertTrue(rows[1].confirmed)
+        ambiguous = next(r for r in dialog.model.rows if r.parsed.status == "unparsed")
+        self.assertIsNone(ambiguous.item)
+        self.assertFalse(ambiguous.confirmed)
+        self.assertEqual(self.snapshot(), before)

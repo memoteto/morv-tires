@@ -479,3 +479,58 @@ class ProductTypeLabelTest(unittest.TestCase):
                 self.assertTrue(result.issues)
                 self.assertFalse(match_candidates(result, [item(1, "Maxxis", size="235/65R16", code="T1"),
                                                             item(2, "Varta", "battery", ah="70")]))
+
+class BrandInTextTest(unittest.TestCase):
+    def test_brand_found_after_arbitrary_words_without_discarding_description(self):
+        cards = [item(1, "Maxxis", size="235/65R16", origin="Thailand"),
+                 item(2, "Maxxis", size="235/65R16", origin="China"),
+                 item(3, "Michelin", size="235/65R16", origin="Thailand")]
+        for prefix in ("متوفر الآن", "جديد", "وارد حديثا", "شغل ممتاز", "another description"):
+            with self.subTest(prefix=prefix):
+                parsed = parse_offer_text(f"{prefix} ماكسيس 235/65R16 تايلندي 5450 عدد 2")[-1]
+                self.assertEqual((parsed.brand, parsed.model, parsed.price, parsed.qty), ("ماكسيس", None, 545000, 2))
+                self.assertIn(norm_ar(prefix), parsed.notes)
+                self.assertTrue(parsed.issues)
+                self.assertEqual(match_candidates(parsed, cards), (1,))
+
+    def test_common_type_word_and_punctuation_are_not_identity(self):
+        card = item(1, "Maxxis", size="235/65R16", origin="Thailand")
+        for text in ("كوتش ماكسيس 235/65R16 تايلندي 5450",
+                     "كوتش: MAXXIS 235/65R16 Thailand 5450",
+                     "235/65R16 كوتش ماكسيس تايلندي 5450"):
+            with self.subTest(text=text):
+                parsed = parse_offer_text(text)[-1]
+                self.assertEqual((parsed.brand, parsed.model, parsed.issues), ("ماكسيس", None, ()))
+                self.assertEqual(match_candidates(parsed, [card]), (1,))
+
+    def test_multiple_distinct_catalogue_brands_leave_the_item_unresolved(self):
+        card = item(1, "Maxxis", size="235/65R16", code="T1")
+        for text in ("ماكسيس ميشلان 235/65R16 5450", "متوفر MAXXIS / Michelin 235/65R16 5450",
+                     "ماكسيس ولاسا 235/65R16 code T1 5450"):
+            with self.subTest(text=text):
+                parsed = parse_offer_text(text)[-1]
+                self.assertEqual(parsed.status, "unparsed")
+                self.assertTrue(parsed.issues)
+                self.assertFalse(match_candidates(parsed, [card]))
+
+    def test_longer_brand_and_explicit_model_keep_their_identity(self):
+        parsed = parse_offer_text("متوفر JK Tyre 235/65R16 4500")[-1]
+        self.assertEqual(parsed.brand, "جي كي تاير")
+        parsed = parse_offer_text("متوفر ماكسيس 235/65R16 M36 4500")[-1]
+        self.assertEqual(parsed.model, "m36")
+        self.assertFalse(match_candidates(parsed, [item(1, "Maxxis", size="235/65R16")]))
+        self.assertEqual(match_candidates(parsed, [item(2, "Maxxis", size="235/65R16", model="M36")]), (2,))
+
+    def test_partial_brand_and_unknown_brand_are_not_guessed(self):
+        card = item(1, "Maxxis", size="235/65R16")
+        parsed = parse_offer_text("كوتش MAXXISPLUS 235/65R16 4500")[-1]
+        self.assertFalse(match_candidates(parsed, [card]))
+        parsed = parse_offer_text("فيتور 235/65R16 4500")[-1]
+        self.assertEqual(match_candidates(parsed, [item(2, "فيتور", size="235/65R16")]), (2,))
+
+    def test_all_catalogue_display_names_are_recognized_inside_text(self):
+        for kind in ("tire", "battery"):
+            for name in brand_catalog.names(kind):
+                with self.subTest(kind=kind, name=name):
+                    hits = brand_catalog.mentions(kind, norm_ar(f"متوفر الآن {name}"))
+                    self.assertEqual([entry for _, _, entry in hits], [brand_catalog.find(kind, name)])

@@ -218,13 +218,8 @@ def _positive_spec(value):
     return int(value)
 
 
-def _brand(text, kind):
+def _unlisted_brand(text):
     tokens = text.strip().split()
-    for count in range(len(tokens), 0, -1):
-        prefix = " ".join(tokens[:count])
-        entry = brand_catalog.find(kind, prefix)
-        if entry:
-            return entry.display, " ".join(tokens[count:])
     if tokens and any(ch.isalpha() for ch in tokens[0]):
         return tokens[0], " ".join(tokens[1:])
     return None, text
@@ -403,7 +398,7 @@ def _parse_line(line_no, source, context, foreign_context=False):
     kind, size, ah, inferred = current
     if inferred:
         issues.append("ترتيب المقاس مفترض، راجع علامة R")
-    labels = {"tire": {"اطار", "اطارات", "كاوتش", "كفر", "كفرات", "tire", "tyre", "tires", "tyres"},
+    labels = {"tire": {"اطار", "اطارات", "كاوتش", "كوتش", "كفر", "كفرات", "tire", "tyre", "tires", "tyres"},
               "battery": {"بطاريه", "بطاريات", "battery", "batteries"}}
     # A heading carrying quantity, DOT or PR cannot safely describe every following product.
     if new_marker and (not line or norm_ar(line) in labels[kind]):
@@ -484,8 +479,8 @@ def _parse_line(line_no, source, context, foreign_context=False):
     label = re.match(r"^(?:ماركه|ماركة|brand)(?:\s*[:=]\s*|\s+)", normalized, re.I)
     if label:
         candidate = normalized[label.end():]
-        known, _ = _brand(candidate, kind)
-        if known and brand_catalog.find(kind, known):
+        mentions = brand_catalog.mentions(kind, candidate)
+        if mentions and mentions[0][0] == 0:
             normalized = candidate
     origins = tuple(_ORIGIN.finditer(normalized))
     origin = None
@@ -497,7 +492,25 @@ def _parse_line(line_no, source, context, foreign_context=False):
             normalized = _ORIGIN.sub(" ", normalized)
     elif len(origins) > 1:
         issues.append("بلد التصنيع غير محدد")
-    brand, remaining = _brand(" ".join(normalized.split()), kind)
+    normalized = " ".join(normalized.split())
+    mentions = brand_catalog.mentions(kind, normalized)
+    if len({entry.brand for _, _, entry in mentions}) > 1:
+        return ParsedLine(line_no, source, "unparsed", kind, size, ah, price=price, qty=qty, dot=date_code,
+                          issues=(*issues, "أكثر من ماركة في الصنف؛ حدد المقصودة"), notes=normalized,
+                          pr=pr, code=code, barcode=barcode), None
+    leading = ""
+    if mentions:
+        start, end, entry = mentions[0]
+        brand = entry.display
+        leading = normalized[:start].strip(" :;،,-=")
+        remaining = normalized[end:].strip(" :;،,-=")
+        if leading:
+            if any(word in words for word in leading.split() for other, words in labels.items() if other != kind):
+                return ParsedLine(line_no, source, "unparsed", issues=("نوع الصنف لا يطابق المقاس أو السعة",)), None
+            if leading in labels[kind]:
+                leading = ""
+    else:
+        brand, remaining = _unlisted_brand(normalized)
     # Match full catalogue brands first (e.g. JK Tyre); only an isolated trailing kind label is removable.
     product_label = remaining.strip(" :=")
     if any(product_label in words for words in labels.values()):
@@ -512,8 +525,9 @@ def _parse_line(line_no, source, context, foreign_context=False):
     # Preserve extra wording without assigning a technical meaning.
     unresolved = bool(remaining and remaining != "خط")
     model = remaining if unresolved and not conditional and price is not None else None
-    if remaining:
+    if leading or remaining:
         issues.append("راجع الوصف الإضافي")
+    notes = " ".join(filter(None, (leading, remaining)))
     if date_code is None and _DOT.search(line):
         unresolved = True
     if pr is None and _PR.search(line):
@@ -529,7 +543,7 @@ def _parse_line(line_no, source, context, foreign_context=False):
     if (not brand and not identified) or (new_marker and price is None and not brand_catalog.find(kind, brand)
                      and (qty is not None or date_code or pr or issues)):
         return ParsedLine(line_no, source, "unparsed", kind, size, ah, price=price, qty=qty,
-                          dot=date_code, issues=tuple(issues), notes=remaining, pr=pr,
+                          dot=date_code, issues=tuple(issues), notes=notes, pr=pr,
                           conditions=conditions), None
     # Unknown descriptive headings must not leak the preceding product context into following rows.
     next_context = current
@@ -539,7 +553,7 @@ def _parse_line(line_no, source, context, foreign_context=False):
     if new_marker:
         next_context = None
     return ParsedLine(line_no, source, "item", kind, size, ah, brand, origin, price, qty, date_code,
-                      remaining, tuple(issues), pr, model, unresolved, conditions, code, barcode), next_context
+                      notes, tuple(issues), pr, model, unresolved, conditions, code, barcode), next_context
 
 
 def parse_offer_text(text: str) -> tuple[ParsedLine, ...]:
