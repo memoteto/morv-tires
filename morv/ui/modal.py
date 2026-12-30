@@ -219,6 +219,13 @@ class Modal(QDialog):
         self.add_footer_widget(btn)
         return btn
 
+    def show_missing(self, widget, text: str) -> None:
+        """Shows what is missing and scrolls that control into view."""
+        self.notice.show_message(text)
+        if self.scroll is not None:
+            self.scroll.ensureWidgetVisible(widget)
+        widget.setFocus()
+
     def notify(self, title: str, details: str = "", level: str = "success"):
         """Show a short non-blocking notification without changing the fixed notice."""
         return notify(self, title, details, level)

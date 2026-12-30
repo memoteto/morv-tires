@@ -799,12 +799,11 @@ def top_items(con, start: str, end: str) -> Table:
             "GROUP BY i.id", (start, end)):
         items[item_id] = [code, name, qty, net]
     if sale_quantity_corrections.available(con):
-        for item_id, qty in con.execute(
-                "SELECT c.item_id, sum(CASE c.kind WHEN 'correction' THEN c.qty ELSE -c.qty END) "
-                "FROM sale_quantity_corrections c WHERE c.posting_date BETWEEN ? AND ? GROUP BY c.item_id",
-                (start, end)):
-            if item_id in items:
-                items[item_id][2] += qty
+        for item_id, code, name, qty in con.execute(
+                "SELECT c.item_id, i.code, i.name, sum(CASE c.kind WHEN 'correction' THEN c.qty ELSE -c.qty END) "
+                "FROM sale_quantity_corrections c JOIN items i ON i.id = c.item_id "
+                "WHERE c.posting_date BETWEEN ? AND ? GROUP BY c.item_id", (start, end)):
+            items.setdefault(item_id, [code, name, 0, 0])[2] += qty
     for item_id, code, name, qty, value in con.execute(
             "SELECT sl.item_id, i.code, i.name, sum(rl.qty), sum(rl.value - rl.tax_amount) FROM sale_return_lines rl "
             "JOIN sale_returns r ON r.id = rl.return_id JOIN sale_lines sl ON sl.id = rl.sale_line_id "

@@ -138,12 +138,33 @@ class SaleQuantityCorrectionUiTest(PosFixture):
         rev = own_widget(self, SaleQuantityReversalDialog(self.session, sale_view.get_sale(self.con, self.sale.id)))
         rev.show()
         self.assertIn("1", rev.confirm.text())                      # the confirmation names the remaining quantity
+        self.assertLessEqual(rev.scroll.widget().minimumSizeHint().width(), rev.scroll.viewport().width())
         rev.confirm.setChecked(True)
         rev.period_confirm.setChecked(True)
         rev.posting.setText(rev.posting.text())
         rev.refresh(keep_day=True)
         self.assertFalse(rev.confirm.isChecked())
         self.assertFalse(rev.period_confirm.isChecked())
+
+    def test_no_period_confirmation_is_clipped_sideways(self):
+        from morv.ui.sale_quantity_correction_dialog import SaleQuantityCorrectionDialog
+        self.shortage()
+        dlg = own_widget(self, SaleQuantityCorrectionDialog(self.session, sale_view.get_sale(self.con, self.sale.id)))
+        dlg.show()
+        self.assertFalse(dlg.period_confirm.isHidden())
+        self.assertLessEqual(dlg.scroll.widget().minimumSizeHint().width(), dlg.scroll.viewport().width())
+        self.assertNotIn("2026-11 و2026-11", dlg.period_confirm.text())
+
+    def test_a_missing_confirmation_is_scrolled_into_view_and_a_failed_save_keeps_the_chosen_day(self):
+        from morv.ui.sale_quantity_correction_dialog import SaleQuantityCorrectionDialog
+        self.shortage()
+        dlg = own_widget(self, SaleQuantityCorrectionDialog(self.session, sale_view.get_sale(self.con, self.sale.id)))
+        dlg.show()
+        day = dlg.posting.text()
+        dlg.reason.setText("سبب")
+        dlg.save()
+        self.assertTrue(dlg.notice.isVisibleTo(dlg))
+        self.assertEqual(dlg.posting.text(), day)
 
     def _line(self):
         return self.con.execute("SELECT id FROM sale_lines").fetchone()[0]
