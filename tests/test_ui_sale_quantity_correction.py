@@ -68,3 +68,13 @@ class SaleQuantityCorrectionUiTest(PosFixture):
         self.assertEqual(self.con.execute("SELECT count(*) FROM sale_quantity_corrections").fetchone()[0], 1)
         self.assertEqual(sale_view.get_sale(self.con, self.sale.id).lines[0].effective_qty, 2)
         self.assertTrue(sale_quantity_corrections.available(self.con))
+
+    def test_the_confirmation_resets_when_the_choice_changes_and_the_adjustment_is_shown(self):
+        from morv.ui.sale_quantity_correction_dialog import SaleQuantityCorrectionDialog
+        self.shortage()
+        dlg = own_widget(self, SaleQuantityCorrectionDialog(self.session, sale_view.get_sale(self.con, self.sale.id)))
+        dlg.show()
+        self.assertIn("جرد", dlg.adjustment_info.findChild(type(dlg.reason)).text())
+        dlg.confirm.setChecked(True)
+        dlg.refresh()
+        self.assertFalse(dlg.confirm.isChecked())
