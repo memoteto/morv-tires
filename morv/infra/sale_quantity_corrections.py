@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from morv.core.money import fmt
-from morv.infra import inventory, ledger
+from morv.infra import inventory, ledger, posting_day
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission, is_active_manager
 
@@ -53,6 +53,11 @@ class Preview:
     cogs_account: str
     adjustment_reason: str
     posting_date: str
+
+    @property
+    def period_differs(self) -> bool:
+        """The entry lands in another month than the invoice or the shortage: needs an explicit choice and OK."""
+        return posting_day.period_differs(self.posting_date, self.sale_date, self.adjustment_date)
 
     @property
     def effective_after(self) -> int:
@@ -136,26 +141,13 @@ def _today() -> str:
 
 
 def _posting_day(con, requested: str | None, *floors: str) -> str:
-    """The ledger date of the entry: today unless a manager picks an earlier day inside an open period.
+    return posting_day.resolve(con, requested, *floors, today=_today(), error=CorrectionError)
 
-    The clock is never changed. The day cannot be future, cannot precede the invoice, the shortage or (for a
-    reversal) the correction it undoes, and must lie after the last locked day, so cost is never moved into
-    a closed period or silently into another one.
-    """
-    today = _today()
-    day = (requested or "").strip() or today
-    try:
-        date.fromisoformat(day)
-    except ValueError:
-        raise CorrectionError("تاريخ الترحيل غير صالح") from None
-    if day > today:
-        raise CorrectionError("تاريخ الترحيل لا يكون في المستقبل")
-    if day < max(floors):
-        raise CorrectionError("تاريخ الترحيل لا يسبق تاريخ الفاتورة أو التسوية أو التصحيح الأصلي")
-    locked = ledger.locked_through(con)
-    if locked and day <= locked:
-        raise CorrectionError("تاريخ الترحيل داخل فترة مقفلة؛ اختر يومًا في فترة مفتوحة")
-    return day
+
+def _last_reversal_day(con, sale_line_id: int, adjustment_line_id: int) -> str:
+    """Posting day of the newest reversal on this sale line or this shortage line; '' when there is none."""
+    return con.execute("SELECT coalesce(max(posting_date), '') FROM sale_quantity_corrections WHERE kind='reversal' "
+                       "AND (sale_line_id=? OR adjustment_line_id=?)", (sale_line_id, adjustment_line_id)).fetchone()[0]
 
 
 def _check_locks(con, *days: str) -> None:
@@ -208,6 +200,9 @@ def preview(con: sqlite3.Connection, sale_line_id: int, adjustment_line_id: int,
         raise CorrectionError("سطر التسوية مرتبط بتصحيح فعّال؛ لا يُستعمل مرتين")
     _check_locks(con, sale_date, adj_date)
     day = _posting_day(con, posting_date, sale_date, adj_date)
+    after = _last_reversal_day(con, sale_line_id, adjustment_line_id)
+    if day < after:
+        raise CorrectionError(f"تاريخ الترحيل يسبق آخر عكس مرتبط بالسطر أو التسوية نفسها ({after}); اختر تاريخًا لا يسبقه")
     released = _released(con, adjustment_line_id)
     amount = value - released
     if amount <= 0:
@@ -224,7 +219,7 @@ def preview(con: sqlite3.Connection, sale_line_id: int, adjustment_line_id: int,
 def post_correction(con: sqlite3.Connection, by, *, request_key: str, sale_line_id: int, adjustment_line_id: int,
                     reason: str, expected_amount: int, expected_qty: int, expected_effective_before: int,
                     reference: str | None = None, confirmed_same_sale: bool = False,
-                    posting_date: str | None = None) -> Posted:
+                    posting_date: str | None = None, period_effect_confirmed: bool = False) -> Posted:
     _require(con, by)
     key = (request_key or "").strip()
     if len(key) < 8:
@@ -251,6 +246,8 @@ def post_correction(con: sqlite3.Connection, by, *, request_key: str, sale_line_
                 p.amount, p.qty, p.recorded_qty + p.corrected_before):
             raise CorrectionError("تغيّرت بيانات السطر أو التسوية أو التكلفة؛ راجع المعاينة ثم أكّد من جديد")
         day = p.posting_date
+        posting_day.require_period_choice(posting_date, day, (p.sale_date, p.adjustment_date), period_effect_confirmed,
+                                          CorrectionError)
         new_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM sale_quantity_corrections").fetchone()[0]
         number = f"SQC-{new_id:06d}"
         try:
@@ -270,9 +267,57 @@ def post_correction(con: sqlite3.Connection, by, *, request_key: str, sale_line_
     return Posted(new_id, number, p.amount, False)
 
 
+@dataclass(frozen=True)
+class ReversalPreview:
+    correction_id: int
+    number: str
+    sale_number: str
+    line_no: int
+    qty: int
+    amount: int
+    recorded_qty: int
+    effective_now: int
+    original_posting_date: str
+    posting_date: str
+    sale_date: str
+    adjustment_date: str
+
+    @property
+    def effective_after(self) -> int:
+        return self.effective_now - self.qty
+
+    @property
+    def period_differs(self) -> bool:
+        return posting_day.period_differs(self.posting_date, self.original_posting_date)
+
+
+def reversal_preview(con: sqlite3.Connection, correction_id: int, posting_date: str | None = None) -> ReversalPreview:
+    """What a reversal leaves on the line and the day it posts; refuses what the reversal refuses."""
+    src = con.execute(
+        "SELECT c.number, c.kind, c.sale_id, c.sale_line_id, c.adjustment_id, c.qty, c.amount, c.posting_date, "
+        "l.line_no, q.recorded_qty, q.effective_qty, s.number, s.sale_date, h.adjust_date "
+        "FROM sale_quantity_corrections c JOIN sale_lines l ON l.id = c.sale_line_id "
+        "JOIN sale_line_quantities q ON q.sale_line_id = c.sale_line_id JOIN sales s ON s.id = c.sale_id "
+        "JOIN stock_adjustments h ON h.id = c.adjustment_id WHERE c.id=?", (correction_id,)).fetchone()
+    if not src or src[1] != "correction":
+        raise CorrectionError("تصحيح الكمية غير موجود")
+    if con.execute("SELECT 1 FROM sale_quantity_corrections WHERE reverses_id=?", (correction_id,)).fetchone():
+        raise CorrectionError("التصحيح معكوس سابقًا")
+    if con.execute("SELECT 1 FROM sale_return_lines WHERE sale_line_id=?", (src[3],)).fetchone():
+        raise CorrectionError("سطر البيع عليه مرتجع؛ لا يُعكس التصحيح")
+    _check_locks(con, src[12], src[13])
+    day = _posting_day(con, posting_date, src[12], src[13], src[7])
+    return ReversalPreview(correction_id, src[0], src[11], src[8], src[5], src[6], src[9], src[10], src[7], day,
+                           src[12], src[13])
+
+
 def reverse_correction(con: sqlite3.Connection, by, *, request_key: str, correction_id: int, reason: str,
-                       confirmed_wrong_link: bool = False, posting_date: str | None = None) -> Posted:
-    """Undoes a proven wrong link by a mirror entry on a posting day; refused once the line has a return."""
+                       expected_effective_after: int, confirmed_wrong_link: bool = False,
+                       posting_date: str | None = None, period_effect_confirmed: bool = False) -> Posted:
+    """Undoes a proven wrong link by a mirror entry on a posting day; refused once the line has a return.
+
+    The manager confirms the quantity the line is left with; if it changed since, the reversal is refused.
+    """
     _require(con, by)
     key = (request_key or "").strip()
     if len(key) < 8:
@@ -281,7 +326,7 @@ def reverse_correction(con: sqlite3.Connection, by, *, request_key: str, correct
     if len(reason) < 3:
         raise CorrectionError("سبب العكس مطلوب")
     if confirmed_wrong_link is not True:
-        raise CorrectionError("يلزم تأكيد أن الارتباط خاطئ وأن الكمية الفعلية تساوي المسجلة")
+        raise CorrectionError("يلزم تأكيد أن الارتباط خاطئ وأن الكمية الفعلية تساوي المتبقية بعد العكس")
     digest = _digest("reversal", correction_id, reason, posting_date)
     with transaction(con):
         _require(con, by)
@@ -291,22 +336,18 @@ def reverse_correction(con: sqlite3.Connection, by, *, request_key: str, correct
             if old[3] != digest:
                 raise CorrectionError("مفتاح الطلب سبق استخدامه لعكس بمحتوى مختلف")
             return Posted(old[0], old[1], old[2], True)
+        p = reversal_preview(con, correction_id, posting_date)
+        if p.effective_after != expected_effective_after:
+            raise CorrectionError(f"الكمية المتبقية بعد العكس {p.effective_after} وليست {expected_effective_after}؛ "
+                                  "تغيّرت بيانات السطر، راجع ثم أكّد من جديد")
+        posting_day.require_period_choice(posting_date, p.posting_date, (p.original_posting_date,),
+                                          period_effect_confirmed, CorrectionError)
         src = con.execute(
             "SELECT id, number, kind, sale_id, sale_line_id, item_id, adjustment_id, adjustment_line_id, qty, amount, "
-            "cogs_account, posting_date FROM sale_quantity_corrections WHERE id=?", (correction_id,)).fetchone()
-        if not src or src[2] != "correction":
-            raise CorrectionError("تصحيح الكمية غير موجود")
-        if con.execute("SELECT 1 FROM sale_quantity_corrections WHERE reverses_id=?", (correction_id,)).fetchone():
-            raise CorrectionError("التصحيح معكوس سابقًا")
-        if con.execute("SELECT 1 FROM sale_return_lines WHERE sale_line_id=?", (src[4],)).fetchone():
-            raise CorrectionError("سطر البيع عليه مرتجع؛ لا يُعكس التصحيح")
+            "cogs_account FROM sale_quantity_corrections WHERE id=?", (correction_id,)).fetchone()
+        day = p.posting_date
         new_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM sale_quantity_corrections").fetchone()[0]
         number = f"SQR-{new_id:06d}"
-        sale_date, adj_date = con.execute(
-            "SELECT (SELECT sale_date FROM sales WHERE id=?), (SELECT adjust_date FROM stock_adjustments WHERE id=?)",
-            (src[3], src[6])).fetchone()
-        _check_locks(con, sale_date, adj_date)
-        day = _posting_day(con, posting_date, sale_date, adj_date, src[11])
         try:
             entry_id = ledger.post_entry(con, by, day, "sale_quantity_correction", new_id,
                                          f"عكس تصحيح كمية بيع {src[1]}: {reason}",

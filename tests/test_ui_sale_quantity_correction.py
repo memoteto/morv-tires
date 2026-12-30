@@ -62,6 +62,7 @@ class SaleQuantityCorrectionUiTest(PosFixture):
         dlg.save()
         self.assertEqual(self.con.execute("SELECT count(*) FROM sale_quantity_corrections").fetchone()[0], 0)
         dlg.confirm.setChecked(True)
+        dlg.period_confirm.setChecked(True)
         with mock.patch("morv.ui.sale_quantity_correction_dialog.ask", return_value=True):
             dlg.save()
         self.assertEqual(dlg.result(), QDialog.DialogCode.Accepted)
@@ -86,6 +87,7 @@ class SaleQuantityCorrectionUiTest(PosFixture):
         dlg.show()
         dlg.reason.setText("الكمية الفعلية إطاران")
         dlg.confirm.setChecked(True)
+        dlg.period_confirm.setChecked(True)
         stale = type(dlg._preview)(**{**vars(dlg._preview), "amount": dlg._preview.amount + 1})
         dlg._preview = stale
         with mock.patch("morv.ui.sale_quantity_correction_dialog.ask", return_value=True):
@@ -100,7 +102,8 @@ class SaleQuantityCorrectionUiTest(PosFixture):
         sale_quantity_corrections.post_correction(
             self.con, self.session.user, request_key="ui-sqc-00001", sale_line_id=self._line(), reason="سبب",
             adjustment_line_id=self.con.execute("SELECT id FROM stock_adjustment_lines").fetchone()[0],
-            confirmed_same_sale=True, expected_amount=100000, expected_qty=1, expected_effective_before=1)
+            confirmed_same_sale=True, expected_amount=100000, expected_qty=1, expected_effective_before=1,
+            posting_date="2026-12-30", period_effect_confirmed=True)
         dlg = own_widget(self, SaleQuantityReversalDialog(self.session, sale_view.get_sale(self.con, self.sale.id)))
         dlg.show()
         self.assertIn("1", dlg.remaining.text())
@@ -114,6 +117,33 @@ class SaleQuantityCorrectionUiTest(PosFixture):
         with mock.patch("morv.ui.sale_quantity_correction_dialog.ask", return_value=True):
             dlg.save()
         self.assertEqual(self.con.execute("SELECT count(*) FROM sale_quantity_corrections").fetchone()[0], 2)
+
+    def test_a_period_effect_needs_its_own_confirmation_and_the_reversal_follows_the_remaining_quantity(self):
+        from morv.ui.sale_quantity_correction_dialog import SaleQuantityCorrectionDialog, SaleQuantityReversalDialog
+        self.shortage()
+        dlg = own_widget(self, SaleQuantityCorrectionDialog(self.session, sale_view.get_sale(self.con, self.sale.id)))
+        dlg.show()
+        self.assertTrue(dlg._preview.period_differs)               # the fixture documents are in November 2026
+        self.assertFalse(dlg.period_confirm.isHidden())
+        dlg.reason.setText("الكمية الفعلية إطاران")
+        dlg.confirm.setChecked(True)
+        with mock.patch("morv.ui.sale_quantity_correction_dialog.ask", return_value=True) as asked:
+            dlg.save()
+        asked.assert_not_called()
+        self.assertEqual(self.con.execute("SELECT count(*) FROM sale_quantity_corrections").fetchone()[0], 0)
+        dlg.period_confirm.setChecked(True)
+        with mock.patch("morv.ui.sale_quantity_correction_dialog.ask", return_value=True):
+            dlg.save()
+        self.assertEqual(self.con.execute("SELECT count(*) FROM sale_quantity_corrections").fetchone()[0], 1)
+        rev = own_widget(self, SaleQuantityReversalDialog(self.session, sale_view.get_sale(self.con, self.sale.id)))
+        rev.show()
+        self.assertIn("1", rev.confirm.text())                      # the confirmation names the remaining quantity
+        rev.confirm.setChecked(True)
+        rev.period_confirm.setChecked(True)
+        rev.posting.setText(rev.posting.text())
+        rev.refresh(keep_day=True)
+        self.assertFalse(rev.confirm.isChecked())
+        self.assertFalse(rev.period_confirm.isChecked())
 
     def _line(self):
         return self.con.execute("SELECT id FROM sale_lines").fetchone()[0]
@@ -133,6 +163,7 @@ class SaleQuantityCorrectionUiTest(PosFixture):
             self.assertIn(date.today().isoformat(), dlg.entry.text())
         dlg.reason.setText("الكمية الفعلية إطاران")
         dlg.confirm.setChecked(True)
+        dlg.period_confirm.setChecked(True)
         with mock.patch("morv.ui.sale_quantity_correction_dialog.ask", return_value=True):
             dlg.save()
         posted = self.con.execute("SELECT posting_date FROM sale_quantity_corrections").fetchone()[0]

@@ -66,6 +66,10 @@ BEGIN
   SELECT RAISE(ABORT, 'تاريخ الترحيل سابق لتاريخ الفاتورة أو التسوية')
   WHERE NEW.posting_date < (SELECT sale_date FROM sales WHERE id = NEW.sale_id)
      OR NEW.posting_date < (SELECT h.adjust_date FROM stock_adjustments h WHERE h.id = NEW.adjustment_id);
+  SELECT RAISE(ABORT, 'تاريخ الترحيل يسبق آخر عكس مرتبط بالسطر أو التسوية نفسها')
+  WHERE NEW.posting_date < coalesce((SELECT max(r.posting_date) FROM sale_quantity_corrections r
+                                     WHERE r.kind = 'reversal' AND (r.sale_line_id = NEW.sale_line_id
+                                        OR r.adjustment_line_id = NEW.adjustment_line_id)), '');
   SELECT RAISE(ABORT, 'تاريخ الترحيل لا يطابق تاريخ القيد')
   WHERE NEW.posting_date <> (SELECT entry_date FROM journal_entries WHERE id = NEW.journal_entry_id);
   SELECT RAISE(ABORT, 'تسوية الجرد سابقة لتاريخ البيع')
