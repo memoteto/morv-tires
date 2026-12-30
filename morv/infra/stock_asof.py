@@ -196,4 +196,18 @@ def flow(con, start: str, end: str) -> Flow:
         elif kind == "return":
             out.returned[item_id] = out.returned.get(item_id, 0) + qty
             out.demand.setdefault(item_id, {})[day] = out.demand.get(item_id, {}).get(day, 0) - qty
+    _add_corrected_demand(con, start, end, out)
     return out
+
+
+def _add_corrected_demand(con, start: str, end: str, out: Flow) -> None:
+    """Units a sale correction added are customer demand on the correction's date; no stock moves for them."""
+    from morv.infra import sale_quantity_corrections
+    if not sale_quantity_corrections.available(con):
+        return
+    for item_id, day, qty in con.execute(
+            "SELECT item_id, correction_date, sum(CASE kind WHEN 'correction' THEN qty ELSE -qty END) "
+            "FROM sale_quantity_corrections WHERE correction_date BETWEEN ? AND ? GROUP BY item_id, correction_date",
+            (start, end)):
+        out.sold[item_id] = out.sold.get(item_id, 0) + qty
+        out.demand.setdefault(item_id, {})[day] = out.demand.get(item_id, {}).get(day, 0) + qty

@@ -87,11 +87,13 @@ def collect(con: sqlite3.Connection, start: str, end: str, group: str) -> dict[t
         f.sales += net
         f.discount += discount
     if sale_quantity_corrections.available(con):
-        # Added units belong to the sale date; the reclassified cost is dated like its ledger entry.
+        # Added units and their cost both carry the correction's own date (a reversal subtracts on its date), so a
+        # later correction never changes a report for a period that was already read.
         for raw, qty in con.execute(
-                f"SELECT {key_sale}, sum(c.qty) FROM active_sale_quantity_corrections c JOIN sale_lines sl "
-                f"ON sl.id = c.sale_line_id JOIN sales s ON s.id = sl.sale_id WHERE s.sale_date BETWEEN ? AND ? "
-                f"GROUP BY {key_sale}", (start, end)):
+                f"SELECT {key_sale}, sum(CASE c.kind WHEN 'correction' THEN c.qty ELSE -c.qty END) "
+                f"FROM sale_quantity_corrections c JOIN sale_lines sl ON sl.id = c.sale_line_id "
+                f"JOIN sales s ON s.id = sl.sale_id WHERE c.correction_date BETWEEN ? AND ? GROUP BY {key_sale}",
+                (start, end)):
             slot(raw).qty += qty
         for raw, cost in con.execute(
                 f"SELECT {key_sale}, sum(CASE c.kind WHEN 'correction' THEN c.amount ELSE -c.amount END) "

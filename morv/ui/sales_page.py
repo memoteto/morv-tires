@@ -109,15 +109,20 @@ class SalesPage(ListPage):
                                   for c, d, q, v in received])
         self.summary_section("تفاصيل الأصناف", "tire")
         headers = ["الصنف", "الكمية", "سعر الوحدة", "الإجمالي"]
-        rows = [(f"{ln.line_no}. {ln.item_name}",
-                 ltr(f"{ln.effective_qty} (مسجّلة {ln.qty})") if ln.added_qty else ltr(str(ln.qty)),
-                 ltr(fmt(ln.unit_price)), ltr(fmt(ln.net_total))) for ln in inv.lines]
         if inv.tax_enabled:
             headers[2] = "سعر شامل" if inv.prices_tax_inclusive else "سعر غير شامل"
             headers.extend(["الخصم", "المعاملة الضريبية", "مبلغ الضريبة"])
-            rows = [row + (ltr(fmt(ln.line_discount + ln.invoice_share)),
-                           ln.tax_label, ltr(fmt(ln.tax_amount)))
-                    for row, ln in zip(rows, inv.lines, strict=True)]
+        rows = []
+        for ln in inv.lines:
+            # The posted line is shown as recorded; a corrected line adds a marked, display-only row beneath it.
+            row = (f"{ln.line_no}. {ln.item_name}", ltr(str(ln.qty)), ltr(fmt(ln.unit_price)), ltr(fmt(ln.net_total)))
+            if inv.tax_enabled:
+                row += (ltr(fmt(ln.line_discount + ln.invoice_share)), ln.tax_label, ltr(fmt(ln.tax_amount)))
+            rows.append(row)
+            if ln.added_qty:
+                shown = ("بعد تصحيح الكمية (للعرض)", ltr(str(ln.effective_qty)), ltr(fmt(ln.corrected_unit_price)),
+                         ltr(fmt(ln.net_total)))
+                rows.append(shown + (("", "", "") if inv.tax_enabled else ()))
         self.summary_records(headers, rows)
         if inv.corrections:
             self.summary_section("تصحيحات الكمية", "alert")
@@ -125,8 +130,6 @@ class SalesPage(ListPage):
                 ["المستند", "السطر", "الكمية", "التاريخ", "الحالة"],
                 [(ltr(c[1]), ltr(str(c[3])), ltr(str(c[4])), ltr(c[7]),
                   "عكس" if c[2] == "reversal" else ("معكوس" if c[9] else "فعّال")) for c in inv.corrections])
-            self.summary_details([(f"سعر الوحدة الفعلي للسطر {ln.line_no} (عرض فقط)", ltr(fmt(ln.corrected_unit_price)))
-                                  for ln in inv.lines if ln.added_qty])
         if inv.returned:
             self.summary_section("المرتجعات", "alert")
             self.summary_table(

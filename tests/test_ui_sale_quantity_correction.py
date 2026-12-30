@@ -74,7 +74,46 @@ class SaleQuantityCorrectionUiTest(PosFixture):
         self.shortage()
         dlg = own_widget(self, SaleQuantityCorrectionDialog(self.session, sale_view.get_sale(self.con, self.sale.id)))
         dlg.show()
-        self.assertIn("جرد", dlg.adjustment_info.findChild(type(dlg.reason)).text())
+        self.assertIn("جرد", dlg.adjustment_info.text())
         dlg.confirm.setChecked(True)
         dlg.refresh()
         self.assertFalse(dlg.confirm.isChecked())
+
+    def test_a_stale_save_rereads_the_preview_and_clears_the_confirmation(self):
+        from morv.ui.sale_quantity_correction_dialog import SaleQuantityCorrectionDialog
+        self.shortage()
+        dlg = own_widget(self, SaleQuantityCorrectionDialog(self.session, sale_view.get_sale(self.con, self.sale.id)))
+        dlg.show()
+        dlg.reason.setText("الكمية الفعلية إطاران")
+        dlg.confirm.setChecked(True)
+        stale = type(dlg._preview)(**{**vars(dlg._preview), "amount": dlg._preview.amount + 1})
+        dlg._preview = stale
+        with mock.patch("morv.ui.sale_quantity_correction_dialog.ask", return_value=True):
+            dlg.save()
+        self.assertFalse(dlg.confirm.isChecked())
+        self.assertTrue(dlg.save_btn.isEnabled())
+        self.assertEqual(self.con.execute("SELECT count(*) FROM sale_quantity_corrections").fetchone()[0], 0)
+
+    def test_the_reversal_dialog_needs_its_own_confirmation_and_shows_the_remaining_quantity(self):
+        from morv.ui.sale_quantity_correction_dialog import SaleQuantityReversalDialog
+        self.shortage()
+        sale_quantity_corrections.post_correction(
+            self.con, self.session.user, request_key="ui-sqc-00001", sale_line_id=self._line(), reason="سبب",
+            adjustment_line_id=self.con.execute("SELECT id FROM stock_adjustment_lines").fetchone()[0],
+            confirmed_same_sale=True, expected_amount=100000, expected_qty=1, expected_effective_before=1)
+        dlg = own_widget(self, SaleQuantityReversalDialog(self.session, sale_view.get_sale(self.con, self.sale.id)))
+        dlg.show()
+        self.assertIn("1", dlg.remaining.text())
+        dlg.reason.setText("ارتباط خاطئ")
+        dlg.save()
+        self.assertEqual(self.con.execute("SELECT count(*) FROM sale_quantity_corrections").fetchone()[0], 1)
+        dlg.confirm.setChecked(True)
+        dlg.refresh()
+        self.assertFalse(dlg.confirm.isChecked())
+        dlg.confirm.setChecked(True)
+        with mock.patch("morv.ui.sale_quantity_correction_dialog.ask", return_value=True):
+            dlg.save()
+        self.assertEqual(self.con.execute("SELECT count(*) FROM sale_quantity_corrections").fetchone()[0], 2)
+
+    def _line(self):
+        return self.con.execute("SELECT id FROM sale_lines").fetchone()[0]

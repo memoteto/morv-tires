@@ -1,5 +1,6 @@
 """Sale quantity correction: moves a posted count shortage from 5270 to cost of sales, nothing else."""
 import sqlite3
+from unittest import mock
 
 from morv.core.sales_rules import Payment
 from morv.infra import (cash_closing, income_statement, inventory, inventory_report, period_lock, profit_report, sale_quantity_corrections as sqc, sale_returns, sale_view, sales, settings,
@@ -7,6 +8,9 @@ from morv.infra import (cash_closing, income_statement, inventory, inventory_rep
 from morv.infra.sale_returns import ReturnError, ReturnLineIn
 from morv.infra.sales import SaleLineIn
 from morv.infra.stock_adjustments import AdjustLine, StockAdjustError
+from morv.infra import ledger, reorder_list, reports, stock_asof
+from morv.infra.db.connection import open_db, transaction
+from morv.infra.db.migrator import current_version, load_migrations, migrate
 from tests.nrv_helpers import NrvBase
 
 UNIT = 1469298          # book cost of one tire, as in the reported case
@@ -20,8 +24,12 @@ class CorrectionBase(NrvBase):
         self.manager = self.admin
         self.big = self.item("TR-12225-008")
         self.buy(self.big, 2, UNIT, "2024", "buy-big-0001")
+        self.before_sale()
         self.sale, self.line = self.sell_big()
         self.adj = self.shortage(1)
+
+    def before_sale(self):
+        """Subclasses add what must exist before the reported invoice."""
 
     def key(self, prefix="k"):
         self.n += 1
@@ -42,17 +50,29 @@ class CorrectionBase(NrvBase):
         return self.con.execute("SELECT id FROM stock_adjustment_lines WHERE adjustment_id=? AND item_id=?",
                                 (adj.id, self.big)).fetchone()[0]
 
+    def seen(self, line, adj_line):
+        """What the dialog read when the manager looked: the guards compare the post against it."""
+        p = sqc.preview(self.con, line, adj_line)
+        return dict(expected_amount=p.amount, expected_qty=p.qty, expected_effective_before=p.recorded_qty + p.corrected_before)
+
     def correct(self, adj=None, by=None, line=None, **kw):
         kw.setdefault("reason", "الكمية الفعلية إطاران")
         kw.setdefault("confirmed_same_sale", True)
-        return sqc.post_correction(self.con, by or self.manager, request_key=self.key("sqc"),
-                                   sale_line_id=line or self.line, adjustment_line_id=self.adj_line(adj or self.adj),
-                                   **kw)
+        line, adj_line = line or self.line, self.adj_line(adj or self.adj)
+        if "expected_amount" not in kw:
+            kw.update(self.seen(line, adj_line))
+        return sqc.post_correction(self.con, by or self.manager, request_key=self.key("sqc"), sale_line_id=line,
+                                   adjustment_line_id=adj_line, **kw)
 
     def undo(self, posted, key="rvs", **kw):
         kw.setdefault("reason", "تصحيح خاطئ")
         kw.setdefault("confirmed_wrong_link", True)
         return sqc.reverse_correction(self.con, self.manager, request_key=self.key(key), correction_id=posted.id, **kw)
+
+    def seen_on(self, con, line, adj):
+        line_id = con.execute("SELECT id FROM stock_adjustment_lines WHERE adjustment_id=?", (adj.id,)).fetchone()[0]
+        p = sqc.preview(con, line, line_id)
+        return dict(expected_amount=p.amount, expected_qty=p.qty, expected_effective_before=p.recorded_qty + p.corrected_before)
 
     def statement(self):
         return income_statement.build(self.con, "2026-01-01", "2099-12-31")
@@ -118,7 +138,7 @@ class CorrectionPostingTest(CorrectionBase):
     def test_replay_with_the_same_key_posts_once_and_a_changed_body_is_refused(self):
         key = self.key("sqc")
         args = dict(sale_line_id=self.line, adjustment_line_id=self.adj_line(self.adj), reason="سبب التصحيح",
-                    confirmed_same_sale=True)
+                    confirmed_same_sale=True, **self.seen(self.line, self.adj_line(self.adj)))
         first = sqc.post_correction(self.con, self.manager, request_key=key, **args)
         again = sqc.post_correction(self.con, self.manager, request_key=key, **args)
         self.assertEqual((again.id, again.replayed), (first.id, True))
@@ -162,7 +182,7 @@ class CorrectionRefusalTest(CorrectionBase):
         with self.assertRaisesRegex(sqc.CorrectionError, "للمدير"):
             sqc.post_correction(self.con, None, request_key=self.key(), sale_line_id=self.line,
                                 adjustment_line_id=self.adj_line(self.adj), reason="سبب",
-                                confirmed_same_sale=True)
+                                confirmed_same_sale=True, expected_amount=0, expected_qty=0, expected_effective_before=0)
         self.assertEqual(self.con.execute("SELECT count(*) FROM sale_quantity_corrections").fetchone()[0], 0)
 
     def test_reason_and_confirmation_are_mandatory(self):
@@ -188,7 +208,8 @@ class CorrectionRefusalTest(CorrectionBase):
         line = self.con.execute("SELECT id FROM stock_adjustment_lines WHERE adjustment_id=?", (wrong.id,)).fetchone()[0]
         with self.assertRaisesRegex(sqc.CorrectionError, "صنف"):
             sqc.post_correction(self.con, self.manager, request_key=self.key(), sale_line_id=self.line,
-                                adjustment_line_id=line, reason="سبب", confirmed_same_sale=True)
+                                adjustment_line_id=line, reason="سبب", confirmed_same_sale=True,
+                                expected_amount=0, expected_qty=0, expected_effective_before=0)
         stock_adjustments.reverse_adjustment(self.con, self.admin, request_key=self.key("rev"),
                                              adjustment_id=self.adj.id, reason="خطأ")
         with self.assertRaisesRegex(sqc.CorrectionError, "معكوسة"):
@@ -203,16 +224,64 @@ class CorrectionRefusalTest(CorrectionBase):
         stock_adjustments.reverse_adjustment(self.con, self.admin, request_key=self.key("rev"),
                                              adjustment_id=self.adj.id, reason="خطأ")
 
+    def raw(self, **over):
+        """A complete, valid correction row written straight to the table (with its own ledger entry)."""
+        self.n += 1
+        with transaction(self.con):
+            entry = ledger.post_entry(self.con, self.admin, "2026-12-30", "test", 800 + self.n, "قيد وهمي",
+                                      [("5110", 1, 0), ("5270", 0, 1)])
+        cols = dict(id=100 + self.n, number=f"SQX-{self.n:06d}", request_key=f"rawkey-{self.n:08d}", payload_hash="h",
+                    kind="correction", sale_id=self.sale.id, sale_line_id=self.line, item_id=self.big,
+                    adjustment_id=self.adj.id, adjustment_line_id=self.adj_line(self.adj), qty=1, amount=1,
+                    cogs_account="5110", reason="سبب", confirmed_same_sale=1, correction_date="2026-12-30",
+                    journal_entry_id=entry, user_id=self.admin.id)
+        cols.update(over)
+        self.con.execute(f"INSERT INTO sale_quantity_corrections ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
+                         tuple(cols.values()))
+        return cols["id"]
+
     def test_database_triggers_hold_even_without_the_engine(self):
-        self.correct()
-        with self.assertRaises(sqlite3.IntegrityError):
+        self.raw()                                                  # control: a complete valid row is accepted
+        with self.assertRaisesRegex(sqlite3.DatabaseError, "لا يُعدَّل"):
             self.con.execute("UPDATE sale_quantity_corrections SET qty = 5")
-        with self.assertRaises(sqlite3.IntegrityError):
+        with self.assertRaisesRegex(sqlite3.DatabaseError, "الحذف ممنوع"):
             self.con.execute("DELETE FROM sale_quantity_corrections")
-        with self.assertRaises(sqlite3.DatabaseError):
+        with self.assertRaisesRegex(sqlite3.DatabaseError, "اعكس التصحيح أولًا"):
             self.con.execute("INSERT INTO stock_adjustments (id, number, request_key, payload_hash, kind, adjust_date, "
                              "reason, reverses_id, journal_entry_id) VALUES (99,'SA-X','xxxxxxxx-1','h','reversal',"
                              "'2026-11-12','r',?,1)", (self.adj.id,))
+
+    def test_the_link_triggers_refuse_for_the_intended_reason(self):
+        self.buy(self.big, 5, UNIT, "2124", "buy-trg-0001", day="2026-11-02")
+        early = self.shortage(1, day="2026-11-05")
+        three = self.shortage(3, day="2026-11-13")
+        two_lines = self.con.execute("SELECT id FROM stock_adjustment_lines WHERE adjustment_id=?", (three.id,)).fetchone()[0]
+        with self.assertRaisesRegex(sqlite3.DatabaseError, "سابقة لتاريخ البيع"):
+            self.raw(adjustment_id=early.id, adjustment_line_id=self.adj_line(early))
+        with self.assertRaisesRegex(sqlite3.DatabaseError, "بكامل كميته فقط"):
+            self.raw(adjustment_id=three.id, adjustment_line_id=two_lines, qty=1)
+        with self.assertRaisesRegex(sqlite3.DatabaseError, "لا يطابق الفاتورة"):
+            self.raw(item_id=self.tire)
+        first = self.raw()
+        with self.assertRaisesRegex(sqlite3.DatabaseError, "مرتبط بتصحيح فعّال"):
+            self.raw()
+        with self.assertRaisesRegex(sqlite3.DatabaseError, "يطابق التصحيح الأصلي"):
+            self.raw(kind="reversal", reverses_id=first, confirmed_wrong_link=1, amount=2)
+        with self.assertRaisesRegex(sqlite3.DatabaseError, "CHECK"):
+            self.raw(kind="reversal", reverses_id=first, confirmed_wrong_link=0)
+
+    def test_the_return_and_reversed_adjustment_triggers_refuse_for_the_intended_reason(self):
+        self.buy(self.big, 3, UNIT, "2124", "buy-trg-0002", day="2026-11-02")
+        other, other_line = self.sell_big()
+        sale_returns.post_return(self.con, self.admin, request_key=self.key("ret"), sale_id=other.id,
+                                 lines=[ReturnLineIn(other_line, 1, "sound")], reason="سبب", refund_method="cash",
+                                 return_date="2026-11-12")
+        with self.assertRaisesRegex(sqlite3.DatabaseError, "عليه مرتجع"):
+            self.raw(sale_id=other.id, sale_line_id=other_line)
+        stock_adjustments.reverse_adjustment(self.con, self.admin, request_key=self.key("rev"),
+                                             adjustment_id=self.adj.id, reason="خطأ")
+        with self.assertRaisesRegex(sqlite3.DatabaseError, "معكوسة"):
+            self.raw()
 
     def test_returns_are_blocked_on_a_corrected_sale_and_correction_is_blocked_after_a_return(self):
         self.buy(self.big, 3, UNIT, "2124", "buy-ret-0001", day="2026-11-02")
@@ -231,24 +300,94 @@ class CorrectionRefusalTest(CorrectionBase):
                                      refund_method="cash", return_date="2026-11-14")
         self.assertIsNotNone(sale_returns.corrected_block(self.con, other.id))
 
-    def test_a_reversal_cannot_unblock_a_return_by_pretending(self):
+    def test_a_reversal_restores_the_recorded_quantity_so_a_return_can_never_exceed_it(self):
+        """The manager's word is not the protection: after a reversal the books and quantity are the recorded ones."""
+        self.buy(self.big, 1, UNIT, "2124", "buy-rv-0001", day="2026-11-02")
+        before = self.statement()
         posted = self.correct()
-        self.undo(posted, reason="تصحيح خاطئ")
-        self.assertIsNone(sale_returns.corrected_block(self.con, self.sale.id))
-        view = sale_view.get_sale(self.con, self.sale.id)
-        self.assertEqual(view.lines[0].effective_qty, 1)
+        self.assertIsNotNone(sale_returns.corrected_block(self.con, self.sale.id))
+        self.undo(posted)
+        after = self.statement()
+        self.assertEqual((after.cost_total, after.expense_total), (before.cost_total, before.expense_total))
+        self.assertEqual(sale_view.get_sale(self.con, self.sale.id).lines[0].effective_qty, 1)
+        with self.assertRaises(ReturnError):                       # the old quantity is the ceiling again
+            sale_returns.post_return(self.con, self.admin, request_key=self.key("ret"), sale_id=self.sale.id,
+                                     lines=[ReturnLineIn(self.line, 2, "sound")], reason="سبب",
+                                     refund_method="cash", return_date="2026-11-14")
+        sale_returns.post_return(self.con, self.admin, request_key=self.key("ret"), sale_id=self.sale.id,
+                                 lines=[ReturnLineIn(self.line, 1, "sound")], reason="سبب", refund_method="cash",
+                                 return_date="2026-11-14")
+        with self.assertRaisesRegex(sqc.CorrectionError, "مرتجع"):
+            self.correct()
+        row = self.con.execute("SELECT confirmed_wrong_link FROM sale_quantity_corrections WHERE kind='reversal'").fetchone()
+        self.assertEqual(row[0], 1)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM audit_log WHERE action='sale.qty_correct.reverse'").fetchone()[0], 1)
         with self.assertRaisesRegex(sqc.CorrectionError, "معكوس"):
-            self.undo(posted, reason="مرة ثانية")
+            self.undo(posted, key="rvs2")
+
+    def test_a_stale_preview_is_refused_when_the_quantity_or_the_adjustment_changed(self):
+        self.buy(self.big, 2, UNIT, "2124", "buy-cc-0001", day="2026-11-02")
+        second = self.shortage(1, day="2026-11-12")
+        seen = self.seen(self.line, self.adj_line(self.adj))
+        other = open_db(self.dir / "t.db")
+        self.addCleanup(other.close)
+        sqc.post_correction(other, self.manager, request_key="other-0000001", sale_line_id=self.line,
+                            adjustment_line_id=self.con.execute(
+                                "SELECT id FROM stock_adjustment_lines WHERE adjustment_id=?", (second.id,)).fetchone()[0],
+                            reason="سبب", confirmed_same_sale=True,
+                            **self.seen_on(other, self.line, second))
+        with self.assertRaisesRegex(sqc.CorrectionError, "تغيّرت بيانات"):
+            self.correct(**seen)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM sale_quantity_corrections").fetchone()[0], 1)
+        self.correct()                                              # a fresh preview posts
+        self.assertEqual(sale_view.get_sale(self.con, self.sale.id).lines[0].effective_qty, 3)
+
+    def test_two_connections_cannot_both_post_the_same_adjustment(self):
+        seen = self.seen(self.line, self.adj_line(self.adj))
+        other = open_db(self.dir / "t.db")
+        self.addCleanup(other.close)
+        sqc.post_correction(other, self.manager, request_key="other-0000002", sale_line_id=self.line,
+                            adjustment_line_id=self.adj_line(self.adj), reason="سبب", confirmed_same_sale=True, **seen)
+        with self.assertRaisesRegex(sqc.CorrectionError, "مرتبط بتصحيح فعّال"):
+            self.correct(**seen)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM sale_quantity_corrections").fetchone()[0], 1)
 
     def test_closed_periods_are_refused_for_the_sale_or_the_adjustment_date(self):
+        with mock.patch.object(sqc, "_today", return_value="2026-12-30"):
+            book = cash_closing.book_snapshot(self.con)[1]
+            cash_closing.close_day(self.con, self.admin, request_key=self.key("cls"), closing_date="2026-11-12",
+                                   counted=book, expected_book=book)
+            lock = period_lock.lock_period(self.con, self.admin, request_key=self.key("lock"), through_date="2026-11-10")
+            with self.assertRaisesRegex(sqc.CorrectionError, "فترة مقفلة"):           # the sale date alone is closed
+                self.correct()
+            period_lock.unlock_period(self.con, self.admin, request_key=self.key("unlk"), lock_id=lock.id, memo="فتح")
+            lock = period_lock.lock_period(self.con, self.admin, request_key=self.key("lock"), through_date="2026-11-11")
+            with self.assertRaisesRegex(sqc.CorrectionError, "فترة مقفلة"):
+                self.correct()
+            self.assertEqual(self.con.execute("SELECT count(*) FROM sale_quantity_corrections").fetchone()[0], 0)
+            period_lock.unlock_period(self.con, self.admin, request_key=self.key("unlk"), lock_id=lock.id, memo="فتح")
+            self.assertEqual(self.correct().amount, UNIT)
+
+    def test_a_locked_correction_day_is_refused_by_the_ledger(self):
         book = cash_closing.book_snapshot(self.con)[1]
-        cash_closing.close_day(self.con, self.admin, request_key=self.key("cls"), closing_date="2026-11-12",
+        cash_closing.close_day(self.con, self.admin, request_key=self.key("cls"), closing_date="2026-12-29",
                                counted=book, expected_book=book)
-        lock = period_lock.lock_period(self.con, self.admin, request_key=self.key("lock"), through_date="2026-11-11")
-        with self.assertRaisesRegex(sqc.CorrectionError, "فترة مقفلة"):
-            self.correct()
-        period_lock.unlock_period(self.con, self.admin, request_key=self.key("unlk"), lock_id=lock.id, memo="فتح")
-        self.assertEqual(self.correct().amount, UNIT)
+        period_lock.lock_period(self.con, self.admin, request_key=self.key("lock"), through_date="2026-12-29")
+        with mock.patch.object(sqc, "_today", return_value="2026-12-20"):       # the entry day itself is closed
+            with self.assertRaises(sqc.CorrectionError):
+                self.correct()
+        self.assertEqual(self.con.execute("SELECT count(*) FROM sale_quantity_corrections").fetchone()[0], 0)
+
+    def test_a_correction_or_reversal_across_a_year_is_refused(self):
+        with mock.patch.object(sqc, "_today", return_value="2027-01-05"):
+            with self.assertRaisesRegex(sqc.CorrectionError, "سنة مالية"):
+                self.correct()
+            self.assertEqual(sqc.candidates(self.con, self.line)[0].adjustment_id, self.adj.id)
+        with mock.patch.object(sqc, "_today", return_value="2026-12-30"):
+            posted = self.correct()
+        with mock.patch.object(sqc, "_today", return_value="2027-01-05"):
+            with self.assertRaisesRegex(sqc.CorrectionError, "سنة مالية"):
+                self.undo(posted)
 
     def test_reversal_restores_the_original_figures(self):
         before = self.statement()
@@ -341,9 +480,12 @@ class CorrectionAdjustmentShapesTest(CorrectionBase):
                                     "WHERE adjustment_line_id=?", (line,)).fetchone()[0]
         value = self.con.execute("SELECT value FROM stock_adjustment_lines WHERE id=?", (line,)).fetchone()[0]
         self.assertGreater(released, 0)
+        wd_before = self.balance("1490")
         posted = self.correct(adj=adj)
         self.assertEqual((posted.amount, sale_view.get_sale(self.con, self.sale.id).lines[0].effective_qty), (value - released, 3))
-        self.assertEqual(self.balance("1490"), self.balance("1490"))
+        self.assertEqual(self.balance("1490"), wd_before)           # the writedown allowance is not touched
+        self.undo(posted)
+        self.assertEqual(self.balance("1490"), wd_before)
         self.assertEqual(inventory.reconcile(self.con), [])
 
     def test_candidates_list_only_open_shortages_of_the_same_item(self):
@@ -358,9 +500,6 @@ class CorrectionAdjustmentShapesTest(CorrectionBase):
         with self.assertRaisesRegex(sqc.CorrectionError, "للإطارات فقط"):
             self.correct()
 
-    def test_the_old_schema_without_the_table_reports_unavailable(self):
-        self.assertTrue(sqc.available(self.con))
-        self.assertEqual(sqc.history(self.con, self.sale.id), [])
 
 
 class CorrectionInstallmentTest(CorrectionBase):
@@ -382,3 +521,145 @@ class CorrectionInstallmentTest(CorrectionBase):
                                      lines=[ReturnLineIn(line, 1, "sound")], reason="سبب", refund_method="cash",
                                      return_date="2026-11-14")
         self.assertIsNotNone(sale_returns.corrected_block(self.con, sale.id))
+
+
+class CorrectionDatingAndDemandTest(CorrectionBase):
+    def test_a_later_correction_or_reversal_never_changes_a_report_for_an_earlier_period(self):
+        window = ("2026-11-01", "2026-12-29")
+        before = (self.pair(*window), inventory_report.net_sold(self.con, *window),
+                  reports.top_items(self.con, *window).rows)
+        with mock.patch.object(sqc, "_today", return_value="2026-12-30"):
+            posted = self.correct()
+        self.assertEqual((self.pair(*window), inventory_report.net_sold(self.con, *window),
+                          reports.top_items(self.con, *window).rows), before)
+        later = self.figures_for("2026-12-30", "2026-12-31")
+        self.assertEqual((later.qty, later.cost), (1, UNIT))
+        with mock.patch.object(sqc, "_today", return_value="2026-12-31"):
+            self.undo(posted)
+        self.assertEqual(self.pair(*window), before[0])
+        self.assertEqual(self.figures_for("2026-12-30", "2026-12-30").qty, 1)
+        self.assertEqual(self.figures_for("2026-12-31", "2026-12-31").qty, -1)
+        total = self.figures_for("2026-11-01", "2026-12-31")
+        self.assertEqual((total.qty, total.cost), (1, self.statement().cost_total))
+
+    def pair(self, start, end):
+        f = self.figures_for(start, end)
+        return (f.qty, f.cost, f.sales)
+
+    def figures_for(self, start, end):
+        found = profit_report.collect(self.con, start, end, "item")
+        return next((f for key, f in found.items() if "TR-12225-008" in str(key)), profit_report.Figures())
+
+    def test_the_added_units_are_demand_on_the_correction_date_without_any_stock_movement(self):
+        moves = self.con.execute("SELECT count(*) FROM stock_movements").fetchone()[0]
+        sig = reorder_list.inputs_signature(self.con)
+        with mock.patch.object(sqc, "_today", return_value="2026-12-30"):
+            posted = self.correct()
+        self.assertNotEqual(reorder_list.inputs_signature(self.con), sig)       # a plan read before is now stale
+        self.assertEqual(self.con.execute("SELECT count(*) FROM stock_movements").fetchone()[0], moves + 1 - 1 + 0)
+        flow = stock_asof.flow(self.con, "2026-12-01", "2026-12-31")
+        self.assertEqual((flow.sold.get(self.big, 0), flow.demand.get(self.big, {}).get("2026-12-30")), (1, 1))
+        self.assertEqual(stock_asof.flow(self.con, "2026-11-01", "2026-12-29").demand.get(self.big, {}).get("2026-12-30"), None)
+        signed = reorder_list.inputs_signature(self.con)
+        with mock.patch.object(sqc, "_today", return_value="2026-12-31"):
+            self.undo(posted)
+        self.assertNotEqual(reorder_list.inputs_signature(self.con), signed)
+        flow = stock_asof.flow(self.con, "2026-12-01", "2026-12-31")
+        self.assertEqual(flow.sold.get(self.big, 0), 0)
+
+
+class SI000002ReferenceTest(CorrectionBase):
+    """The reported case rebuilt on synthetic data: every figure below is read from the statements."""
+
+    def before_sale(self):
+        other = self.item("TR-OTHER-REF")
+        self.buy(other, 1, 4192983, "2024", "buy-ref-0001")
+        sales.post_sale(self.con, self.admin, request_key=self.key("sale"), customer_id=None,
+                        lines=[SaleLineIn(other, 1, 4460526)], payments=[Payment("cash", 4460526, received=4460526)],
+                        sale_date="2026-11-09")
+        with transaction(self.con):
+            ledger.post_entry(self.con, self.admin, "2026-11-09", "test", 990, "مصروفات وهمية",
+                              [("5210", 6786300, 0), ("3200", 0, 6786300)])
+
+    def test_figures_before_and_after(self):
+        self.assertEqual(self.sale.number, "SI-000002")
+        before, frozen = self.statement(), self.frozen()
+        accounts = {c: self.balance(c) for c in ("1110", "1210", "2350", "4110", "1410", "1490")}
+        self.assertEqual((before.cost_total, before.expense_total), (5662281, 8255598))
+        self.assertEqual(before.net_result, -5957353)
+        posted = self.correct()
+        after = self.statement()
+        self.assertEqual(posted.amount, 1469298)
+        self.assertEqual((after.cost_total, after.gross_profit, after.expense_total, after.net_result),
+                         (7131579, 828947, 6786300, -5957353))            # 71,315.79 · 8,289.47 · 67,863.00 · -59,573.53
+        self.assertEqual({c: self.balance(c) for c in accounts}, accounts)  # cash, receivable, tax, revenue, stock
+        self.assertEqual(self.frozen(), frozen)                             # no stock, sale, lot or layer change
+        line = sale_view.get_sale(self.con, self.sale.id).lines[0]
+        self.assertEqual((line.qty, line.effective_qty), (1, 2))
+        self.assertEqual(self.con.execute("SELECT total FROM sales WHERE id=?", (self.sale.id,)).fetchone()[0], PRICE)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM installment_contracts").fetchone()[0], 0)
+        self.assertEqual(inventory.reconcile(self.con), [])
+
+
+class CorrectionMigrationTest(CorrectionBase):
+    def test_a_populated_0086_database_upgrades_without_touching_posted_rows(self):
+        import tempfile
+        from pathlib import Path
+        from morv.infra import purchasing, users
+        from morv.infra.purchasing import PurchaseLine
+        temp = tempfile.TemporaryDirectory(prefix="morv_mig87_")
+        self.addCleanup(temp.cleanup)
+        con = open_db(Path(temp.name) / "old.db", create=True)
+        self.addCleanup(con.close)
+        migrations = load_migrations()
+        target = next(m for m in migrations if m.name == "sale_quantity_corrections")
+        migrate(con, [m for m in migrations if m.version < target.version])
+        self.assertFalse(sqc.available(con))
+        admin = users.create_user(con, None, "mg_admin", "مدير", "Admin12345", "manager")
+        con.execute("INSERT INTO suppliers (name, name_norm, mobile) VALUES ('مورد','مورد','01000000001')")
+        tire = con.execute("INSERT INTO items (kind, code, name, name_norm, price_retail, price_wholesale, price_super) "
+                           "VALUES ('tire', 'MG-TR', 'إطار', 'اطار', 200000, 200000, 200000) RETURNING id").fetchone()[0]
+        purchasing.post_invoice(con, admin, request_key="mg87-buy-0001", supplier_id=1, supplier_invoice_no="S-1",
+                                invoice_date="2026-11-01", lines=[PurchaseLine(tire, 3, 100000, "2423")])
+        sale = sales.post_sale(con, admin, request_key="mg87-sale-0001", customer_id=None,
+                               lines=[SaleLineIn(tire, 1, 300000)], payments=[Payment("cash", 300000, received=300000)],
+                               sale_date="2026-11-10")
+        adj = stock_adjustments.post_adjustment(con, admin, request_key="mg87-adj-00001", adjust_date="2026-11-11",
+                                                reason="جرد", lines=[AdjustLine(tire, "loss", 1)])
+        self.assertEqual(profit_report.collect(con, "2026-11-01", "2026-11-30", "item") is not None, True)
+        tables = ("sales", "sale_lines", "sale_payments", "stock_issues", "cost_allocations", "stock_movements",
+                  "stock_lots", "cost_layers", "stock_adjustments", "stock_adjustment_lines", "journal_entries",
+                  "journal_lines", "audit_log")
+        before = {t: tuple(con.execute(f"SELECT * FROM {t} ORDER BY id")) for t in tables}
+        migrate(con, [m for m in migrations if m.version <= target.version])
+        self.assertEqual(current_version(con), target.version)
+        self.assertEqual({t: tuple(con.execute(f"SELECT * FROM {t} ORDER BY id")) for t in tables}, before)
+        self.assertTrue(sqc.available(con))
+        line = con.execute("SELECT id FROM sale_lines WHERE sale_id=?", (sale.id,)).fetchone()[0]
+        adj_line = con.execute("SELECT id FROM stock_adjustment_lines WHERE adjustment_id=?", (adj.id,)).fetchone()[0]
+        p = sqc.preview(con, line, adj_line)
+        with mock.patch.object(sqc, "_today", return_value="2026-12-30"):
+            sqc.post_correction(con, admin, request_key="mg87-sqc-00001", sale_line_id=line, adjustment_line_id=adj_line,
+                                reason="سبب", confirmed_same_sale=True, expected_amount=p.amount, expected_qty=p.qty,
+                                expected_effective_before=1)
+        self.assertEqual(con.execute("SELECT effective_qty FROM sale_line_quantities WHERE sale_line_id=?",
+                                     (line,)).fetchone()[0], 2)
+        self.assertEqual(con.execute("SELECT count(*) FROM stock_movements").fetchone()[0], before["stock_movements"].__len__())
+
+    def test_a_copy_of_the_database_keeps_the_documents_views_and_triggers(self):
+        with mock.patch.object(sqc, "_today", return_value="2026-12-30"):
+            self.correct()
+        figures = (self.statement().cost_total, self.statement().net_result)
+        self.con.commit()
+        copy = sqlite3.connect(self.dir / "restored.db")
+        self.con.backup(copy)
+        copy.close()
+        con = open_db(self.dir / "restored.db")
+        self.addCleanup(con.close)
+        self.assertEqual(con.execute("SELECT count(*) FROM active_sale_quantity_corrections").fetchone()[0], 1)
+        self.assertEqual(sale_view.get_sale(con, self.sale.id).lines[0].effective_qty, 2)
+        statement = income_statement.build(con, "2026-01-01", "2099-12-31")
+        self.assertEqual((statement.cost_total, statement.net_result), figures)
+        with self.assertRaisesRegex(sqlite3.DatabaseError, "لا يُعدَّل"):
+            con.execute("UPDATE sale_quantity_corrections SET qty = 9")
+        self.assertEqual(inventory.reconcile(con), [])

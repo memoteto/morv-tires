@@ -799,8 +799,9 @@ def top_items(con, start: str, end: str) -> Table:
         items[item_id] = [code, name, qty, net]
     if sale_quantity_corrections.available(con):
         for item_id, qty in con.execute(
-                "SELECT c.item_id, sum(c.qty) FROM active_sale_quantity_corrections c JOIN sales s ON s.id = c.sale_id "
-                "WHERE s.sale_date BETWEEN ? AND ? GROUP BY c.item_id", (start, end)):
+                "SELECT c.item_id, sum(CASE c.kind WHEN 'correction' THEN c.qty ELSE -c.qty END) "
+                "FROM sale_quantity_corrections c WHERE c.correction_date BETWEEN ? AND ? GROUP BY c.item_id",
+                (start, end)):
             if item_id in items:
                 items[item_id][2] += qty
     for item_id, code, name, qty, value in con.execute(

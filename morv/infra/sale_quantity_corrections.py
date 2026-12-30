@@ -130,6 +130,16 @@ def _reversed(con, adjustment_id: int) -> bool:
     return bool(con.execute("SELECT 1 FROM stock_adjustments WHERE reverses_id=?", (adjustment_id,)).fetchone())
 
 
+def _today() -> str:
+    return date.today().isoformat()
+
+
+def _check_year(day: str, *others: str) -> None:
+    """The entry date and the dates it ties together share a year; no cross-year move without approval."""
+    if any(o[:4] != day[:4] for o in others):
+        raise CorrectionError("التصحيح عبر سنة مالية مختلفة يحتاج معالجة محاسبية معتمدة؛ لا يُرحَّل تلقائيًا")
+
+
 def _check_locks(con, *days: str) -> None:
     locked = ledger.locked_through(con)
     if locked and any(d <= locked for d in days):
@@ -177,6 +187,7 @@ def preview(con: sqlite3.Connection, sale_line_id: int, adjustment_line_id: int)
     if _used_qty(con, adjustment_line_id):
         raise CorrectionError("سطر التسوية مرتبط بتصحيح فعّال؛ لا يُستعمل مرتين")
     _check_locks(con, sale_date, adj_date)
+    _check_year(_today(), sale_date, adj_date)
     released = _released(con, adjustment_line_id)
     amount = value - released
     if amount <= 0:
@@ -191,8 +202,8 @@ def preview(con: sqlite3.Connection, sale_line_id: int, adjustment_line_id: int)
 
 
 def post_correction(con: sqlite3.Connection, by, *, request_key: str, sale_line_id: int, adjustment_line_id: int,
-                    reason: str, reference: str | None = None, confirmed_same_sale: bool = False,
-                    expected_amount: int | None = None) -> Posted:
+                    reason: str, expected_amount: int, expected_qty: int, expected_effective_before: int,
+                    reference: str | None = None, confirmed_same_sale: bool = False) -> Posted:
     _require(con, by)
     key = (request_key or "").strip()
     if len(key) < 8:
@@ -215,9 +226,10 @@ def post_correction(con: sqlite3.Connection, by, *, request_key: str, sale_line_
                 raise CorrectionError("مفتاح الطلب سبق استخدامه لتصحيح بمحتوى مختلف")
             return Posted(old[0], old[1], old[2], True)
         p = preview(con, sale_line_id, adjustment_line_id)
-        if expected_amount is not None and expected_amount != p.amount:
-            raise CorrectionError("تغيّرت التكلفة المرحّلة؛ راجع المعاينة ثم اعتمد مرة أخرى")
-        day = date.today().isoformat()
+        if (expected_amount, expected_qty, expected_effective_before) != (
+                p.amount, p.qty, p.recorded_qty + p.corrected_before):
+            raise CorrectionError("تغيّرت بيانات السطر أو التسوية أو التكلفة؛ راجع المعاينة ثم أكّد من جديد")
+        day = _today()
         new_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM sale_quantity_corrections").fetchone()[0]
         number = f"SQC-{new_id:06d}"
         try:
@@ -269,7 +281,8 @@ def reverse_correction(con: sqlite3.Connection, by, *, request_key: str, correct
             raise CorrectionError("سطر البيع عليه مرتجع؛ لا يُعكس التصحيح")
         new_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM sale_quantity_corrections").fetchone()[0]
         number = f"SQR-{new_id:06d}"
-        day = date.today().isoformat()
+        day = _today()
+        _check_year(day, src[11])
         try:
             entry_id = ledger.post_entry(con, by, day, "sale_quantity_correction", new_id,
                                          f"عكس تصحيح كمية بيع {src[1]}: {reason}",
