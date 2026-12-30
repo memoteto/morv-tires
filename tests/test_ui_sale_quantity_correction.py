@@ -1,0 +1,70 @@
+"""Sale quantity correction UI: the action shows for managers with a linkable shortage, and the dialog posts."""
+from unittest import mock
+
+from PySide6.QtWidgets import QDialog
+
+from morv.core.sales_rules import Payment
+from morv.infra import purchasing, sale_quantity_corrections, sale_view, sales, stock_adjustments, users
+from morv.infra.sales import SaleLineIn
+from morv.infra.stock_adjustments import AdjustLine
+from tests.qt_app import own_widget, require_qt
+from tests.test_ui_pos_customer_lookup import PosFixture
+
+
+@require_qt()
+class SaleQuantityCorrectionUiTest(PosFixture):
+    def setUp(self):
+        super().setUp()
+        con, admin = self.con, self.session.user
+        con.execute("INSERT INTO suppliers (name, name_norm, mobile) VALUES ('مورد وهمي','مورد وهمي','01000000001')")
+        sup = con.execute("SELECT id FROM suppliers").fetchone()[0]
+        self.item = con.execute(
+            "INSERT INTO items (kind, code, name, name_norm, price_retail, price_wholesale, price_super) "
+            "VALUES ('tire','TR-UI','TR-UI','tr-ui',100,100,100) RETURNING id").fetchone()[0]
+        purchasing.post_invoice(con, admin, request_key="ui-buy-0001", supplier_id=sup, supplier_invoice_no="S-1",
+                                invoice_date="2026-11-01", lines=[purchasing.PurchaseLine(self.item, 2, 100000, "2024")])
+        self.sale = sales.post_sale(con, admin, request_key="ui-sale-0001", customer_id=None,
+                                    lines=[SaleLineIn(self.item, 1, 300000)],
+                                    payments=[Payment("cash", 300000, received=300000)], sale_date="2026-11-10")
+        self.cashier = users.create_user(con, admin, "cash1", "كاشير", "Cash12345", "cashier")
+
+    def shortage(self):
+        stock_adjustments.post_adjustment(self.con, self.session.user, request_key="ui-adj-0001",
+                                          adjust_date="2026-11-11", reason="جرد",
+                                          lines=[AdjustLine(self.item, "loss", 1)])
+
+    def actions(self, session):
+        from tools.record_action_checks import record_actions
+        from morv.ui.sales_page import SalesPage
+        page = own_widget(self, SalesPage(session))
+        page.show()
+        page.show_preview_id(self.sale.id)
+        return set(record_actions(page))
+
+    def test_action_appears_only_for_a_manager_and_only_with_a_linkable_shortage(self):
+        from morv.ui.session import Session
+        self.assertNotIn("تصحيح كمية بيع", self.actions(self.session))
+        self.shortage()
+        self.assertIn("تصحيح كمية بيع", self.actions(self.session))
+        users.set_permission(self.con, self.session.user, self.cashier.id, "sales.correct_quantity", True)
+        self.assertNotIn("تصحيح كمية بيع", self.actions(Session(self.con, self.cashier)))
+
+    def test_dialog_shows_the_preview_and_posts_with_reason_and_confirmation(self):
+        from morv.ui.sale_quantity_correction_dialog import SaleQuantityCorrectionDialog
+        self.shortage()
+        dlg = own_widget(self, SaleQuantityCorrectionDialog(self.session, sale_view.get_sale(self.con, self.sale.id)))
+        dlg.show()
+        self.assertTrue(dlg.save_btn.isEnabled())
+        self.assertIn("1,000.00", dlg.cost.findChild(type(dlg.reason)).text())
+        dlg.save()
+        self.assertEqual(self.con.execute("SELECT count(*) FROM sale_quantity_corrections").fetchone()[0], 0)
+        dlg.reason.setText("الكمية الفعلية إطاران")
+        dlg.save()
+        self.assertEqual(self.con.execute("SELECT count(*) FROM sale_quantity_corrections").fetchone()[0], 0)
+        dlg.confirm.setChecked(True)
+        with mock.patch("morv.ui.sale_quantity_correction_dialog.ask", return_value=True):
+            dlg.save()
+        self.assertEqual(dlg.result(), QDialog.DialogCode.Accepted)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM sale_quantity_corrections").fetchone()[0], 1)
+        self.assertEqual(sale_view.get_sale(self.con, self.sale.id).lines[0].effective_qty, 2)
+        self.assertTrue(sale_quantity_corrections.available(self.con))

@@ -6,9 +6,10 @@ from morv.core.money import fmt
 from morv.core.text import ltr
 from morv.core.whatsapp import WhatsAppError
 from morv.core import old_goods as old_rules
-from morv.infra import old_goods, sale_view, warranties, whatsapp_returns
+from morv.infra import users, old_goods, sale_quantity_corrections, sale_returns, sale_view, warranties, whatsapp_returns
 from morv.ui.listpage import ListPage
 from morv.ui.notifications import notify
+from morv.ui.sale_quantity_correction_dialog import SaleQuantityCorrectionDialog, SaleQuantityReversalDialog
 from morv.ui.sale_return_dialog import SaleReturnDialog
 from morv.ui.sales_presentation import PAYMENT_LABELS
 from morv.ui.widgets import muted_icon
@@ -108,7 +109,8 @@ class SalesPage(ListPage):
                                   for c, d, q, v in received])
         self.summary_section("تفاصيل الأصناف", "tire")
         headers = ["الصنف", "الكمية", "سعر الوحدة", "الإجمالي"]
-        rows = [(f"{ln.line_no}. {ln.item_name}", ltr(str(ln.qty)),
+        rows = [(f"{ln.line_no}. {ln.item_name}",
+                 ltr(f"{ln.effective_qty} (مسجّلة {ln.qty})") if ln.added_qty else ltr(str(ln.qty)),
                  ltr(fmt(ln.unit_price)), ltr(fmt(ln.net_total))) for ln in inv.lines]
         if inv.tax_enabled:
             headers[2] = "سعر شامل" if inv.prices_tax_inclusive else "سعر غير شامل"
@@ -117,6 +119,14 @@ class SalesPage(ListPage):
                            ln.tax_label, ltr(fmt(ln.tax_amount)))
                     for row, ln in zip(rows, inv.lines, strict=True)]
         self.summary_records(headers, rows)
+        if inv.corrections:
+            self.summary_section("تصحيحات الكمية", "alert")
+            self.summary_table(
+                ["المستند", "السطر", "الكمية", "التاريخ", "الحالة"],
+                [(ltr(c[1]), ltr(str(c[3])), ltr(str(c[4])), ltr(c[7]),
+                  "عكس" if c[2] == "reversal" else ("معكوس" if c[9] else "فعّال")) for c in inv.corrections])
+            self.summary_details([(f"سعر الوحدة الفعلي للسطر {ln.line_no} (عرض فقط)", ltr(fmt(ln.corrected_unit_price)))
+                                  for ln in inv.lines if ln.added_qty])
         if inv.returned:
             self.summary_section("المرتجعات", "alert")
             self.summary_table(
@@ -135,6 +145,14 @@ class SalesPage(ListPage):
                 ln.qty > ln.held for ln in warranties.battery_lines(self.session.con, row_id)):
             specs.append(("sale.warranty.record", "تسجيل الضمان",
                           lambda: self.register_warranty(row_id), "fa6-shield-halved"))
+        if self.can_correct_quantity():
+            con = self.session.con
+            if any(sale_quantity_corrections.candidates(con, ln.sale_line_id) for ln in inv.lines):
+                specs.append(("sale.qty_correction.create", "تصحيح كمية بيع",
+                              lambda: self.correct_quantity(row_id), "fa6-pen"))
+            if any(c[2] == "correction" and not c[9] for c in inv.corrections):
+                specs.append(("sale.qty_correction.reverse", "عكس تصحيح الكمية",
+                              lambda: self.reverse_quantity_correction(row_id), "fa6-clock-rotate-left"))
         if inv.returns and self.session.can_read("sales.return"):
             specs.append(("sale.whatsapp.returns", "مرتجعات الفاتورة",
                           lambda: self.preview_returns(row_id), "fa6-clock"))
@@ -216,12 +234,33 @@ class SalesPage(ListPage):
         if not self.can_return():
             return
         con = self.session.con
+        blocked = sale_returns.corrected_block(con, sale_id)
+        if blocked:
+            notify(self, "المرتجع موقوف", blocked, level="warning")
+            return
         dlg = SaleReturnDialog(self.session, sale_view.get_sale(con, sale_id),
                                sale_view.returnable_lines(con, sale_id),
                                sale_view.refund_methods(con, sale_id), self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.reload(keep_id=sale_id)
             notify(self, "تم تسجيل مرتجع البيع بنجاح")
+
+    def can_correct_quantity(self) -> bool:
+        con = self.session.con
+        return (self.session.can("sales.correct_quantity") and users.is_active_manager(con, self.session.user)
+                and sale_quantity_corrections.available(con))
+
+    def correct_quantity(self, sale_id: int) -> None:
+        dlg = SaleQuantityCorrectionDialog(self.session, sale_view.get_sale(self.session.con, sale_id), self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.reload(keep_id=sale_id)
+            notify(self, "تم ترحيل تصحيح كمية البيع")
+
+    def reverse_quantity_correction(self, sale_id: int) -> None:
+        dlg = SaleQuantityReversalDialog(self.session, sale_view.get_sale(self.session.con, sale_id), self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.reload(keep_id=sale_id)
+            notify(self, "تم عكس تصحيح كمية البيع")
 
     def open_dialog(self, row_id):
         if row_id is not None:

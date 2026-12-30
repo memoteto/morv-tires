@@ -1,0 +1,294 @@
+"""Corrects an understated sale quantity by moving a posted count shortage from 5270 to cost of sales."""
+import hashlib
+import json
+import sqlite3
+from dataclasses import dataclass
+from datetime import date
+
+from morv.core import return_rules
+from morv.core.money import fmt
+from morv.infra import inventory, ledger
+from morv.infra.db.connection import transaction
+from morv.infra.users import audit, has_permission, is_active_manager
+
+PERMISSION = "sales.correct_quantity"
+SHORTAGE_ACCOUNT = "5270"
+
+
+class CorrectionError(ValueError):
+    """Correction refused, with a message fit to show."""
+
+
+@dataclass(frozen=True)
+class Candidate:
+    adjustment_id: int
+    adjustment_line_id: int
+    number: str
+    adjust_date: str
+    qty: int
+    available: int
+    net_cost: int
+    reason: str
+
+
+@dataclass(frozen=True)
+class Preview:
+    sale_id: int
+    sale_number: str
+    sale_date: str
+    line_no: int
+    item_id: int
+    item_name: str
+    recorded_qty: int
+    corrected_before: int
+    qty: int
+    line_value: int
+    adjustment_id: int
+    adjustment_line_id: int
+    adjustment_number: str
+    adjustment_date: str
+    amount: int
+    released: int
+    cogs_account: str
+
+    @property
+    def effective_after(self) -> int:
+        return self.recorded_qty + self.corrected_before + self.qty
+
+    @property
+    def entry_lines(self) -> list:
+        return [(self.cogs_account, self.amount, 0), (SHORTAGE_ACCOUNT, 0, self.amount)]
+
+
+@dataclass(frozen=True)
+class Posted:
+    id: int
+    number: str
+    amount: int
+    replayed: bool
+
+
+def available(con: sqlite3.Connection) -> bool:
+    """False on schemas older than 0087, which tests still use to seed pre-upgrade data."""
+    return inventory.has_table(con, "sale_quantity_corrections")
+
+
+def _require(con, by) -> None:
+    if by is None or not has_permission(con, by, PERMISSION) or not is_active_manager(con, by):
+        raise CorrectionError("تصحيح كمية البيع للمدير فقط")
+
+
+def _digest(*parts) -> str:
+    return hashlib.sha256(json.dumps(list(parts), ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def _line(con, sale_line_id: int) -> tuple:
+    row = con.execute(
+        "SELECT l.id, l.sale_id, l.line_no, l.item_id, l.qty, l.net_total, s.number, s.sale_date, i.kind, "
+        "coalesce(l.item_name, i.name) FROM sale_lines l JOIN sales s ON s.id = l.sale_id "
+        "JOIN items i ON i.id = l.item_id WHERE l.id=?", (sale_line_id,)).fetchone()
+    if not row:
+        raise CorrectionError("سطر الفاتورة غير موجود")
+    return row
+
+
+def _adjustment_line(con, adjustment_line_id: int) -> tuple:
+    row = con.execute(
+        "SELECT a.id, a.adjustment_id, a.item_id, a.direction, a.qty, a.value, h.number, h.adjust_date, h.kind, "
+        "h.journal_entry_id FROM stock_adjustment_lines a JOIN stock_adjustments h ON h.id = a.adjustment_id "
+        "WHERE a.id=?", (adjustment_line_id,)).fetchone()
+    if not row:
+        raise CorrectionError("سطر تسوية الجرد غير موجود")
+    return row
+
+
+def _released(con, adjustment_line_id: int) -> int:
+    if not inventory.has_release(con):
+        return 0
+    return con.execute("SELECT coalesce(sum(writedown_released), 0) FROM cost_allocations WHERE adjustment_line_id=?",
+                       (adjustment_line_id,)).fetchone()[0]
+
+
+def _used_qty(con, adjustment_line_id: int) -> int:
+    return con.execute("SELECT coalesce(sum(qty), 0) FROM active_sale_quantity_corrections WHERE adjustment_line_id=?",
+                       (adjustment_line_id,)).fetchone()[0]
+
+
+def _used_amount_for_adjustment(con, adjustment_id: int) -> int:
+    return con.execute("SELECT coalesce(sum(amount), 0) FROM active_sale_quantity_corrections WHERE adjustment_id=?",
+                       (adjustment_id,)).fetchone()[0]
+
+
+def _booked_on_shortage(con, entry_id: int) -> int:
+    return con.execute("SELECT coalesce(sum(debit - credit), 0) FROM journal_lines WHERE entry_id=? AND account_code=?",
+                       (entry_id, SHORTAGE_ACCOUNT)).fetchone()[0]
+
+
+def _reversed(con, adjustment_id: int) -> bool:
+    return bool(con.execute("SELECT 1 FROM stock_adjustments WHERE reverses_id=?", (adjustment_id,)).fetchone())
+
+
+def _check_locks(con, *days: str) -> None:
+    locked = ledger.locked_through(con)
+    if locked and any(d <= locked for d in days):
+        raise CorrectionError("تاريخ الفاتورة أو التسوية داخل فترة مقفلة؛ تصحيح أخطاء الفترات السابقة يحتاج معالجة محاسبية يحددها المدير")
+
+
+def candidates(con: sqlite3.Connection, sale_line_id: int) -> list[Candidate]:
+    """Posted, unreversed shortage lines of the same item that still have units no correction uses."""
+    item_id = _line(con, sale_line_id)[3]
+    out = []
+    for line_id, adj_id, qty, value, number, day, reason in con.execute(
+            "SELECT a.id, a.adjustment_id, a.qty, a.value, h.number, h.adjust_date, h.reason "
+            "FROM stock_adjustment_lines a JOIN stock_adjustments h ON h.id = a.adjustment_id "
+            "WHERE a.item_id=? AND a.direction='loss' AND h.kind='adjustment' AND NOT EXISTS "
+            "(SELECT 1 FROM stock_adjustments r WHERE r.reverses_id = h.id) ORDER BY h.adjust_date DESC, a.id DESC",
+            (item_id,)).fetchall():
+        free = qty - _used_qty(con, line_id)
+        if free > 0:
+            out.append(Candidate(adj_id, line_id, number, day, qty, free, value - _released(con, line_id), reason))
+    return out
+
+
+def preview(con: sqlite3.Connection, sale_line_id: int, adjustment_line_id: int, qty: int) -> Preview:
+    """Everything a post would book, read-only; refuses the same cases the post refuses."""
+    if type(qty) is not int or qty <= 0:
+        raise CorrectionError("الكمية المضافة عدد صحيح موجب")
+    _, sale_id, line_no, item_id, recorded, net_total, number, sale_date, kind, name = _line(con, sale_line_id)
+    cogs = inventory.COGS_ACCOUNTS.get(kind)
+    if not cogs:
+        raise CorrectionError("الصنف غير مخزّن؛ لا تكلفة لتصنيفها")
+    if con.execute("SELECT 1 FROM sale_return_lines WHERE sale_line_id=?", (sale_line_id,)).fetchone():
+        raise CorrectionError("سطر الفاتورة عليه مرتجع؛ لا يُصحَّح بعده")
+    if inventory.has_column(con, "defective_disposal_lines", "sale_line_id") and con.execute(
+            "SELECT 1 FROM defective_disposal_lines WHERE sale_line_id=?", (sale_line_id,)).fetchone():
+        raise CorrectionError("السطر بيع من مخزون معيب؛ التصحيح غير مدعوم له")
+    adj_line, adj_id, adj_item, direction, adj_qty, value, adj_number, adj_date, adj_kind, entry_id = \
+        _adjustment_line(con, adjustment_line_id)
+    if adj_kind != "adjustment" or direction != "loss":
+        raise CorrectionError("سطر التسوية ليس عجزًا مرحّلًا")
+    if adj_item != item_id:
+        raise CorrectionError("صنف التسوية لا يطابق صنف الفاتورة")
+    if _reversed(con, adj_id):
+        raise CorrectionError("تسوية الجرد معكوسة؛ لا تُربط بتصحيح")
+    done = _used_qty(con, adjustment_line_id)
+    if qty + done > adj_qty:
+        raise CorrectionError(f"المتاح من سطر التسوية {adj_qty - done} فقط")
+    released = _released(con, adjustment_line_id)
+    net = value - released
+    amount = return_rules.portion(net, done, qty, adj_qty)
+    if amount <= 0:
+        raise CorrectionError("لا مبلغ مرحّل إلى 5270 لهذه الكمية؛ لا شيء يُعاد تصنيفه")
+    if _used_amount_for_adjustment(con, adj_id) + amount > _booked_on_shortage(con, entry_id):
+        raise CorrectionError("المبلغ يتجاوز ما رُحّل فعلًا إلى 5270 في قيد التسوية")
+    corrected = con.execute("SELECT added_qty FROM sale_line_quantities WHERE sale_line_id=?",
+                            (sale_line_id,)).fetchone()[0]
+    return Preview(sale_id, number, sale_date, line_no, item_id, name, recorded, corrected, qty, net_total, adj_id,
+                   adjustment_line_id, adj_number, adj_date, amount, released, cogs)
+
+
+def post_correction(con: sqlite3.Connection, by, *, request_key: str, sale_line_id: int, adjustment_line_id: int,
+                    qty: int, reason: str, reference: str | None = None, confirmed_same_sale: bool = False,
+                    expected_amount: int | None = None) -> Posted:
+    _require(con, by)
+    key = (request_key or "").strip()
+    if len(key) < 8:
+        raise CorrectionError("مفتاح الطلب مطلوب (8 أحرف على الأقل)")
+    reason = (reason or "").strip()
+    if len(reason) < 3:
+        raise CorrectionError("سبب التصحيح مطلوب")
+    reference = (reference or "").strip() or None
+    if reference and len(reference) > 200:
+        raise CorrectionError("المرجع أطول من المسموح")
+    if confirmed_same_sale is not True:
+        raise CorrectionError("يلزم تأكيد المدير أن التسوية تخص هذا البيع نفسه")
+    digest = _digest("correction", sale_line_id, adjustment_line_id, qty, reason, reference)
+    with transaction(con):
+        _require(con, by)
+        old = con.execute("SELECT id, number, amount, payload_hash FROM sale_quantity_corrections "
+                          "WHERE request_key=?", (key,)).fetchone()
+        if old:
+            if old[3] != digest:
+                raise CorrectionError("مفتاح الطلب سبق استخدامه لتصحيح بمحتوى مختلف")
+            return Posted(old[0], old[1], old[2], True)
+        p = preview(con, sale_line_id, adjustment_line_id, qty)
+        _check_locks(con, p.sale_date, p.adjustment_date)
+        if expected_amount is not None and expected_amount != p.amount:
+            raise CorrectionError("تغيّرت التكلفة المرحّلة؛ راجع المعاينة ثم اعتمد مرة أخرى")
+        day = date.today().isoformat()
+        new_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM sale_quantity_corrections").fetchone()[0]
+        number = f"SQC-{new_id:06d}"
+        try:
+            entry_id = ledger.post_entry(con, by, day, "sale_quantity_correction", new_id,
+                                         f"تصحيح كمية بيع {number} · فاتورة {p.sale_number}: {reason}", p.entry_lines)
+        except ledger.LedgerError as e:
+            raise CorrectionError(str(e)) from e
+        con.execute(
+            "INSERT INTO sale_quantity_corrections (id, number, request_key, payload_hash, kind, sale_id, sale_line_id, "
+            "item_id, adjustment_id, adjustment_line_id, qty, amount, cogs_account, reason, reference, "
+            "confirmed_same_sale, correction_date, journal_entry_id, user_id) "
+            "VALUES (?,?,?,?,'correction',?,?,?,?,?,?,?,?,?,?,1,?,?,?)",
+            (new_id, number, key, digest, p.sale_id, sale_line_id, p.item_id, p.adjustment_id, adjustment_line_id, qty,
+             p.amount, p.cogs_account, reason, reference, day, entry_id, by.id))
+        audit(con, by, "sale.qty_correct", "sale_quantity_correction", new_id,
+              f"{number} · {p.sale_number} سطر {p.line_no} · +{qty} · {fmt(p.amount)} · {p.adjustment_number}")
+    return Posted(new_id, number, p.amount, False)
+
+
+def reverse_correction(con: sqlite3.Connection, by, *, request_key: str, correction_id: int, reason: str) -> Posted:
+    """Mirror entry back to 5270; refused once the sale line has a return or the period is locked."""
+    _require(con, by)
+    key = (request_key or "").strip()
+    if len(key) < 8:
+        raise CorrectionError("مفتاح الطلب مطلوب (8 أحرف على الأقل)")
+    reason = (reason or "").strip()
+    if len(reason) < 3:
+        raise CorrectionError("سبب العكس مطلوب")
+    digest = _digest("reversal", correction_id, reason)
+    with transaction(con):
+        _require(con, by)
+        old = con.execute("SELECT id, number, amount, payload_hash FROM sale_quantity_corrections "
+                          "WHERE request_key=?", (key,)).fetchone()
+        if old:
+            if old[3] != digest:
+                raise CorrectionError("مفتاح الطلب سبق استخدامه لعكس بمحتوى مختلف")
+            return Posted(old[0], old[1], old[2], True)
+        src = con.execute(
+            "SELECT id, number, kind, sale_id, sale_line_id, item_id, adjustment_id, adjustment_line_id, qty, amount, "
+            "cogs_account, correction_date FROM sale_quantity_corrections WHERE id=?", (correction_id,)).fetchone()
+        if not src or src[2] != "correction":
+            raise CorrectionError("تصحيح الكمية غير موجود")
+        if con.execute("SELECT 1 FROM sale_quantity_corrections WHERE reverses_id=?", (correction_id,)).fetchone():
+            raise CorrectionError("التصحيح معكوس سابقًا")
+        if con.execute("SELECT 1 FROM sale_return_lines WHERE sale_line_id=?", (src[4],)).fetchone():
+            raise CorrectionError("سطر البيع عليه مرتجع؛ لا يُعكس التصحيح")
+        _check_locks(con, src[11])
+        new_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM sale_quantity_corrections").fetchone()[0]
+        number = f"SQR-{new_id:06d}"
+        day = date.today().isoformat()
+        try:
+            entry_id = ledger.post_entry(con, by, day, "sale_quantity_correction", new_id,
+                                         f"عكس تصحيح كمية بيع {src[1]}: {reason}",
+                                         [(SHORTAGE_ACCOUNT, src[9], 0), (src[10], 0, src[9])])
+        except ledger.LedgerError as e:
+            raise CorrectionError(str(e)) from e
+        con.execute(
+            "INSERT INTO sale_quantity_corrections (id, number, request_key, payload_hash, kind, sale_id, sale_line_id, "
+            "item_id, adjustment_id, adjustment_line_id, qty, amount, cogs_account, reason, confirmed_same_sale, "
+            "correction_date, reverses_id, journal_entry_id, user_id) "
+            "VALUES (?,?,?,?,'reversal',?,?,?,?,?,?,?,?,?,1,?,?,?,?)",
+            (new_id, number, key, digest, src[3], src[4], src[5], src[6], src[7], src[8], src[9], src[10], reason, day,
+             correction_id, entry_id, by.id))
+        audit(con, by, "sale.qty_correct.reverse", "sale_quantity_correction", new_id, f"{number} عكس {src[1]}")
+    return Posted(new_id, number, src[9], False)
+
+
+def history(con: sqlite3.Connection, sale_id: int) -> list[tuple]:
+    """(number, kind, line_no, qty, amount, adjustment number, date, reason, reversed) for one sale."""
+    if not available(con):
+        return []
+    return con.execute(
+        "SELECT c.id, c.number, c.kind, l.line_no, c.qty, c.amount, h.number, c.correction_date, c.reason, "
+        "EXISTS(SELECT 1 FROM sale_quantity_corrections r WHERE r.reverses_id = c.id) FROM sale_quantity_corrections c "
+        "JOIN sale_lines l ON l.id = c.sale_line_id JOIN stock_adjustments h ON h.id = c.adjustment_id "
+        "WHERE c.sale_id=? ORDER BY c.id", (sale_id,)).fetchall()

@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from morv.core import dot as dot_rules, item_kinds
-from morv.infra import stock_asof
+from morv.infra import sale_quantity_corrections, stock_asof
 from morv.infra import item_kind_sql
 
 BANDS = ("أقل من سنة", "سنة إلى أقل من سنتين", "سنتان إلى أقل من ثلاث سنوات", "ثلاث سنوات فأكثر", "غير محدد")
@@ -35,6 +35,11 @@ def net_sold(con: sqlite3.Connection, start: str, end: str) -> dict[int, int]:
             "SELECT sl.item_id, sum(sl.qty) FROM sale_lines sl JOIN sales s ON s.id = sl.sale_id "
             "WHERE s.sale_date BETWEEN ? AND ? GROUP BY sl.item_id", (start, end)):
         net[item_id] = qty
+    if sale_quantity_corrections.available(con):
+        for item_id, qty in con.execute(
+                "SELECT c.item_id, sum(c.qty) FROM active_sale_quantity_corrections c JOIN sales s ON s.id = c.sale_id "
+                "WHERE s.sale_date BETWEEN ? AND ? GROUP BY c.item_id", (start, end)):
+            net[item_id] = net.get(item_id, 0) + qty
     for item_id, qty in con.execute(
             "SELECT sl.item_id, sum(rl.qty) FROM sale_return_lines rl JOIN sale_returns r ON r.id = rl.return_id "
             "JOIN sale_lines sl ON sl.id = rl.sale_line_id WHERE r.return_date BETWEEN ? AND ? "

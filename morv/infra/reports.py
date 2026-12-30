@@ -19,7 +19,7 @@ from morv.core import dot as dot_rules
 from morv.infra import (installment_report, installment_view, inventory_report, profit_report, purchase_report, balance_sheet as balance_sheet_report, bank_report, cash_flow as cash_flow_report, customer_receipts,
                         deposit_report, distribution_report, income_statement, stock_asof, suspended_balances, users)
 from morv.infra.db.connection import read_snapshot
-from morv.infra import item_kind_sql, lot_dot, old_goods
+from morv.infra import item_kind_sql, lot_dot, old_goods, sale_quantity_corrections
 
 TEXT, CODE, MONEY, DATE = "text", "code", "money", "date"
 # The catalogue in reading order, grouped: a flat list of twenty mixed reports is not scannable,
@@ -641,7 +641,7 @@ SOURCE_TEXT = {"sale": "بيع", "old_goods_sale": "بيع قديم", "sale_retu
                "customer_receipt": "سند قبض",
                "interest_recognition": "فوائد تقسيط", "interest_recognition_reversal": "عكس فوائد تقسيط", "opening_balance": "رصيد افتتاحي", "stock_adjustment": "تسوية جرد",
                "customer_deposit": "عربون عميل", "purchase_return": "مرتجع مورد", "profit_distribution": "توزيع أرباح",
-               "stock_issue": "صرف مخزون"}
+               "stock_issue": "صرف مخزون", "sale_quantity_correction": "تصحيح كمية بيع"}
 
 
 def _journal_groups(con, start: str, end: str):
@@ -797,6 +797,12 @@ def top_items(con, start: str, end: str) -> Table:
             "ON s.id = sl.sale_id JOIN items i ON i.id = sl.item_id WHERE s.sale_date BETWEEN ? AND ? "
             "GROUP BY i.id", (start, end)):
         items[item_id] = [code, name, qty, net]
+    if sale_quantity_corrections.available(con):
+        for item_id, qty in con.execute(
+                "SELECT c.item_id, sum(c.qty) FROM active_sale_quantity_corrections c JOIN sales s ON s.id = c.sale_id "
+                "WHERE s.sale_date BETWEEN ? AND ? GROUP BY c.item_id", (start, end)):
+            if item_id in items:
+                items[item_id][2] += qty
     for item_id, code, name, qty, value in con.execute(
             "SELECT sl.item_id, i.code, i.name, sum(rl.qty), sum(rl.value - rl.tax_amount) FROM sale_return_lines rl "
             "JOIN sale_returns r ON r.id = rl.return_id JOIN sale_lines sl ON sl.id = rl.sale_line_id "
