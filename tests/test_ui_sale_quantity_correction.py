@@ -170,11 +170,16 @@ class SaleQuantityCorrectionUiTest(PosFixture):
         return self.con.execute("SELECT id FROM sale_lines").fetchone()[0]
 
     def test_the_posting_day_is_asked_only_when_today_is_in_another_month(self):
-        from datetime import date
+        from datetime import date, timedelta
         from morv.ui import sale_quantity_correction_dialog as d
         from morv.ui.sale_quantity_correction_dialog import SaleQuantityCorrectionDialog
         self.assertFalse(d._needs_posting_day(date.today().isoformat()))
         self.assertTrue(d._needs_posting_day("2020-01-05"))
+        this_month = date.today().isoformat()
+        earlier = (date.today().replace(day=1) - timedelta(days=5)).isoformat()
+        self.assertTrue(d._needs_posting_day(earlier, this_month))   # one document in an earlier month is enough
+        self.assertTrue(d._needs_posting_day(this_month, earlier))
+        self.assertFalse(d._needs_posting_day(this_month, this_month))
         self.shortage()                                             # the fixture sale is in November 2026
         dlg = own_widget(self, SaleQuantityCorrectionDialog(self.session, sale_view.get_sale(self.con, self.sale.id)))
         dlg.show()

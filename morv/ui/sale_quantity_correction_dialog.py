@@ -84,7 +84,7 @@ class SaleQuantityCorrectionDialog(Modal):
         widget.findChild(QLineEdit).setText(text)
 
     def posting_day(self) -> str | None:
-        return self.posting.text() if self.posting_field.isVisible() else None
+        return self.posting.text() if not self.posting_field.isHidden() else None
 
     def refresh(self, keep_day: bool = False) -> None:
         """Re-reads the preview and drops the manager's earlier confirmation: it applied to other figures."""
@@ -94,7 +94,7 @@ class SaleQuantityCorrectionDialog(Modal):
         adj_date = self._dates.get(self.adjustment.currentData())
         if adj_date and not keep_day:
             floor = max(self.sale.sale_date, adj_date)
-            need = _needs_posting_day(floor)
+            need = _needs_posting_day(self.sale.sale_date, adj_date)
             self.posting_field.setVisible(need)
             if need:
                 _set_posting_range(self.posting, floor)
@@ -189,7 +189,7 @@ class SaleQuantityReversalDialog(Modal):
         self.refresh()
 
     def posting_day(self) -> str | None:
-        return self.posting.text() if self.posting_field.isVisible() else None
+        return self.posting.text() if not self.posting_field.isHidden() else None
 
     def refresh(self, keep_day: bool = False) -> None:
         """Re-reads the line from the books; any change of document, date or figures clears the confirmations."""
@@ -206,8 +206,9 @@ class SaleQuantityReversalDialog(Modal):
         try:
             if not keep_day:
                 first = corrections.reversal_preview(self.session.con, self.pick.currentData())
-                self.posting_field.setVisible(_needs_posting_day(first.original_posting_date))
-                if self.posting_field.isVisible():
+                self.posting_field.setVisible(_needs_posting_day(first.original_posting_date, first.sale_date,
+                                                                 first.adjustment_date))
+                if not self.posting_field.isHidden():
                     _set_posting_range(self.posting, max(first.original_posting_date, first.sale_date,
                                                          first.adjustment_date))
             p = corrections.reversal_preview(self.session.con, self.pick.currentData(), self.posting_day())
