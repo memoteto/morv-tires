@@ -119,11 +119,35 @@ class IntegrationTest(NrvBase):
         self.assertEqual(backup.newest_restorable(self.con).path, auto.path)
         self.assertEqual(backup.auto_last(self.con)["file"], auto.path.name)
 
-    def test_the_migrations_stay_in_order_0087_then_0088(self):
-        versions = [r[0] for r in self.con.execute("SELECT version FROM schema_migrations ORDER BY version")] \
-            if self.con.execute("SELECT 1 FROM sqlite_master WHERE name='schema_migrations'").fetchone() else None
+    def test_the_migrations_stay_contiguous_with_0087_before_0088_and_the_database_matches_the_files(self):
         from morv.infra.db.migrator import load_migrations
         found = [m.version for m in load_migrations()]
-        self.assertEqual(found[-3:], [86, 87, 88])
-        if versions is not None:
-            self.assertEqual(versions[-2:], [87, 88])
+        self.assertEqual(found, list(range(1, found[-1] + 1)))                # no gap, no duplicate, in order
+        self.assertLess(found.index(87), found.index(88))
+        applied = [r[0] for r in self.con.execute("SELECT version FROM schema_migrations ORDER BY version")]
+        self.assertEqual(applied, found)
+
+    def test_restore_file_of_a_work_time_copy_brings_back_both_corrections_with_their_guards_and_drops_later_work(self):
+        from morv.infra.db.connection import open_db
+        self.post_both()
+        auto = backup.create_auto_backup(self.con)
+        with transaction(self.con):
+            ledger.post_entry(self.con, self.admin, "2026-11-21", "test", 991, "عملية بعد النسخة",
+                              [("1110", 100, 0), ("4110", 0, 100)])
+        db = self.dir / "t.db"
+        self.con.close()
+        safety = backup.restore_file(db, auto.path, secret=PW, by=self.admin)
+        self.assertIsNotNone(safety)                                      # the state before the restore is kept apart
+        self.con = open_db(db)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM journal_entries WHERE memo = 'عملية بعد النسخة'")
+                         .fetchone()[0], 0)
+        for table in ("sale_quantity_corrections", "expense_reclassifications"):
+            self.assertEqual(self.con.execute(f"SELECT count(*) FROM {table}").fetchone()[0], 1, table)
+        for name in ("active_sale_quantity_corrections", "sale_line_quantities", "active_expense_reclassifications"):
+            self.assertTrue(self.con.execute("SELECT 1 FROM sqlite_master WHERE name=?", (name,)).fetchone(), name)
+        with self.assertRaisesRegex(sqlite3.DatabaseError, "لا تُعدَّل|الحذف ممنوع"):
+            self.con.execute("UPDATE expense_reclassifications SET amount = 1")      # the guards came back too
+        with self.assertRaisesRegex(sqlite3.DatabaseError, "لا تُعدَّل|الحذف ممنوع"):
+            self.con.execute("DELETE FROM sale_quantity_corrections")
+        self.assertEqual(sale_view.get_sale(self.con, self.sale.id).lines[0].effective_qty, 2)
+        self.assertEqual(inventory.reconcile(self.con), [])
