@@ -1,5 +1,6 @@
 -- 0087: a posted sale line whose recorded quantity was too small is corrected by a separate document that links
 -- the sale line to the posted stock-count shortage that already removed the extra units from stock.
+-- A shortage line is linked whole, never in parts, and only while no live correction uses it.
 -- The sale, its payments and its stock issue are never touched; only the cost the shortage booked on 5270 is
 -- moved to the cost-of-sales account by a new entry. Corrections and their reversals are immutable.
 CREATE TABLE sale_quantity_corrections (
@@ -19,12 +20,14 @@ CREATE TABLE sale_quantity_corrections (
   reason             TEXT NOT NULL CHECK (length(trim(reason)) >= 3),
   reference          TEXT,
   confirmed_same_sale INTEGER NOT NULL CHECK (confirmed_same_sale = 1),
+  confirmed_wrong_link INTEGER NOT NULL DEFAULT 0 CHECK (confirmed_wrong_link IN (0, 1)),
   correction_date    TEXT NOT NULL CHECK (correction_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
   reverses_id        INTEGER UNIQUE REFERENCES sale_quantity_corrections(id),
   journal_entry_id   INTEGER NOT NULL UNIQUE REFERENCES journal_entries(id),
   user_id            INTEGER NOT NULL REFERENCES users(id),
   at                 TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%S', 'now', 'localtime')),
-  CHECK ((kind = 'reversal') = (reverses_id IS NOT NULL))
+  CHECK ((kind = 'reversal') = (reverses_id IS NOT NULL)),
+  CHECK (kind = 'correction' OR confirmed_wrong_link = 1)
 );
 CREATE INDEX sale_quantity_corrections_line ON sale_quantity_corrections(sale_line_id);
 CREATE INDEX sale_quantity_corrections_adjustment ON sale_quantity_corrections(adjustment_line_id);
@@ -59,10 +62,13 @@ BEGIN
   WHERE EXISTS (SELECT 1 FROM stock_adjustments r WHERE r.reverses_id = NEW.adjustment_id);
   SELECT RAISE(ABORT, 'سطر البيع عليه مرتجع؛ لا يُصحَّح بعده')
   WHERE EXISTS (SELECT 1 FROM sale_return_lines x WHERE x.sale_line_id = NEW.sale_line_id);
-  SELECT RAISE(ABORT, 'كمية التصحيح تتجاوز المتاح من سطر التسوية')
-  WHERE NEW.qty + coalesce((SELECT sum(c.qty) FROM active_sale_quantity_corrections c
-                            WHERE c.adjustment_line_id = NEW.adjustment_line_id), 0)
-        > (SELECT qty FROM stock_adjustment_lines WHERE id = NEW.adjustment_line_id);
+  SELECT RAISE(ABORT, 'تسوية الجرد سابقة لتاريخ البيع')
+  WHERE (SELECT h.adjust_date FROM stock_adjustments h WHERE h.id = NEW.adjustment_id)
+        < (SELECT sale_date FROM sales WHERE id = NEW.sale_id);
+  SELECT RAISE(ABORT, 'يُربط سطر التسوية بكامل كميته فقط')
+  WHERE NEW.qty <> (SELECT qty FROM stock_adjustment_lines WHERE id = NEW.adjustment_line_id);
+  SELECT RAISE(ABORT, 'سطر التسوية مرتبط بتصحيح فعّال')
+  WHERE EXISTS (SELECT 1 FROM active_sale_quantity_corrections c WHERE c.adjustment_line_id = NEW.adjustment_line_id);
 END;
 
 CREATE TRIGGER sale_quantity_corrections_reversal BEFORE INSERT ON sale_quantity_corrections

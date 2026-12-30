@@ -42,12 +42,17 @@ class CorrectionBase(NrvBase):
         return self.con.execute("SELECT id FROM stock_adjustment_lines WHERE adjustment_id=? AND item_id=?",
                                 (adj.id, self.big)).fetchone()[0]
 
-    def correct(self, adj=None, qty=1, by=None, line=None, **kw):
+    def correct(self, adj=None, by=None, line=None, **kw):
         kw.setdefault("reason", "الكمية الفعلية إطاران")
         kw.setdefault("confirmed_same_sale", True)
         return sqc.post_correction(self.con, by or self.manager, request_key=self.key("sqc"),
                                    sale_line_id=line or self.line, adjustment_line_id=self.adj_line(adj or self.adj),
-                                   qty=qty, **kw)
+                                   **kw)
+
+    def undo(self, posted, key="rvs", **kw):
+        kw.setdefault("reason", "تصحيح خاطئ")
+        kw.setdefault("confirmed_wrong_link", True)
+        return sqc.reverse_correction(self.con, self.manager, request_key=self.key(key), correction_id=posted.id, **kw)
 
     def statement(self):
         return income_statement.build(self.con, "2026-01-01", "2099-12-31")
@@ -112,7 +117,7 @@ class CorrectionPostingTest(CorrectionBase):
 
     def test_replay_with_the_same_key_posts_once_and_a_changed_body_is_refused(self):
         key = self.key("sqc")
-        args = dict(sale_line_id=self.line, adjustment_line_id=self.adj_line(self.adj), qty=1, reason="سبب التصحيح",
+        args = dict(sale_line_id=self.line, adjustment_line_id=self.adj_line(self.adj), reason="سبب التصحيح",
                     confirmed_same_sale=True)
         first = sqc.post_correction(self.con, self.manager, request_key=key, **args)
         again = sqc.post_correction(self.con, self.manager, request_key=key, **args)
@@ -123,7 +128,7 @@ class CorrectionPostingTest(CorrectionBase):
 
     def test_a_second_key_cannot_reuse_the_same_adjustment_units(self):
         self.correct()
-        with self.assertRaisesRegex(sqc.CorrectionError, "المتاح"):
+        with self.assertRaisesRegex(sqc.CorrectionError, "مرتبط بتصحيح فعّال"):
             self.correct()
         self.assertEqual(self.con.execute("SELECT count(*) FROM sale_quantity_corrections").fetchone()[0], 1)
 
@@ -156,18 +161,25 @@ class CorrectionRefusalTest(CorrectionBase):
             self.correct(by=cashier)
         with self.assertRaisesRegex(sqc.CorrectionError, "للمدير"):
             sqc.post_correction(self.con, None, request_key=self.key(), sale_line_id=self.line,
-                                adjustment_line_id=self.adj_line(self.adj), qty=1, reason="سبب",
+                                adjustment_line_id=self.adj_line(self.adj), reason="سبب",
                                 confirmed_same_sale=True)
         self.assertEqual(self.con.execute("SELECT count(*) FROM sale_quantity_corrections").fetchone()[0], 0)
 
-    def test_reason_confirmation_and_quantity_are_mandatory(self):
+    def test_reason_and_confirmation_are_mandatory(self):
         with self.assertRaisesRegex(sqc.CorrectionError, "سبب"):
             self.correct(reason=" ")
         with self.assertRaisesRegex(sqc.CorrectionError, "تأكيد"):
             self.correct(confirmed_same_sale=False)
-        for bad in (0, -1, 2):
-            with self.assertRaises(sqc.CorrectionError):
-                self.correct(qty=bad)
+
+    def test_a_reversal_needs_a_reason_and_an_explicit_wrong_link_confirmation(self):
+        posted = self.correct()
+        with self.assertRaisesRegex(sqc.CorrectionError, "الارتباط خاطئ"):
+            self.undo(posted, confirmed_wrong_link=False)
+        with self.assertRaisesRegex(sqc.CorrectionError, "سبب"):
+            self.undo(posted, reason=" ")
+        self.assertEqual(self.con.execute("SELECT count(*) FROM sale_quantity_corrections").fetchone()[0], 1)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.con.execute("UPDATE sale_quantity_corrections SET confirmed_wrong_link = 1")
 
     def test_a_different_item_and_a_reversed_adjustment_are_refused(self):
         other = self.item("TR-OTHER")
@@ -176,7 +188,7 @@ class CorrectionRefusalTest(CorrectionBase):
         line = self.con.execute("SELECT id FROM stock_adjustment_lines WHERE adjustment_id=?", (wrong.id,)).fetchone()[0]
         with self.assertRaisesRegex(sqc.CorrectionError, "صنف"):
             sqc.post_correction(self.con, self.manager, request_key=self.key(), sale_line_id=self.line,
-                                adjustment_line_id=line, qty=1, reason="سبب", confirmed_same_sale=True)
+                                adjustment_line_id=line, reason="سبب", confirmed_same_sale=True)
         stock_adjustments.reverse_adjustment(self.con, self.admin, request_key=self.key("rev"),
                                              adjustment_id=self.adj.id, reason="خطأ")
         with self.assertRaisesRegex(sqc.CorrectionError, "معكوسة"):
@@ -187,8 +199,7 @@ class CorrectionRefusalTest(CorrectionBase):
         with self.assertRaisesRegex(StockAdjustError, "تصحيح كمية"):
             stock_adjustments.reverse_adjustment(self.con, self.admin, request_key=self.key("rev"),
                                                  adjustment_id=self.adj.id, reason="خطأ")
-        sqc.reverse_correction(self.con, self.manager, request_key=self.key("rvs"), correction_id=posted.id,
-                               reason="تصحيح خاطئ")
+        self.undo(posted, reason="تصحيح خاطئ")
         stock_adjustments.reverse_adjustment(self.con, self.admin, request_key=self.key("rev"),
                                              adjustment_id=self.adj.id, reason="خطأ")
 
@@ -222,14 +233,12 @@ class CorrectionRefusalTest(CorrectionBase):
 
     def test_a_reversal_cannot_unblock_a_return_by_pretending(self):
         posted = self.correct()
-        sqc.reverse_correction(self.con, self.manager, request_key=self.key("rvs"), correction_id=posted.id,
-                               reason="تصحيح خاطئ")
+        self.undo(posted, reason="تصحيح خاطئ")
         self.assertIsNone(sale_returns.corrected_block(self.con, self.sale.id))
         view = sale_view.get_sale(self.con, self.sale.id)
         self.assertEqual(view.lines[0].effective_qty, 1)
         with self.assertRaisesRegex(sqc.CorrectionError, "معكوس"):
-            sqc.reverse_correction(self.con, self.manager, request_key=self.key("rvs"), correction_id=posted.id,
-                                   reason="مرة ثانية")
+            self.undo(posted, reason="مرة ثانية")
 
     def test_closed_periods_are_refused_for_the_sale_or_the_adjustment_date(self):
         book = cash_closing.book_snapshot(self.con)[1]
@@ -244,8 +253,7 @@ class CorrectionRefusalTest(CorrectionBase):
     def test_reversal_restores_the_original_figures(self):
         before = self.statement()
         posted = self.correct()
-        rev = sqc.reverse_correction(self.con, self.manager, request_key=self.key("rvs"), correction_id=posted.id,
-                                     reason="تصحيح خاطئ")
+        rev = self.undo(posted, reason="تصحيح خاطئ")
         after = self.statement()
         self.assertEqual((after.cost_total, after.expense_total, after.net_result),
                          (before.cost_total, before.expense_total, before.net_result))
@@ -266,16 +274,59 @@ class CorrectionAdjustmentShapesTest(CorrectionBase):
         self.assertEqual(posted.amount, UNIT)
         self.assertEqual(self.balance("5270"), UNIT + 1000000)
 
-    def test_a_partial_link_takes_its_share_and_the_rest_stays_available(self):
+    def test_an_adjustment_line_links_whole_and_only_once(self):
         self.buy(self.big, 3, UNIT + 1, "2124", "buy-par-0001", day="2026-11-02")
         adj = self.shortage(3, day="2026-11-12")
         line = self.adj_line(adj)
         value = self.con.execute("SELECT value FROM stock_adjustment_lines WHERE id=?", (line,)).fetchone()[0]
-        first = self.correct(adj=adj, qty=2)
-        second = sqc.post_correction(self.con, self.manager, request_key=self.key("sqc"), sale_line_id=self.line,
-                                     adjustment_line_id=line, qty=1, reason="سبب", confirmed_same_sale=True)
-        self.assertEqual(first.amount + second.amount, value)
+        first = self.correct(adj=adj)
+        self.assertEqual((first.amount, sale_view.get_sale(self.con, self.sale.id).lines[0].effective_qty), (value, 4))
         self.assertEqual(sale_view.get_sale(self.con, self.sale.id).lines[0].effective_qty, 4)
+        with self.assertRaisesRegex(sqc.CorrectionError, "مرتبط بتصحيح فعّال"):
+            self.correct(adj=adj)
+        with self.assertRaises(sqlite3.DatabaseError):
+            self.con.execute("INSERT INTO sale_quantity_corrections (id, number, request_key, payload_hash, kind, "
+                             "sale_id, sale_line_id, item_id, adjustment_id, adjustment_line_id, qty, amount, "
+                             "cogs_account, reason, confirmed_same_sale, correction_date, user_id) "
+                             "SELECT 99, 'SQC-X', 'xxxxxxxx-2', 'h', 'correction', sale_id, id, item_id, ?, ?, 1, 1, "
+                             "'5110', 'سبب', 1, '2026-12-30', 1 FROM sale_lines WHERE id=?", (adj.id, line, self.line))
+
+    def test_a_reversal_frees_the_adjustment_and_relinking_books_the_same_amount_again(self):
+        self.buy(self.big, 3, UNIT + 1, "2124", "buy-mid-0001", day="2026-11-02")
+        adj = self.shortage(3, day="2026-11-12")
+        first = self.correct(adj=adj)
+        self.undo(first)
+        again = self.correct(adj=adj)
+        self.assertEqual(again.amount, first.amount)
+        live = self.con.execute("SELECT sum(amount) FROM active_sale_quantity_corrections").fetchone()[0]
+        self.assertEqual(live, first.amount)
+
+    def test_reversal_is_allowed_after_the_period_of_the_correction_is_locked(self):
+        posted = self.correct()
+        book = cash_closing.book_snapshot(self.con)[1]
+        cash_closing.close_day(self.con, self.admin, request_key=self.key("cls"), closing_date="2026-12-29",
+                               counted=book, expected_book=book)
+        period_lock.lock_period(self.con, self.admin, request_key=self.key("lock"), through_date="2026-12-29")
+        self.undo(posted, reason="تصحيح خاطئ")
+
+    def test_a_shortage_dated_before_the_sale_is_refused(self):
+        self.buy(self.big, 1, UNIT, "2124", "buy-early-0001", day="2026-11-02")
+        early = self.shortage(1, day="2026-11-05")
+        with self.assertRaisesRegex(sqc.CorrectionError, "سابقة لتاريخ البيع"):
+            self.correct(adj=early)
+        self.assertNotIn(early.id, [c.adjustment_id for c in sqc.candidates(self.con, self.line)])
+        with self.assertRaises(sqlite3.DatabaseError):
+            self.con.execute("INSERT INTO sale_quantity_corrections (id, number, request_key, payload_hash, kind, "
+                             "sale_id, sale_line_id, item_id, adjustment_id, adjustment_line_id, qty, amount, "
+                             "cogs_account, reason, confirmed_same_sale, correction_date, user_id) "
+                             "SELECT 98, 'SQC-Y', 'yyyyyyyy-2', 'h', 'correction', sale_id, id, item_id, ?, ?, 1, 1, "
+                             "'5110', 'سبب', 1, '2026-12-30', 1 FROM sale_lines WHERE id=?",
+                             (early.id, self.adj_line(early), self.line))
+
+    def test_the_preview_shows_the_adjustment_number_date_reason_quantity_and_cost(self):
+        p = sqc.preview(self.con, self.line, self.adj_line(self.adj))
+        self.assertEqual((p.adjustment_number, p.adjustment_date, p.adjustment_reason, p.qty, p.amount),
+                         (self.adj.number, "2026-11-11", "جرد", 1, UNIT))
 
     def test_a_writedown_released_by_the_shortage_is_not_reclassified(self):
         self.buy(self.big, 2, UNIT, "2124", "buy-wd-0001", day="2026-11-02")
@@ -290,8 +341,8 @@ class CorrectionAdjustmentShapesTest(CorrectionBase):
                                     "WHERE adjustment_line_id=?", (line,)).fetchone()[0]
         value = self.con.execute("SELECT value FROM stock_adjustment_lines WHERE id=?", (line,)).fetchone()[0]
         self.assertGreater(released, 0)
-        posted = self.correct(adj=adj, qty=2)
-        self.assertEqual(posted.amount, value - released)
+        posted = self.correct(adj=adj)
+        self.assertEqual((posted.amount, sale_view.get_sale(self.con, self.sale.id).lines[0].effective_qty), (value - released, 3))
         self.assertEqual(self.balance("1490"), self.balance("1490"))
         self.assertEqual(inventory.reconcile(self.con), [])
 
@@ -300,6 +351,12 @@ class CorrectionAdjustmentShapesTest(CorrectionBase):
         self.assertEqual([c.adjustment_id for c in found], [self.adj.id])
         self.correct()
         self.assertEqual(sqc.candidates(self.con, self.line), [])
+
+    def test_only_tires_are_supported_so_battery_warranty_units_never_drift(self):
+        self.con.execute("UPDATE items SET kind='battery' WHERE id=?", (self.big,))
+        self.assertEqual(sqc.candidates(self.con, self.line), [])
+        with self.assertRaisesRegex(sqc.CorrectionError, "للإطارات فقط"):
+            self.correct()
 
     def test_the_old_schema_without_the_table_reports_unavailable(self):
         self.assertTrue(sqc.available(self.con))
