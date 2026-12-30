@@ -52,6 +52,9 @@ class SaleQuantityCorrectionDialog(Modal):
         self._row(field("سبب التصحيح *", self.reason), field("مرجع داعم (اختياري)", self.reference), stretch=(2, 1))
         self.confirm = QCheckBox("أؤكد أن تسوية الجرد المختارة تخص هذا البيع نفسه")
         self.body.addWidget(self.confirm)
+        self.period_confirm = QCheckBox("")
+        self.period_confirm.setVisible(False)
+        self.body.addWidget(self.period_confirm)
         self.save_btn = self.add_footer("اعتماد التصحيح", self.save, "إلغاء")
         self.line.currentIndexChanged.connect(self.load_candidates)
         self.adjustment.currentIndexChanged.connect(lambda _i: self.refresh())
@@ -85,6 +88,8 @@ class SaleQuantityCorrectionDialog(Modal):
     def refresh(self, keep_day: bool = False) -> None:
         """Re-reads the preview and drops the manager's earlier confirmation: it applied to other figures."""
         self.confirm.setChecked(False)
+        self.period_confirm.setChecked(False)
+        self.period_confirm.setVisible(False)
         adj_date = self._dates.get(self.adjustment.currentData())
         if adj_date and not keep_day:
             floor = max(self.sale.sale_date, adj_date)
@@ -117,6 +122,10 @@ class SaleQuantityCorrectionDialog(Modal):
                                      f"{p.adjustment_reason} · الكمية {ltr(str(p.qty))}")
         self.entry.setText(f"من حساب {ltr(p.cogs_account)} (تكلفة المبيعات) إلى حساب {ltr('5270')} (فروق الجرد) "
                            f"بمبلغ {ltr(fmt(p.amount))}، بتاريخ ترحيل {ltr(p.posting_date)}. لا حركة مخزون.")
+        self.period_confirm.setVisible(p.period_differs)
+        if p.period_differs:
+            self.period_confirm.setText(f"أؤكد أن التكلفة تُحمَّل على فترة {ltr(p.posting_date[:7])} المختلفة عن فترة "
+                                        f"الفاتورة {ltr(p.sale_date[:7])} أو التسوية {ltr(p.adjustment_date[:7])}")
         self.save_btn.setEnabled(True)
 
     def save(self) -> None:
@@ -127,6 +136,9 @@ class SaleQuantityCorrectionDialog(Modal):
             self.notice.show_message("أكّد أن التسوية تخص هذا البيع")
             return
         p = self._preview
+        if p.period_differs and not self.period_confirm.isChecked():
+            self.notice.show_message("أكّد أثر القيد على الفترة المحاسبية")
+            return
         if not ask(self, "تأكيد تصحيح الكمية", f"ستُنقل تكلفة {ltr(fmt(p.amount))} إلى تكلفة المبيعات "
                                                "ولا يمكن تعديل المستند بعد ترحيله (يُعكس بمستند عكسي). متابعة؟"):
             return
@@ -137,7 +149,7 @@ class SaleQuantityCorrectionDialog(Modal):
                 adjustment_line_id=self.adjustment.currentData(), reason=self.reason.text(),
                 reference=self.reference.text(), confirmed_same_sale=True, expected_amount=p.amount,
                 expected_qty=p.qty, expected_effective_before=p.recorded_qty + p.corrected_before,
-                posting_date=self.posting_day())
+                posting_date=self.posting_day(), period_effect_confirmed=self.period_confirm.isChecked())
         except (corrections.CorrectionError, *corrections.STORAGE_ERRORS) as e:
             self.refresh()
             self.notice.show_message(str(e))
@@ -165,41 +177,77 @@ class SaleQuantityReversalDialog(Modal):
         self.body.addWidget(self.posting_field)
         self.reason = QLineEdit()
         self.body.addWidget(field("سبب العكس *", self.reason))
-        self.confirm = QCheckBox("أؤكد أن الارتباط كان خاطئًا وأن الكمية الفعلية تساوي المسجلة")
+        self.confirm = QCheckBox("")
         self.body.addWidget(self.confirm)
-        self.add_footer("عكس التصحيح", self.save, "إلغاء")
-        self.pick.currentIndexChanged.connect(self.refresh)
+        self.period_confirm = QCheckBox("")
+        self.period_confirm.setVisible(False)
+        self.body.addWidget(self.period_confirm)
+        self.save_btn = self.add_footer("عكس التصحيح", self.save, "إلغاء")
+        self._preview = None
+        self.pick.currentIndexChanged.connect(lambda _i: self.refresh())
+        self.posting.textChanged.connect(lambda _t: self.refresh(keep_day=True))
         self.refresh()
 
-    def refresh(self) -> None:
-        """A different document needs its own confirmation; the remaining quantity follows the picked one."""
+    def posting_day(self) -> str | None:
+        return self.posting.text() if self.posting_field.isVisible() else None
+
+    def refresh(self, keep_day: bool = False) -> None:
+        """Re-reads the line from the books; any change of document, date or figures clears the confirmations."""
         self.confirm.setChecked(False)
-        picked = next((c for c in self.sale.corrections if c[0] == self.pick.currentData()), None)
-        if picked is None:
+        self.period_confirm.setChecked(False)
+        self.period_confirm.setVisible(False)
+        self._preview = None
+        self.save_btn.setEnabled(False)
+        self.confirm.setText("أؤكد أن الارتباط كان خاطئًا")
+        if self.pick.currentData() is None:
             self.remaining.setText("")
+            self.notice.show_message("لا تصحيح فعّال لعكسه")
             return
-        self.posting_field.setVisible(_needs_posting_day(picked[7]))
-        if self.posting_field.isVisible():
-            _set_posting_range(self.posting, picked[7])
-        line = next(ln for ln in self.sale.lines if ln.line_no == picked[3])
-        self.remaining.setText(f"الكمية الفعلية للسطر الآن {ltr(str(line.effective_qty))}؛ بعد العكس "
-                               f"{ltr(str(line.effective_qty - picked[4]))} (المسجلة {ltr(str(line.qty))}).")
+        try:
+            if not keep_day:
+                first = corrections.reversal_preview(self.session.con, self.pick.currentData())
+                self.posting_field.setVisible(_needs_posting_day(first.original_posting_date))
+                if self.posting_field.isVisible():
+                    _set_posting_range(self.posting, max(first.original_posting_date, first.sale_date,
+                                                         first.adjustment_date))
+            p = corrections.reversal_preview(self.session.con, self.pick.currentData(), self.posting_day())
+        except corrections.CorrectionError as e:
+            self.remaining.setText("")
+            self.notice.show_message(str(e))
+            return
+        self.notice.show_message("", "success")
+        self._preview = p
+        self.remaining.setText(f"الكمية الفعلية للسطر الآن {ltr(str(p.effective_now))}؛ بعد العكس "
+                               f"{ltr(str(p.effective_after))} (المسجلة {ltr(str(p.recorded_qty))}).")
+        self.confirm.setText(f"أؤكد أن الارتباط كان خاطئًا وأن الكمية الفعلية الصحيحة للسطر {ltr(str(p.effective_after))}")
+        self.period_confirm.setVisible(p.period_differs)
+        if p.period_differs:
+            self.period_confirm.setText(f"أؤكد أن القيد العكسي يقع في فترة {ltr(p.posting_date[:7])} المختلفة عن فترة "
+                                        f"التصحيح الأصلي {ltr(p.original_posting_date[:7])}")
+        self.save_btn.setEnabled(True)
 
     def save(self) -> None:
+        p = self._preview
+        if p is None:
+            return
         if not self.reason.text().strip():
             self.notice.show_message("اكتب سبب العكس")
             return
         if not self.confirm.isChecked():
-            self.notice.show_message("أكّد أن الارتباط كان خاطئًا")
+            self.notice.show_message("أكّد أن الارتباط كان خاطئًا والكمية المتبقية")
+            return
+        if p.period_differs and not self.period_confirm.isChecked():
+            self.notice.show_message("أكّد أثر القيد على الفترة المحاسبية")
             return
         if not ask(self, "تأكيد العكس", "سيُسجَّل قيد عكسي ولا يُحذف الأصل. متابعة؟"):
             return
         try:
-            corrections.reverse_correction(self.session.con, self.session.user, request_key=self.request_key,
-                                           correction_id=self.pick.currentData(), reason=self.reason.text(),
-                                           confirmed_wrong_link=True,
-                                           posting_date=self.posting.text() if self.posting_field.isVisible() else None)
+            corrections.reverse_correction(
+                self.session.con, self.session.user, request_key=self.request_key, correction_id=p.correction_id,
+                reason=self.reason.text(), confirmed_wrong_link=True, expected_effective_after=p.effective_after,
+                posting_date=self.posting_day(), period_effect_confirmed=self.period_confirm.isChecked())
         except (corrections.CorrectionError, *corrections.STORAGE_ERRORS) as e:
+            self.refresh(keep_day=True)
             self.notice.show_message(str(e))
             return
         self.accept()

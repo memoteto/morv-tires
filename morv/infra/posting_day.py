@@ -23,3 +23,19 @@ def resolve(con, requested: str | None, *floors: str, today: str, error: type[Ex
     if locked and day <= locked:
         raise error("تاريخ الترحيل داخل فترة مقفلة؛ اختر يومًا في فترة مفتوحة")
     return day
+
+
+def period_differs(day: str, *documents: str) -> bool:
+    """True when the entry lands in another month than any document it corrects."""
+    return any(day[:7] != d[:7] for d in documents)
+
+
+def require_period_choice(requested: str | None, day: str, documents: tuple[str, ...], confirmed: bool,
+                          error: type[Exception] = ValueError) -> None:
+    """A posting day in another period than the original document is chosen and confirmed, never assumed."""
+    if not period_differs(day, *documents):
+        return
+    if not (requested or "").strip():
+        raise error("القيد يقع في فترة مختلفة عن المستند الأصلي؛ اختر تاريخ الترحيل صراحةً")
+    if confirmed is not True:
+        raise error("أكّد أثر القيد المحاسبي: يُحمَّل المبلغ على فترة مختلفة عن المستند الأصلي")

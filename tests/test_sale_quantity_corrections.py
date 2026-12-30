@@ -53,29 +53,42 @@ class CorrectionBase(NrvBase):
         return self.con.execute("SELECT id FROM stock_adjustment_lines WHERE adjustment_id=? AND item_id=?",
                                 (adj.id, self.big)).fetchone()[0]
 
-    def seen(self, line, adj_line):
+    def seen(self, line, adj_line, posting_date=None):
         """What the dialog read when the manager looked: the guards compare the post against it."""
-        p = sqc.preview(self.con, line, adj_line)
-        return dict(expected_amount=p.amount, expected_qty=p.qty, expected_effective_before=p.recorded_qty + p.corrected_before)
+        p = sqc.preview(self.con, line, adj_line, posting_date)
+        return dict(expected_amount=p.amount, expected_qty=p.qty, expected_effective_before=p.recorded_qty + p.corrected_before,
+                    **self.ack(p))
+
+    @staticmethod
+    def ack(p):
+        """A posting day in another month than the documents is chosen and confirmed by the manager."""
+        return dict(posting_date=p.posting_date, period_effect_confirmed=True) if p.period_differs else {}
 
     def correct(self, adj=None, by=None, line=None, **kw):
         kw.setdefault("reason", "الكمية الفعلية إطاران")
         kw.setdefault("confirmed_same_sale", True)
         line, adj_line = line or self.line, self.adj_line(adj or self.adj)
         if "expected_amount" not in kw:
-            kw.update(self.seen(line, adj_line))
+            kw = {**self.seen(line, adj_line, kw.get("posting_date")), **kw}
         return sqc.post_correction(self.con, by or self.manager, request_key=self.key("sqc"), sale_line_id=line,
                                    adjustment_line_id=adj_line, **kw)
 
     def undo(self, posted, key="rvs", **kw):
         kw.setdefault("reason", "تصحيح خاطئ")
         kw.setdefault("confirmed_wrong_link", True)
+        if "expected_effective_after" not in kw:
+            kw["expected_effective_after"] = sqc.reversal_preview(self.con, posted.id, kw.get("posting_date")).effective_after
+        if "period_effect_confirmed" not in kw:
+            p = sqc.reversal_preview(self.con, posted.id, kw.get("posting_date"))
+            if p.period_differs:
+                kw.update(posting_date=p.posting_date, period_effect_confirmed=True)
         return sqc.reverse_correction(self.con, self.manager, request_key=self.key(key), correction_id=posted.id, **kw)
 
     def seen_on(self, con, line, adj):
         line_id = con.execute("SELECT id FROM stock_adjustment_lines WHERE adjustment_id=?", (adj.id,)).fetchone()[0]
         p = sqc.preview(con, line, line_id)
-        return dict(expected_amount=p.amount, expected_qty=p.qty, expected_effective_before=p.recorded_qty + p.corrected_before)
+        return dict(expected_amount=p.amount, expected_qty=p.qty, expected_effective_before=p.recorded_qty + p.corrected_before,
+                    **self.ack(p))
 
     def statement(self):
         return income_statement.build(self.con, "2026-01-01", "2099-12-31")
@@ -637,11 +650,12 @@ class CorrectionMigrationTest(CorrectionBase):
         self.assertTrue(sqc.available(con))
         line = con.execute("SELECT id FROM sale_lines WHERE sale_id=?", (sale.id,)).fetchone()[0]
         adj_line = con.execute("SELECT id FROM stock_adjustment_lines WHERE adjustment_id=?", (adj.id,)).fetchone()[0]
-        p = sqc.preview(con, line, adj_line)
         with mock.patch.object(sqc, "_today", return_value="2026-12-30"):
+            p = sqc.preview(con, line, adj_line)
             sqc.post_correction(con, admin, request_key="mg87-sqc-00001", sale_line_id=line, adjustment_line_id=adj_line,
                                 reason="سبب", confirmed_same_sale=True, expected_amount=p.amount, expected_qty=p.qty,
-                                expected_effective_before=1)
+                                expected_effective_before=1, posting_date=p.posting_date,
+                                period_effect_confirmed=p.period_differs)
         self.assertEqual(con.execute("SELECT effective_qty FROM sale_line_quantities WHERE sale_line_id=?",
                                      (line,)).fetchone()[0], 2)
         self.assertEqual(con.execute("SELECT count(*) FROM stock_movements").fetchone()[0], before["stock_movements"].__len__())
@@ -727,6 +741,71 @@ class CorrectionPostingDayTest(CorrectionBase):
                 self.undo(posted, posting_date="2027-01-04")
             with self.assertRaisesRegex(sqc.CorrectionError, "المستقبل"):
                 self.undo(posted, posting_date="2027-01-07")
+
+    def test_a_relink_cannot_be_dated_before_the_latest_reversal_of_the_same_adjustment(self):
+        """Correction, reversal and re-correction on three different days never overlap in the books."""
+        with self.on("2027-01-03"):
+            first = self.correct(posting_date="2027-01-03", period_effect_confirmed=True)
+        with self.on("2027-01-10"):
+            self.undo(first, posting_date="2027-01-10", period_effect_confirmed=True)
+        adj_line = self.adj_line(self.adj)
+        with self.on("2027-01-12"):
+            with self.assertRaisesRegex(sqc.CorrectionError, "يسبق آخر عكس"):
+                self.correct(posting_date="2027-01-05", period_effect_confirmed=True)
+            with self.assertRaisesRegex(sqc.CorrectionError, "يسبق آخر عكس"):
+                sqc.preview(self.con, self.line, adj_line, "2027-01-09")
+            with self.assertRaises(sqlite3.DatabaseError) as raised:     # the database refuses it as well
+                self.con.execute(
+                    "INSERT INTO sale_quantity_corrections (number, request_key, payload_hash, kind, sale_id, sale_line_id,"
+                    " item_id, adjustment_id, adjustment_line_id, qty, amount, cogs_account, reason, confirmed_same_sale,"
+                    " correction_date, posting_date, journal_entry_id, user_id) SELECT 'X-1', 'raw-relink-0001', 'h', "
+                    "'correction', sale_id, sale_line_id, item_id, adjustment_id, adjustment_line_id, qty, amount, "
+                    "cogs_account, 'raw', 1, '2027-01-12', '2027-01-05', journal_entry_id, user_id "
+                    "FROM sale_quantity_corrections WHERE kind='correction'")
+            self.assertIn("يسبق آخر عكس", str(raised.exception))
+            again = self.correct(posting_date="2027-01-10", period_effect_confirmed=True)   # the reversal day itself is allowed
+        self.assertEqual(self.entry_day(again.id), "2027-01-10")
+        self.assertEqual(sale_view.get_sale(self.con, self.sale.id).lines[0].effective_qty, 2)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM sale_quantity_corrections").fetchone()[0], 3)
+
+    def test_another_period_needs_a_chosen_day_and_an_explicit_confirmation_of_the_effect(self):
+        with self.on(self.JAN):
+            seen = self.seen(self.line, self.adj_line(self.adj))
+            seen.pop("period_effect_confirmed"); seen.pop("posting_date")
+            args = dict(sale_line_id=self.line, adjustment_line_id=self.adj_line(self.adj), reason="سبب",
+                        confirmed_same_sale=True, **seen)
+            with self.assertRaisesRegex(sqc.CorrectionError, "اختر تاريخ الترحيل صراحةً"):
+                sqc.post_correction(self.con, self.manager, request_key=self.key("a"), **args)
+            with self.assertRaisesRegex(sqc.CorrectionError, "أكّد أثر القيد"):
+                sqc.post_correction(self.con, self.manager, request_key=self.key("b"), posting_date="2027-01-05", **args)
+            self.assertEqual(self.con.execute("SELECT count(*) FROM sale_quantity_corrections").fetchone()[0], 0)
+            posted = sqc.post_correction(self.con, self.manager, request_key=self.key("c"), posting_date="2026-12-31", **args)
+        with self.on("2027-01-06"):                          # the reversal is in January, the correction in December
+            with self.assertRaisesRegex(sqc.CorrectionError, "اختر تاريخ الترحيل صراحةً"):
+                sqc.reverse_correction(self.con, self.manager, request_key=self.key("d"), correction_id=posted.id,
+                                       reason="خطأ", confirmed_wrong_link=True, expected_effective_after=1)
+            with self.assertRaisesRegex(sqc.CorrectionError, "أكّد أثر القيد"):
+                sqc.reverse_correction(self.con, self.manager, request_key=self.key("e"), correction_id=posted.id,
+                                       reason="خطأ", confirmed_wrong_link=True, expected_effective_after=1,
+                                       posting_date="2027-01-06")
+        self.assertEqual(self.con.execute("SELECT count(*) FROM sale_quantity_corrections").fetchone()[0], 1)
+
+    def test_the_reversal_confirmation_must_match_the_quantity_that_remains_with_more_than_one_correction(self):
+        self.buy(self.big, 2, UNIT, "2124", "buy-cc-0001", day="2026-11-02")
+        second_adj = self.shortage(1, day="2026-12-29")
+        with self.on(self.JAN):
+            first = self.correct(posting_date="2026-12-31", period_effect_confirmed=True)
+            second = self.correct(adj=second_adj, posting_date="2026-12-31", period_effect_confirmed=True)
+        self.assertEqual(sale_view.get_sale(self.con, self.sale.id).lines[0].effective_qty, 3)
+        with self.on("2027-01-06"):
+            p = sqc.reversal_preview(self.con, first.id, "2027-01-06")
+            self.assertEqual((p.effective_now, p.effective_after), (3, 2))     # not the recorded quantity 1
+            with self.assertRaisesRegex(sqc.CorrectionError, "الكمية المتبقية بعد العكس 2"):
+                self.undo(first, expected_effective_after=1, posting_date="2027-01-06", period_effect_confirmed=True)
+            self.undo(first, expected_effective_after=2, posting_date="2027-01-06", period_effect_confirmed=True)
+        self.assertEqual(sale_view.get_sale(self.con, self.sale.id).lines[0].effective_qty, 2)
+        with self.on("2027-01-06"):
+            self.assertEqual(sqc.reversal_preview(self.con, second.id, "2027-01-06").effective_after, 1)
 
     def test_a_closed_previous_period_stops_the_correction_and_the_reversal_with_a_clear_message(self):
         with self.on(self.JAN):
