@@ -92,13 +92,13 @@ def collect(con: sqlite3.Connection, start: str, end: str, group: str) -> dict[t
         for raw, qty in con.execute(
                 f"SELECT {key_sale}, sum(CASE c.kind WHEN 'correction' THEN c.qty ELSE -c.qty END) "
                 f"FROM sale_quantity_corrections c JOIN sale_lines sl ON sl.id = c.sale_line_id "
-                f"JOIN sales s ON s.id = sl.sale_id WHERE c.correction_date BETWEEN ? AND ? GROUP BY {key_sale}",
+                f"JOIN sales s ON s.id = sl.sale_id WHERE c.posting_date BETWEEN ? AND ? GROUP BY {key_sale}",
                 (start, end)):
             slot(raw).qty += qty
         for raw, cost in con.execute(
                 f"SELECT {key_sale}, sum(CASE c.kind WHEN 'correction' THEN c.amount ELSE -c.amount END) "
                 f"FROM sale_quantity_corrections c JOIN sale_lines sl ON sl.id = c.sale_line_id "
-                f"JOIN sales s ON s.id = sl.sale_id WHERE c.correction_date BETWEEN ? AND ? GROUP BY {key_sale}",
+                f"JOIN sales s ON s.id = sl.sale_id WHERE c.posting_date BETWEEN ? AND ? GROUP BY {key_sale}",
                 (start, end)):
             slot(raw).cost += cost
     released = (" - coalesce((SELECT sum(a.writedown_released) FROM cost_allocations a WHERE a.issue_id = si.id), 0)"

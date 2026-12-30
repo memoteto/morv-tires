@@ -38,7 +38,7 @@ def net_sold(con: sqlite3.Connection, start: str, end: str) -> dict[int, int]:
     if sale_quantity_corrections.available(con):
         for item_id, qty in con.execute(
                 "SELECT c.item_id, sum(CASE c.kind WHEN 'correction' THEN c.qty ELSE -c.qty END) "
-                "FROM sale_quantity_corrections c WHERE c.correction_date BETWEEN ? AND ? GROUP BY c.item_id",
+                "FROM sale_quantity_corrections c WHERE c.posting_date BETWEEN ? AND ? GROUP BY c.item_id",
                 (start, end)):
             net[item_id] = net.get(item_id, 0) + qty
     for item_id, qty in con.execute(

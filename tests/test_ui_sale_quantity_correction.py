@@ -117,3 +117,23 @@ class SaleQuantityCorrectionUiTest(PosFixture):
 
     def _line(self):
         return self.con.execute("SELECT id FROM sale_lines").fetchone()[0]
+
+    def test_the_posting_day_is_asked_only_when_today_is_in_another_month(self):
+        from datetime import date
+        from morv.ui import sale_quantity_correction_dialog as d
+        from morv.ui.sale_quantity_correction_dialog import SaleQuantityCorrectionDialog
+        self.assertFalse(d._needs_posting_day(date.today().isoformat()))
+        self.assertTrue(d._needs_posting_day("2020-01-05"))
+        self.shortage()                                             # the fixture sale is in November 2026
+        dlg = own_widget(self, SaleQuantityCorrectionDialog(self.session, sale_view.get_sale(self.con, self.sale.id)))
+        dlg.show()
+        self.assertEqual(dlg.posting_field.isVisible(), d._needs_posting_day("2026-11-11"))
+        if dlg.posting_field.isVisible():
+            self.assertEqual(dlg.posting_day(), date.today().isoformat())
+            self.assertIn(date.today().isoformat(), dlg.entry.text())
+        dlg.reason.setText("الكمية الفعلية إطاران")
+        dlg.confirm.setChecked(True)
+        with mock.patch("morv.ui.sale_quantity_correction_dialog.ask", return_value=True):
+            dlg.save()
+        posted = self.con.execute("SELECT posting_date FROM sale_quantity_corrections").fetchone()[0]
+        self.assertEqual(posted, date.today().isoformat())

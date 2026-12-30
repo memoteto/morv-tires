@@ -2,13 +2,27 @@
 import uuid
 from dataclasses import replace
 
+from PySide6.QtCore import QDate
 from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLineEdit
 
 from morv.core.money import fmt
 from morv.core.text import ltr
 from morv.infra import sale_quantity_corrections as corrections
 from morv.ui.modal import Modal, ask
-from morv.ui.widgets import field, muted, ro_field
+from morv.ui.widgets import DateEdit, field, muted, ro_field
+
+
+def _needs_posting_day(floor: str) -> bool:
+    """The posting day is asked only when today is in another month than the dates the entry ties together."""
+    today = QDate.currentDate()
+    return (today.year(), today.month()) != (int(floor[:4]), int(floor[5:7]))
+
+
+def _set_posting_range(edit: DateEdit, floor: str) -> None:
+    edit.blockSignals(True)
+    edit.setMinimumDate(QDate.fromString(floor, "yyyy-MM-dd"))
+    edit.setDate(QDate.currentDate())
+    edit.blockSignals(False)
 
 
 class SaleQuantityCorrectionDialog(Modal):
@@ -39,6 +53,11 @@ class SaleQuantityCorrectionDialog(Modal):
         self.show_entry.toggled.connect(self.entry.setVisible)
         self.body.addWidget(self.show_entry)
         self.body.addWidget(self.entry)
+        self.posting = DateEdit()
+        self.posting_field = field("تاريخ ترحيل القيد (داخل فترة مفتوحة)", self.posting)
+        self.posting_field.setVisible(False)
+        self.body.addWidget(self.posting_field)
+        self.posting.textChanged.connect(lambda _t: self.refresh(keep_day=True))
         self.reason = QLineEdit()
         self.reason.setPlaceholderText("مثال: الكمية الفعلية إطاران بحسب أمر التسليم")
         self.reference = QLineEdit()
@@ -48,7 +67,7 @@ class SaleQuantityCorrectionDialog(Modal):
         self.body.addWidget(self.confirm)
         self.save_btn = self.add_footer("اعتماد التصحيح", self.save, "إلغاء")
         self.line.currentIndexChanged.connect(self.load_candidates)
-        self.adjustment.currentIndexChanged.connect(self.refresh)
+        self.adjustment.currentIndexChanged.connect(lambda _i: self.refresh())
         self.load_candidates()
 
     def _row(self, *widgets, stretch=(1, 1)) -> None:
@@ -63,7 +82,9 @@ class SaleQuantityCorrectionDialog(Modal):
     def load_candidates(self) -> None:
         self.adjustment.blockSignals(True)
         self.adjustment.clear()
+        self._dates = {}
         for c in corrections.candidates(self.session.con, self.line_id()):
+            self._dates[c.adjustment_line_id] = c.adjust_date
             self.adjustment.addItem(f"{c.number} · {c.adjust_date} · الكمية {c.qty}", c.adjustment_line_id)
         self.adjustment.blockSignals(False)
         self.refresh()
@@ -71,9 +92,19 @@ class SaleQuantityCorrectionDialog(Modal):
     def _show(self, widget, text: str) -> None:
         widget.findChild(QLineEdit).setText(text)
 
-    def refresh(self) -> None:
+    def posting_day(self) -> str | None:
+        return self.posting.text() if self.posting_field.isVisible() else None
+
+    def refresh(self, keep_day: bool = False) -> None:
         """Re-reads the preview and drops the manager's earlier confirmation: it applied to other figures."""
         self.confirm.setChecked(False)
+        adj_date = self._dates.get(self.adjustment.currentData())
+        if adj_date and not keep_day:
+            floor = max(self.sale.sale_date, adj_date)
+            need = _needs_posting_day(floor)
+            self.posting_field.setVisible(need)
+            if need:
+                _set_posting_range(self.posting, floor)
         for w in (self.qty_change, self.total, self.unit, self.cost):
             self._show(w, "")
         self.adjustment_info.setText("")
@@ -83,7 +114,7 @@ class SaleQuantityCorrectionDialog(Modal):
             self.notice.show_message("لا توجد تسوية جرد (عجز مرحّل غير معكوس) لهذا الصنف متاحة للربط")
             return
         try:
-            p = corrections.preview(self.session.con, self.line_id(), self.adjustment.currentData())
+            p = corrections.preview(self.session.con, self.line_id(), self.adjustment.currentData(), self.posting_day())
         except corrections.CorrectionError as e:
             self.notice.show_message(str(e))
             return
@@ -98,7 +129,7 @@ class SaleQuantityCorrectionDialog(Modal):
         self.adjustment_info.setText(f"التسوية {ltr(p.adjustment_number)} · {ltr(p.adjustment_date)} · "
                                      f"{p.adjustment_reason} · الكمية {ltr(str(p.qty))}")
         self.entry.setText(f"من حساب {ltr(p.cogs_account)} (تكلفة المبيعات) إلى حساب {ltr('5270')} (فروق الجرد) "
-                           f"بمبلغ {ltr(fmt(p.amount))}، بتاريخ اليوم. لا حركة مخزون.")
+                           f"بمبلغ {ltr(fmt(p.amount))}، بتاريخ ترحيل {ltr(p.posting_date)}. لا حركة مخزون.")
         self.save_btn.setEnabled(True)
 
     def save(self) -> None:
@@ -118,7 +149,8 @@ class SaleQuantityCorrectionDialog(Modal):
                 self.session.con, self.session.user, request_key=self.request_key, sale_line_id=self.line_id(),
                 adjustment_line_id=self.adjustment.currentData(), reason=self.reason.text(),
                 reference=self.reference.text(), confirmed_same_sale=True, expected_amount=p.amount,
-                expected_qty=p.qty, expected_effective_before=p.recorded_qty + p.corrected_before)
+                expected_qty=p.qty, expected_effective_before=p.recorded_qty + p.corrected_before,
+                posting_date=self.posting_day())
         except (corrections.CorrectionError, *corrections.STORAGE_ERRORS) as e:
             self.refresh()
             self.notice.show_message(str(e))
@@ -140,6 +172,10 @@ class SaleQuantityReversalDialog(Modal):
         self.body.addWidget(field("التصحيح", self.pick))
         self.remaining = muted("", plain=True)
         self.body.addWidget(self.remaining)
+        self.posting = DateEdit()
+        self.posting_field = field("تاريخ ترحيل القيد العكسي (داخل فترة مفتوحة)", self.posting)
+        self.posting_field.setVisible(False)
+        self.body.addWidget(self.posting_field)
         self.reason = QLineEdit()
         self.body.addWidget(field("سبب العكس *", self.reason))
         self.confirm = QCheckBox("أؤكد أن الارتباط كان خاطئًا وأن الكمية الفعلية تساوي المسجلة")
@@ -155,6 +191,9 @@ class SaleQuantityReversalDialog(Modal):
         if picked is None:
             self.remaining.setText("")
             return
+        self.posting_field.setVisible(_needs_posting_day(picked[7]))
+        if self.posting_field.isVisible():
+            _set_posting_range(self.posting, picked[7])
         line = next(ln for ln in self.sale.lines if ln.line_no == picked[3])
         self.remaining.setText(f"الكمية الفعلية للسطر الآن {ltr(str(line.effective_qty))}؛ بعد العكس "
                                f"{ltr(str(line.effective_qty - picked[4]))} (المسجلة {ltr(str(line.qty))}).")
@@ -171,7 +210,8 @@ class SaleQuantityReversalDialog(Modal):
         try:
             corrections.reverse_correction(self.session.con, self.session.user, request_key=self.request_key,
                                            correction_id=self.pick.currentData(), reason=self.reason.text(),
-                                           confirmed_wrong_link=True)
+                                           confirmed_wrong_link=True,
+                                           posting_date=self.posting.text() if self.posting_field.isVisible() else None)
         except (corrections.CorrectionError, *corrections.STORAGE_ERRORS) as e:
             self.notice.show_message(str(e))
             return

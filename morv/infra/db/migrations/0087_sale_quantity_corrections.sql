@@ -21,7 +21,8 @@ CREATE TABLE sale_quantity_corrections (
   reference          TEXT,
   confirmed_same_sale INTEGER NOT NULL CHECK (confirmed_same_sale = 1),
   confirmed_wrong_link INTEGER NOT NULL DEFAULT 0 CHECK (confirmed_wrong_link IN (0, 1)),
-  correction_date    TEXT NOT NULL CHECK (correction_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+  correction_date    TEXT NOT NULL CHECK (correction_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),  -- the day it was done
+  posting_date       TEXT NOT NULL CHECK (posting_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),  -- the day of its ledger entry
   reverses_id        INTEGER UNIQUE REFERENCES sale_quantity_corrections(id),
   journal_entry_id   INTEGER NOT NULL UNIQUE REFERENCES journal_entries(id),
   user_id            INTEGER NOT NULL REFERENCES users(id),
@@ -62,6 +63,11 @@ BEGIN
   WHERE EXISTS (SELECT 1 FROM stock_adjustments r WHERE r.reverses_id = NEW.adjustment_id);
   SELECT RAISE(ABORT, 'سطر البيع عليه مرتجع؛ لا يُصحَّح بعده')
   WHERE EXISTS (SELECT 1 FROM sale_return_lines x WHERE x.sale_line_id = NEW.sale_line_id);
+  SELECT RAISE(ABORT, 'تاريخ الترحيل سابق لتاريخ الفاتورة أو التسوية')
+  WHERE NEW.posting_date < (SELECT sale_date FROM sales WHERE id = NEW.sale_id)
+     OR NEW.posting_date < (SELECT h.adjust_date FROM stock_adjustments h WHERE h.id = NEW.adjustment_id);
+  SELECT RAISE(ABORT, 'تاريخ الترحيل لا يطابق تاريخ القيد')
+  WHERE NEW.posting_date <> (SELECT entry_date FROM journal_entries WHERE id = NEW.journal_entry_id);
   SELECT RAISE(ABORT, 'تسوية الجرد سابقة لتاريخ البيع')
   WHERE (SELECT h.adjust_date FROM stock_adjustments h WHERE h.id = NEW.adjustment_id)
         < (SELECT sale_date FROM sales WHERE id = NEW.sale_id);
@@ -80,6 +86,9 @@ BEGIN
                       AND c.sale_line_id = NEW.sale_line_id AND c.item_id = NEW.item_id
                       AND c.adjustment_id = NEW.adjustment_id AND c.adjustment_line_id = NEW.adjustment_line_id
                       AND c.qty = NEW.qty AND c.amount = NEW.amount AND c.cogs_account = NEW.cogs_account);
+  SELECT RAISE(ABORT, 'تاريخ ترحيل العكس سابق لتاريخ ترحيل التصحيح أو لا يطابق القيد')
+  WHERE NEW.posting_date < (SELECT c.posting_date FROM sale_quantity_corrections c WHERE c.id = NEW.reverses_id)
+     OR NEW.posting_date <> (SELECT entry_date FROM journal_entries WHERE id = NEW.journal_entry_id);
   SELECT RAISE(ABORT, 'سطر البيع عليه مرتجع؛ لا يُعكس التصحيح')
   WHERE EXISTS (SELECT 1 FROM sale_return_lines x WHERE x.sale_line_id = NEW.sale_line_id);
 END;
