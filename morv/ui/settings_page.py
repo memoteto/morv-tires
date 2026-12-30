@@ -876,7 +876,9 @@ class BackupTab(QWidget):
         self.stat_local[1].setText(ltr(last_ok[:16]) if last_ok else "لا نسخة بعد")
         self.model.reload()
         n = len(self.model.items)
-        self.stat_local[2].setText(f"{n} نسخة محفوظة · تلقائيًا كل 10 عمليات أو 5 دقائق")
+        last_auto = backup.auto_last(con)
+        self.stat_local[2].setText(f"{n} نسخة محفوظة · تلقائيًا كل 10 عمليات أو 5 دقائق"
+                                   + (f" · آخر تلقائية {ltr(str(last_auto.get('at', ''))[11:16])}" if last_auto else ""))
         usb = backup.usb_dir(con)
         last_usb = settings.get(con, "backup.last_usb_at", "")
         self.stat_usb[1].setText(ltr(last_usb[:16]) if last_usb else ("لم تُنسخ بعد" if usb else "غير محددة"))

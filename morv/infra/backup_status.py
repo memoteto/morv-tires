@@ -26,6 +26,10 @@ def snapshot(con) -> BackupStatus:
     if last_ok:
         lines.append(f"آخر نسخة مسجّلة: {ltr(last_ok[:16])}")
     lines.append("النسخ الخارجي: النسخة المسجّلة موجودة" if off_state == "ok" else f"النسخ الخارجي: {off_text}")
+    try:
+        lines.extend(backup.auto_summary(con))
+    except Exception:                      # noqa: BLE001 - the extra lines never decide the level
+        pass
     if level != "ok":
         if text != off_text:
             lines.append(f"السبب: {text}")

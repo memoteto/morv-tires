@@ -25,13 +25,13 @@ def due(con, now: datetime | None = None) -> str | None:
         return None
     now = now or datetime.now()
     held = backup.split_mark(settings.get(con, backup.AUTO_MARK, ""))
-    if held is None:
-        return "baseline"
-    entry, audited = backup.split_mark(backup.change_mark(con)) or held
-    ops = entry - held[0]
-    if ops <= 0 and audited <= held[1]:
-        return None                                              # Nothing changed: no copy, however long it has been
     failed = _since(settings.get(con, backup.AUTO_ATTEMPT, ""), now) if settings.get(con, backup.AUTO_ERROR, "") else None
+    if held is None:
+        return None if failed is not None and failed < INTERVAL_SECONDS else "baseline"
+    current = backup.split_mark(backup.change_mark(con)) or held
+    ops = current[0] - held[0]
+    if ops <= 0 and current[1] <= held[1] and current[2] == held[2]:
+        return None                                              # Nothing changed: no copy, however long it has been
     if failed is not None and failed < INTERVAL_SECONDS:
         return None                                              # A failed try waits out the interval
     if ops >= OPS_LIMIT:
@@ -40,26 +40,36 @@ def due(con, now: datetime | None = None) -> str | None:
     return "time" if quiet is None or quiet >= INTERVAL_SECONDS else None
 
 
-def run_if_due(con, username: str | None = None, now: datetime | None = None) -> list[str]:
-    """Takes the copy when due and records the outcome; a failure is kept in plain words, never as success."""
+def _failed(con, error: str, now: datetime) -> list[str]:
+    stamp = now.strftime(_TS)
+    backup._put_backup_status(con, backup.AUTO_ATTEMPT, stamp)
+    backup._put_backup_status(con, backup.AUTO_ERROR_AT, stamp)
+    backup._put_backup_status(con, backup.AUTO_ERROR, error)
+    log.warning("النسخة التلقائية أثناء العمل فشلت: %s", error)
+    return [f"فشلت النسخة التلقائية: {error}"]
+
+
+def run_if_due(con, username: str | None = None, now: datetime | None = None, cancel=None) -> list[str]:
+    """Takes the copy when due and records the outcome; a failure is kept in plain words, never as success.
+
+    The first run after an upgrade (no position yet) takes a real, verified copy: the position is recorded
+    only by a copy that was written and read back, never merely because the position was read.
+    """
     reason = due(con, now)
     if reason is None:
         return []
-    if reason == "baseline":                  # The startup and closing copies cover what came before
-        backup._put_backup_status(con, backup.AUTO_MARK, backup.change_mark(con))
-        return []
+    when = now or datetime.now()
     try:
-        result = backup.create_auto_backup(con, username)
+        result = backup.create_auto_backup(con, username, cancel)
+    except backup.BackupCancelled:
+        return []                              # Stopped on purpose; nothing is a failure and nothing was published
     except backup.BackupError as e:
         if str(e) == backup.AUTO_BUSY:
             return []                          # Another copy is running; the next tick looks again
-        backup._put_backup_status(con, backup.AUTO_ATTEMPT, (now or datetime.now()).strftime(_TS))
-        backup._put_backup_status(con, backup.AUTO_ERROR, str(e))
-        log.warning("النسخة التلقائية أثناء العمل فشلت: %s", e)
-        return [f"فشلت النسخة التلقائية: {e}"]
-    backup._put_backup_status(con, backup.AUTO_ERROR, "")
-    backup._put_backup_status(con, backup.AUTO_ATTEMPT, (now or datetime.now()).strftime(_TS))
-    lines = [f"نسخة تلقائية أثناء العمل ({'بعد 10 عمليات' if reason == 'ops' else 'بعد 5 دقائق'})"]
+        return _failed(con, str(e), when)
+    backup._put_backup_status(con, backup.AUTO_ATTEMPT, when.strftime(_TS))
+    names = {"ops": "بعد 10 عمليات", "time": "بعد 5 دقائق", "baseline": "نقطة البداية بعد التحديث"}
+    lines = [f"نسخة تلقائية أثناء العمل ({names[reason]})"]
     lines.extend(f"حُذفت نسخة تلقائية قديمة {p.name}" for p in backup.prune_auto())
     log.info("%s: %s", lines[0], result.path.name)
     return lines

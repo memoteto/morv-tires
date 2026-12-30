@@ -28,6 +28,7 @@ class BackupStatusTest(unittest.TestCase):
     def test_ok_state_lists_last_copy_without_reason_or_action(self):
         with patch.object(backup, "health", return_value=("ok", "x")), \
                 patch.object(backup, "off_device_state", return_value=("ok", "")), \
+                patch.object(backup, "auto_summary", return_value=[]), \
                 patch.object(backup_status.settings, "get", return_value="2026-11-30 21:05:09"):
             status = backup_status.snapshot(self.con)
         self.assertEqual(status.level, "ok")

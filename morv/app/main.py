@@ -368,7 +368,19 @@ def _run(argv, license_gate) -> int:
             info(state["window"], "الاستعادة", "مفتاح الجهاز مفقود؛ أعد ربط الجهاز أولًا من تبويب النسخ الاحتياطي", error=True)
             return
         win = state["window"]
+        if state.get("restoring"):                  # A second request while the first still runs: ignored
+            return
         if not win.confirm_leave(restore=True):     # The restart that follows would drop any unposted invoice
+            return
+        state["restoring"] = True
+        win.setEnabled(False)                       # No click or close can enter while the copy stops and the swap runs
+        win.auto_backup_timer.stop()
+        if not win.stop_auto_backup():              # A work-time copy still holds the data: nothing is swapped under it
+            win.setEnabled(True)
+            win.resume_auto_backup()
+            state["restoring"] = False
+            info(win, "الاستعادة", "نسخة تلقائية قيد الكتابة لم تتوقف بعد؛ لم تتم الاستعادة ولم يتغيّر شيء. "
+                 "أعد المحاولة بعد لحظات.", error=True)
             return
         restoring_user = win.session.user
         win.health_timer.stop()
@@ -382,7 +394,7 @@ def _run(argv, license_gate) -> int:
         except backup.RestoreRecordError as e:
             log.warning("%s", e)
             from morv.ui.widgets import info
-            info(None, "الاستعادة", str(e), error=True)
+            info(None, "الاستعادة", str(e), error=True)   # The swap happened: the program restarts below
         except Exception as e:   # noqa: BLE001 - any failure here must reach the user
             # restore_file is atomic: a failure lands before the swap, so the database stands
             log.exception("فشلت الاستعادة")
@@ -390,8 +402,11 @@ def _run(argv, license_gate) -> int:
             win.session.con = state["con"]
             from morv.ui.widgets import info
             info(None, "الاستعادة", f"لم تتم الاستعادة، والبيانات الحالية كما هي: {e}", error=True)
+            win.setEnabled(True)
             win.show()
             win.health_timer.start()
+            win.resume_auto_backup()
+            state["restoring"] = False
             state["eir"].start()
             return
         _relaunch()
@@ -416,6 +431,9 @@ def _run(argv, license_gate) -> int:
         runner = state.pop("runner", None)
         if runner is not None and isValid(runner):
             runner.wait()
+        auto = getattr(window, "_auto_job", None)        # Told to stop at closing; ends at its next safe point
+        if auto is not None and not auto.wait(30):
+            log.warning("النسخة التلقائية ما زالت تعمل عند إغلاق النافذة")
         workers.wait_all()
         dispose(window, app)
 

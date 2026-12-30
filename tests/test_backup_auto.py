@@ -1,4 +1,5 @@
 """Work-time backup: when it is due, one at a time, honest failures, retention, and a real restore."""
+import os
 import sqlite3
 import threading
 from datetime import datetime, timedelta
@@ -85,13 +86,45 @@ class DueTest(AutoBase):
         self.operate()
         self.assertEqual(backup_auto.due(self.con, NOW + timedelta(hours=2)), "time")
 
-    def test_the_first_look_only_records_where_the_books_stand(self):
+    def test_the_first_look_after_an_upgrade_takes_a_real_verified_copy_before_it_records_a_position(self):
         self.operate(20)
         settings.put(self.con, backup.AUTO_MARK, "")
         self.assertEqual(backup_auto.due(self.con, NOW), "baseline")
-        self.assertEqual(self.run_at(10), [])
-        self.assertEqual(autos(), [])
+        lines = self.run_at(10)
+        self.assertIn("نقطة البداية", lines[0])
+        (made,) = autos()
+        self.assertTrue(vault.opens_with(made, backup.device_dek(self.con)))     # written and read back whole
+        self.assertEqual(backup.auto_last(self.con)["file"], made.name)
         self.assertIsNone(backup_auto.due(self.con, NOW + timedelta(hours=1)))
+
+    def test_a_failed_baseline_copy_never_records_a_position_and_is_retried_after_the_interval(self):
+        self.operate(5)
+        settings.put(self.con, backup.AUTO_MARK, "")
+        with mock.patch.object(backup, "_write_backup", side_effect=OSError("broken")):
+            lines = self.run_at(5)
+        self.assertIn("فشلت النسخة التلقائية", lines[0])
+        self.assertEqual(settings.get(self.con, backup.AUTO_MARK, ""), "")       # not treated as saved
+        self.assertEqual(backup.health(self.con)[0], "danger")
+        self.assertIsNone(backup_auto.due(self.con, NOW + timedelta(seconds=100)))
+        self.assertEqual(backup_auto.due(self.con, NOW + timedelta(seconds=400)), "baseline")
+        self.assertIn("نقطة البداية", self.run_at(400)[0])
+        self.assertEqual(settings.get(self.con, backup.AUTO_ERROR, ""), "")
+
+    def test_a_saved_draft_edit_counts_even_without_an_entry_or_an_audit_row(self):
+        con = self.con
+        con.execute("INSERT INTO document_drafts (request_key, kind, owner_id, title, payload) "
+                    "VALUES ('draft-key-0001', 'sale', ?, 'فاتورة', '{}')", (self.admin.id,))
+        mark = backup.change_mark(con)
+        settings.put(con, backup.AUTO_MARK, mark)
+        self.assertIsNone(backup_auto.due(con, NOW + timedelta(hours=1)))
+        con.execute("UPDATE document_drafts SET payload='{\"lines\": [1]}', version=version+1")
+        self.assertNotEqual(backup.change_mark(con), mark)
+        self.assertEqual(backup_auto.due(con, NOW + timedelta(seconds=400)), "time")       # five quiet minutes
+        self.assertEqual(backup_auto.due(con, NOW + timedelta(seconds=5)), None)           # but no sooner
+        self.assertIn("5 دقائق", self.run_at(400)[0])
+        self.assertIsNone(backup_auto.due(con, NOW + timedelta(hours=2)))                  # no repeat without changes
+        con.execute("DELETE FROM document_drafts")                                          # a discarded draft is a change
+        self.assertIsNotNone(backup_auto.due(con, NOW + timedelta(hours=2)))
 
     def test_no_encryption_no_automatic_copy(self):
         settings.put(self.con, "backup.keyring", "")
@@ -241,3 +274,170 @@ class RestoreTest(AutoBase):
             self.assertEqual(copy.execute("SELECT coalesce(sum(debit) - sum(credit), 0) FROM journal_lines").fetchone()[0], 0)
         finally:
             copy.close()
+
+
+class LastCopyRecordTest(AutoBase):
+    def test_the_last_good_copy_is_recorded_with_name_size_hash_and_verification(self):
+        self.operate(10)
+        self.run_at(5)
+        (made,) = autos()
+        record = backup.auto_last(self.con)
+        self.assertEqual((record["file"], record["size"], record["verified"]), (made.name, made.stat().st_size, True))
+        self.assertEqual(record["sha256"], backup._sha256(made))
+        lines = backup.auto_summary(self.con)
+        self.assertIn(made.name, lines[0])
+        self.assertEqual(len(lines), 1)                                   # no failed try to show
+
+    def test_a_failed_try_is_kept_apart_from_the_last_success_and_a_new_success_clears_the_alert(self):
+        self.operate(10)
+        self.run_at(5)
+        good = backup.auto_last(self.con)
+        self.operate(10)
+        with mock.patch.object(backup, "_write_backup", side_effect=OSError("broken")):
+            self.run_at(100)
+        self.assertEqual(backup.auto_last(self.con), good)                # the success is still on record
+        lines = backup.auto_summary(self.con)
+        self.assertEqual(len(lines), 2)
+        self.assertIn("آخر محاولة فاشلة", lines[1])
+        self.assertIn("broken", lines[1])
+        self.assertEqual(backup.health(self.con)[0], "danger")
+        self.run_at(500)                                                  # the next try works
+        self.assertEqual(settings.get(self.con, backup.AUTO_ERROR, ""), "")
+        self.assertEqual(settings.get(self.con, backup.AUTO_ERROR_AT, ""), "")
+        self.assertNotEqual(backup.auto_last(self.con)["file"], good["file"])
+        self.assertEqual(len(backup.auto_summary(self.con)), 1)
+        self.assertNotEqual(backup.health(self.con)[1][:6], "فشلت آ")
+
+    def test_an_older_daily_backup_never_makes_the_status_look_fine_while_the_newest_auto_copy_is_gone_or_bad(self):
+        self.operate(10)
+        self.run_at(5)
+        settings.put(self.con, "backup.last_ok_at", datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+        backup.create_backup(self.con, "daily")                           # a fresh, healthy daily exists
+        self.assertNotEqual(backup.health(self.con)[0], "danger")
+        (made,) = autos()
+        made.write_bytes(b"not a vault")                                   # the newest auto copy is damaged
+        level, text = backup.health(self.con)
+        self.assertEqual(level, "danger")
+        self.assertIn(made.name, text)
+        made.unlink()                                                      # or gone
+        level, text = backup.health(self.con)
+        self.assertEqual(level, "danger")
+        self.assertIn("مفقودة", text)
+
+
+class NewestRestorableTest(AutoBase):
+    def _with_auto(self):
+        self.operate(10)
+        self.run_at(5)
+        (made,) = autos()
+        return made
+
+    def test_the_flash_copy_and_the_restore_test_take_the_newest_valid_copy_auto_included(self):
+        auto = self._with_auto()
+        usb = self.dir / "usb"
+        usb.mkdir()
+        backup.set_usb_dir(self.con, self.admin, str(usb))
+        self.assertEqual(backup.newest_restorable(self.con).path, auto)
+        result = backup.copy_to_usb(self.con, "admin")
+        self.assertEqual(result.path.name, auto.name)
+        self.assertTrue(vault.opens_with(usb / auto.name, backup.device_dek(self.con)))
+        target, where = backup._test_target(self.con)
+        self.assertEqual((target.path.name, where), (auto.name, "الفلاشة"))
+        self.assertTrue(backup.restore_test(self.con, target.path).ok)
+
+    def test_a_damaged_newest_auto_copy_is_skipped_for_the_newest_one_that_opens(self):
+        auto = self._with_auto()
+        daily = next(b for b in backup.list_backups() if b.kind == "daily")
+        auto.write_bytes(auto.read_bytes()[:40])                           # cut short: header only, no body
+        self.assertEqual(backup.newest_restorable(self.con).path, daily.path)
+
+    def test_manual_retention_is_unchanged_by_choosing_among_all_kinds(self):
+        self._with_auto()
+        for _ in range(7):
+            backup.create_backup(self.con, "manual")
+        before = sorted(p.name for p in backup.paths.backups_dir().glob("*_manual.mtb"))
+        backup.newest_restorable(self.con)
+        backup.prune_auto()
+        self.assertEqual(sorted(p.name for p in backup.paths.backups_dir().glob("*_manual.mtb")), before)
+
+
+class CancelAndRestoreTest(AutoBase):
+    """A work-time copy never outlives a restore, a logout or a close: it is stopped, waited for, and leaves nothing."""
+
+    def _held_seal(self, inside, release):
+        real = vault.seal
+
+        def slow(*args, **kw):
+            inside.set()
+            release.wait(20)
+            return real(*args, **kw)
+
+        return mock.patch.object(backup.vault, "seal", side_effect=slow)
+
+    def test_a_cancel_before_anything_is_published_leaves_no_file_and_no_failure(self):
+        self.operate(10)
+        stop = threading.Event()
+        stop.set()
+        self.assertEqual(backup_auto.run_if_due(self.con, "admin", NOW + timedelta(seconds=5), cancel=stop), [])
+        self.assertEqual(autos(), [])
+        self.assertEqual(settings.get(self.con, backup.AUTO_ERROR, ""), "")
+        self.assertEqual([p for p in backup.paths.backups_dir().iterdir() if "snapshot" in p.name or ".part" in p.name], [])
+
+    def test_the_job_stops_at_its_next_safe_point_and_a_late_one_is_reported_not_killed(self):
+        from morv.infra.backup_job import AutoBackup
+        self.operate(10)
+        inside, release = threading.Event(), threading.Event()
+        with self._held_seal(inside, release):
+            job = AutoBackup("admin")
+            job.start()
+            self.assertTrue(inside.wait(20))
+            self.assertTrue(job.running)
+            self.assertFalse(job.stop(0.2))                       # still inside the write: told, not killed
+            release.set()
+            self.assertTrue(job.wait(20))
+        self.assertTrue(job.cancelled)
+        self.assertIsNone(job.error)
+        self.assertEqual(autos(), [])                              # past the seal it saw the stop and published nothing
+        self.assertEqual([p for p in backup.paths.backups_dir().iterdir() if "snapshot" in p.name or ".part" in p.name], [])
+
+    def test_a_real_restore_while_a_copy_runs_loses_nothing_and_leaves_no_connection_to_the_old_data(self):
+        from morv.infra.backup_job import AutoBackup
+        from morv.infra.db.bootstrap import open_main_db
+        db = self.dir / "morv_tires.db"
+        daily = next(b for b in backup.list_backups() if b.kind == "daily")
+        before = self.con.execute("SELECT count(*) FROM journal_entries").fetchone()[0]
+        self.operate(10)
+        inside, release = threading.Event(), threading.Event()
+        with self._held_seal(inside, release):
+            job = AutoBackup("admin")
+            job.start()
+            self.assertTrue(inside.wait(20))
+            job.cancel()
+            release.set()
+            self.assertTrue(job.wait(20))
+        self.con.close()
+        if hasattr(os, "listdir") and os.path.isdir("/proc/self/fd"):
+            held = [os.readlink(f"/proc/self/fd/{fd}") for fd in os.listdir("/proc/self/fd")
+                    if os.path.exists(f"/proc/self/fd/{fd}")]
+            self.assertEqual([h for h in held if h.startswith(str(db))], [])       # nothing still holds the old file
+        safety = backup.restore_file(db, daily.path, secret=PW, by=self.admin)
+        self.assertIsNotNone(safety)                                               # the 10 operations are kept apart
+        self.con = open_main_db(db)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM journal_entries").fetchone()[0], before)
+        copy = sqlite3.connect(safety) if str(safety).endswith(".db") else None
+        if copy is not None:
+            self.assertEqual(copy.execute("SELECT count(*) FROM journal_entries").fetchone()[0], before + 10)
+            copy.close()
+        self.assertEqual(autos(), [])
+        self.assertEqual([p for p in backup.paths.backups_dir().iterdir() if "snapshot" in p.name or ".part" in p.name], [])
+        self.assertTrue(backup.verify_db_file(db)[0])
+
+    def test_a_connection_that_cannot_open_or_a_status_that_cannot_be_written_reaches_the_caller(self):
+        from morv.infra.backup_job import AutoBackup
+        with mock.patch("morv.infra.backup_job.open_db", side_effect=sqlite3.OperationalError("unable to open")):
+            job = AutoBackup("admin")
+            job.start()
+            self.assertTrue(job.wait(20))
+        self.assertIn("unable to open", job.error)
+        self.assertIn("تعذّرت النسخة التلقائية", job.lines[0])
+        self.assertFalse(job.cancelled)
