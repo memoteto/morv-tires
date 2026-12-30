@@ -77,20 +77,27 @@ class WindowAutoBackupTest(test_ui_phase1._Base):
     def test_an_unrecorded_failure_shows_on_the_indicator_once_and_clears_with_the_next_success(self):
         w = self._window()
         self._operate(10)
+        w.auto_backup_timer.start()
         with mock.patch("morv.infra.backup_job.open_db", side_effect=OSError("cannot open")):
             w.auto_backup_tick()
             self.assertTrue(w._auto_job.wait(30))
             w._poll_auto_backup()
-        self.assertIn("cannot open", w._auto_failure)
+        self.assertIn("cannot open", settings.get(self.con, backup.AUTO_ERROR, ""))   # in the data, not only in memory
+        self.assertEqual(w._auto_failure, "")
         tip = w.backup_led.toolTip()
+        self.assertTrue(tip.splitlines()[0].endswith("يوجد خلل"))                  # the first line agrees with the LED
+        self.assertEqual(sum("cannot open" in line for line in tip.splitlines()), 1)   # and the reason is told once
         self.assertIn("cannot open", tip)
         w._poll_auto_backup()
         self.assertEqual(w.backup_led.toolTip(), tip)                # nothing is stacked or repeated
-        w.auto_backup_tick()                                          # the connection works again: a real copy
+        w._auto_retry_after = 0.0                                     # (after its wait) the connection works again
+        settings.put(self.con, backup.AUTO_ATTEMPT, "2020-01-01 00:00:00")
+        w.auto_backup_tick()                                          # a real copy
         self.assertTrue(w._auto_job.wait(30))
         w._poll_auto_backup()
         self.assertEqual(w._auto_failure, "")
         self.assertNotIn("cannot open", w.backup_led.toolTip())
+        w.auto_backup_timer.stop()
 
     def test_closing_and_a_second_close_are_not_stacked_and_the_copy_is_stopped_first(self):
         w = self._window()
@@ -117,4 +124,27 @@ class WindowAutoBackupTest(test_ui_phase1._Base):
         self.assertTrue(w.auto_backup_timer.isActive())
         w._auto_job = mock.Mock(running=False)
         self.assertTrue(w.stop_auto_backup())
+        w.auto_backup_timer.stop()
+
+    def test_a_job_that_ended_in_an_error_is_not_restarted_at_every_tick(self):
+        from morv.ui import shell
+        w = self._window()
+        self._operate(10)
+        w.auto_backup_timer.start()
+        with mock.patch("morv.infra.backup_job.open_db", side_effect=OSError("unable to open")):
+            w.auto_backup_tick()
+            self.assertTrue(w._auto_job.wait(20))
+        w._poll_auto_backup()
+        self.assertTrue(settings.get(self.con, backup.AUTO_ERROR, ""))
+        with mock.patch.object(shell, "AutoBackup") as job:
+            w.auto_backup_tick()
+            w.auto_backup_tick()
+        job.assert_not_called()                                   # it waits out AUTO_ERROR_WAIT_SECONDS
+        w.auto_backup_timer.stop()
+        w._auto_retry_after = 0.0
+        settings.put(self.con, backup.AUTO_ATTEMPT, "2020-01-01 00:00:00")
+        w.auto_backup_timer.start()
+        with mock.patch.object(shell, "AutoBackup") as job:
+            w.auto_backup_tick()
+        job.assert_called_once()
         w.auto_backup_timer.stop()

@@ -31,7 +31,8 @@ def snapshot(con) -> BackupStatus:
     except Exception:                      # noqa: BLE001 - the extra lines never decide the level
         pass
     if level != "ok":
-        if text != off_text:
+        shown = settings.get(con, backup.AUTO_ERROR, "")                      # already told by the failed-try line
+        if text != off_text and not (shown and shown in text):
             lines.append(f"السبب: {text}")
         lines.append(f"الإجراء المطلوب: {ACTION_TEXT}")
     return BackupStatus(level, tuple(lines))

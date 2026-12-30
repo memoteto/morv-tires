@@ -31,7 +31,10 @@ def due(con, now: datetime | None = None) -> str | None:
     current = backup.split_mark(backup.change_mark(con)) or held
     ops = current[0] - held[0]
     if ops <= 0 and current[1] <= held[1] and current[2] == held[2]:
-        return None                                              # Nothing changed: no copy, however long it has been
+        # Nothing changed: no copy, however long it has been, unless the newest copy is missing or damaged
+        if backup.auto_state(con)[0] != "danger" or (failed is not None and failed < INTERVAL_SECONDS):
+            return None
+        return "time"
     if failed is not None and failed < INTERVAL_SECONDS:
         return None                                              # A failed try waits out the interval
     if ops >= OPS_LIMIT:
@@ -40,7 +43,9 @@ def due(con, now: datetime | None = None) -> str | None:
     return "time" if quiet is None or quiet >= INTERVAL_SECONDS else None
 
 
-def _failed(con, error: str, now: datetime) -> list[str]:
+def record_failure(con, error: str, now: datetime | None = None) -> list[str]:
+    """Keeps a failed try in the data (time and reason), apart from the last good copy."""
+    now = now or datetime.now()
     stamp = now.strftime(_TS)
     backup._put_backup_status(con, backup.AUTO_ATTEMPT, stamp)
     backup._put_backup_status(con, backup.AUTO_ERROR_AT, stamp)
@@ -66,7 +71,7 @@ def run_if_due(con, username: str | None = None, now: datetime | None = None, ca
     except backup.BackupError as e:
         if str(e) == backup.AUTO_BUSY:
             return []                          # Another copy is running; the next tick looks again
-        return _failed(con, str(e), when)
+        return record_failure(con, str(e), when)
     backup._put_backup_status(con, backup.AUTO_ATTEMPT, when.strftime(_TS))
     names = {"ops": "بعد 10 عمليات", "time": "بعد 5 دقائق", "baseline": "نقطة البداية بعد التحديث"}
     lines = [f"نسخة تلقائية أثناء العمل ({names[reason]})"]

@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
 from morv.core import security
 from morv.core.money import MoneyError, fmt, parse_money
 from morv.core.text import ltr
-from morv.infra import backup, settings, users, vault
+from morv.infra import backup, backup_auto, settings, users, vault
 from morv.ui import theme, tokens
 from morv.ui.adaptive_layout import AdaptiveCards, AdaptiveFields, AdaptiveTableColumns, PageFrame
 from morv.ui.table_model import TupleModel
@@ -877,7 +877,8 @@ class BackupTab(QWidget):
         self.model.reload()
         n = len(self.model.items)
         last_auto = backup.auto_last(con)
-        self.stat_local[2].setText(f"{n} نسخة محفوظة · تلقائيًا كل 10 عمليات أو 5 دقائق"
+        self.stat_local[2].setText(f"عدد النسخ: {n} · تلقائيًا كل {backup_auto.OPS_LIMIT} عمليات أو "
+                                   f"{backup_auto.INTERVAL_SECONDS // 60} دقائق"
                                    + (f" · آخر تلقائية {ltr(str(last_auto.get('at', ''))[11:16])}" if last_auto else ""))
         usb = backup.usb_dir(con)
         last_usb = settings.get(con, "backup.last_usb_at", "")

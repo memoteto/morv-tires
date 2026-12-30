@@ -7,7 +7,6 @@ from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QListWidget,
                                QListWidgetItem, QMainWindow, QStackedWidget, QToolButton,
                                QVBoxLayout, QWidget)
 
-
 from morv import APP_NAME, VERSION
 from morv.core import security
 from morv.infra import backup, backup_auto, backup_status, business_alerts, dashboard_view, global_search, settings
@@ -34,6 +33,7 @@ from morv.ui.reports_page import CUSTOM, ReportsPage
 from morv.ui.treasury_page import TreasuryPage
 from morv.ui.widgets import confirm_discard_invoice
 
+AUTO_ERROR_WAIT_SECONDS = 300     # A copy that ended in an error is tried again only after this long
 AUTO_BACKUP_TICK_MS = 30_000     # How often the window asks whether a work-time backup is due
 SIDE_WIDE = 244     # sidebar width when open
 SIDE_NARROW = 72    # sidebar width when collapsed to icons
@@ -115,6 +115,7 @@ class MainWindow(QMainWindow):
         self._refresh_icons()
         self._shortcuts()
         self._auto_job = None
+        self._auto_retry_after = 0.0
         self._auto_failure = ""          # A failure the data could not record; shown on the indicator until a copy works
         self._closing = False
         self.refresh_health()
@@ -281,7 +282,8 @@ class MainWindow(QMainWindow):
         status = backup_status.snapshot(self.con)
         lines = status.lines
         if self._auto_failure:                  # Shown on the indicator only: no dialog, so the cashier is not nagged
-            lines = (*lines, f"آخر محاولة نسخ تلقائي لم تُسجَّل: {self._auto_failure}")
+            head = f"حالة النسخ الاحتياطي: {backup_status.LEVEL_TEXT['danger']}"
+            lines = (head, *lines[1:], f"آخر محاولة نسخ تلقائي فشلت: {self._auto_failure}")
             status = backup_status.BackupStatus("danger", lines)
         if not business_alerts.allowed(self.con, self.session.user, "backup"):
             lines = tuple(line for line in lines if not line.startswith("الإجراء المطلوب"))
@@ -451,6 +453,8 @@ class MainWindow(QMainWindow):
             return
         if self._closing or self.session.readonly:
             return
+        if time.monotonic() < self._auto_retry_after:       # A job that ended in an error is not restarted at once
+            return
         try:
             if backup_auto.due(self.con) is None:
                 return
@@ -464,14 +468,21 @@ class MainWindow(QMainWindow):
     def _poll_auto_backup(self) -> None:
         """Waits for the copy without blocking: the indicator is refreshed once, when it ends."""
         job = self._auto_job
-        if job is None or self._closing:
-            return
+        if job is None or self._closing or not self.auto_backup_timer.isActive():
+            return                              # Stopped for a restore or closing: the connection may be gone
         if job.running:
             QTimer.singleShot(1000, self._poll_auto_backup)
             return
         if job.cancelled:
             return
         self._auto_failure = job.error or ""
+        if job.error:
+            self._auto_retry_after = time.monotonic() + AUTO_ERROR_WAIT_SECONDS
+            try:                                # In the data too, so the settings card and a restart show it as well
+                backup_auto.record_failure(self.con, job.error)
+                self._auto_failure = ""
+            except Exception:                   # noqa: BLE001 - the indicator still shows it from memory
+                log.warning("تعذّر تسجيل فشل النسخة التلقائية في البيانات", exc_info=True)
         self.refresh_health()
 
     def stop_auto_backup(self, limit: float | None = None) -> bool:

@@ -285,7 +285,7 @@ class LastCopyRecordTest(AutoBase):
         self.assertEqual((record["file"], record["size"], record["verified"]), (made.name, made.stat().st_size, True))
         self.assertEqual(record["sha256"], backup._sha256(made))
         lines = backup.auto_summary(self.con)
-        self.assertIn(made.name, lines[0])
+        self.assertIn(record["at"][:16], lines[0])
         self.assertEqual(len(lines), 1)                                   # no failed try to show
 
     def test_a_failed_try_is_kept_apart_from_the_last_success_and_a_new_success_clears_the_alert(self):
@@ -417,8 +417,12 @@ class CancelAndRestoreTest(AutoBase):
             self.assertTrue(job.wait(20))
         self.con.close()
         if hasattr(os, "listdir") and os.path.isdir("/proc/self/fd"):
-            held = [os.readlink(f"/proc/self/fd/{fd}") for fd in os.listdir("/proc/self/fd")
-                    if os.path.exists(f"/proc/self/fd/{fd}")]
+            held = []
+            for fd in os.listdir("/proc/self/fd"):
+                try:
+                    held.append(os.readlink(f"/proc/self/fd/{fd}"))
+                except OSError:                      # a descriptor closed meanwhile (the listing itself, another thread)
+                    continue
             self.assertEqual([h for h in held if h.startswith(str(db))], [])       # nothing still holds the old file
         safety = backup.restore_file(db, daily.path, secret=PW, by=self.admin)
         self.assertIsNotNone(safety)                                               # the 10 operations are kept apart
@@ -441,3 +445,124 @@ class CancelAndRestoreTest(AutoBase):
         self.assertIn("unable to open", job.error)
         self.assertIn("تعذّرت النسخة التلقائية", job.lines[0])
         self.assertFalse(job.cancelled)
+
+
+class WholeCopyTest(AutoBase):
+    """The recorded SHA-256 proves the newest work-time copy is whole, once per file state and not on every look."""
+
+    def _auto(self):
+        self.operate(10)
+        self.run_at(5)
+        (made,) = autos()
+        return made
+
+    def test_a_damaged_body_with_the_same_size_and_header_is_found_and_never_shown_as_whole(self):
+        made = self._auto()
+        self.assertEqual(backup.auto_state(self.con), ("ok", ""))
+        raw = bytearray(made.read_bytes())
+        raw[len(raw) // 2] ^= 0xFF                                         # one byte inside the body; size and header stay
+        made.write_bytes(bytes(raw))
+        self.assertEqual(made.stat().st_size, backup.auto_last(self.con)["size"])
+        level, text = backup.auto_state(self.con)
+        self.assertEqual(level, "danger")
+        self.assertIn(made.name, text)
+        self.assertEqual(backup.health(self.con)[0], "danger")
+
+    def test_a_flip_that_keeps_even_the_modification_time_is_found_at_the_next_recheck(self):
+        made = self._auto()
+        self.assertEqual(backup.auto_state(self.con), ("ok", ""))
+        stamp = made.stat().st_mtime_ns
+        raw = bytearray(made.read_bytes())
+        raw[len(raw) // 2] ^= 0xFF
+        made.write_bytes(bytes(raw))
+        os.utime(made, ns=(stamp, stamp))                                  # silent bit-rot: nothing but the bytes changed
+        real = backup.time.monotonic
+        with mock.patch.object(backup.time, "monotonic", side_effect=lambda: real() + backup.RECHECK_SECONDS + 1):
+            self.assertEqual(backup.auto_state(self.con)[0], "danger")
+
+    def test_the_hash_is_read_once_for_an_unchanged_file_not_on_every_look(self):
+        made = self._auto()
+        backup._proven.clear()
+        with mock.patch.object(backup, "_sha256", wraps=backup._sha256) as hashed:
+            for _ in range(5):
+                self.assertEqual(backup.auto_state(self.con), ("ok", ""))
+        self.assertEqual(hashed.call_count, 1)
+        self.assertTrue(made.exists())
+
+    def test_a_copy_that_is_not_the_recorded_one_is_read_whole_with_the_key(self):
+        self._auto()
+        settings.put(self.con, backup.AUTO_LAST, "")                       # no record: the full read decides
+        backup._proven.clear()
+        newest = next(b for b in backup.list_backups() if b.kind == backup.AUTO)
+        raw = bytearray(newest.path.read_bytes())
+        raw[len(raw) // 2] ^= 0xFF
+        newest.path.write_bytes(bytes(raw))
+        self.assertEqual(backup.auto_state(self.con)[0], "danger")
+
+    def test_a_damaged_newest_copy_is_replaced_by_a_new_one_without_any_new_work(self):
+        made = self._auto()
+        raw = bytearray(made.read_bytes())
+        raw[len(raw) // 2] ^= 0xFF
+        made.write_bytes(bytes(raw))
+        self.assertEqual(backup_auto.due(self.con, NOW + timedelta(seconds=60)), "time")
+        self.run_at(60)
+        self.assertEqual(backup.auto_state(self.con), ("ok", ""))
+
+
+class BackgroundLifecycleTest(AutoBase):
+    """A slow or late copy blocks a new session, a second copy and any swap of the data until it has really ended."""
+
+    def _held_seal(self, inside, release):
+        real = vault.seal
+
+        def slow(*args, **kw):
+            inside.set()
+            release.wait(30)
+            return real(*args, **kw)
+
+        return mock.patch.object(backup.vault, "seal", side_effect=slow)
+
+    def test_a_slow_copy_outlives_the_wait_and_nothing_is_restored_or_started_beside_it(self):
+        from morv.infra import backup_job
+        db = self.dir / "morv_tires.db"
+        daily = next(b for b in backup.list_backups() if b.kind == "daily")
+        self.operate(10)
+        inside, release = threading.Event(), threading.Event()
+        with self._held_seal(inside, release):
+            job = backup_job.AutoBackup("admin")
+            job.start()
+            self.assertTrue(inside.wait(20))
+            self.assertTrue(backup.background_running())
+            self.assertFalse(backup_job.stop_all_background(0.2))           # the wait ran out; the copy still lives
+            self.assertTrue(backup.background_running())                    # so no new session may start
+            with self.assertRaisesRegex(backup.BackupError, backup.COPY_RUNNING):
+                backup.restore_file(db, daily.path, secret=PW, by=self.admin)   # and nothing is swapped under it
+            with self.assertRaisesRegex(backup.BackupError, backup.AUTO_BUSY):
+                backup.create_auto_backup(self.con)                          # nor a second copy
+            release.set()
+            self.assertTrue(backup_job.stop_all_background(20))             # it reached its safe point and ended
+        self.assertFalse(backup.background_running())
+        self.assertEqual(autos(), [])                                       # stopped before publishing: no half copy
+        self.assertEqual([p for p in backup.paths.backups_dir().iterdir() if "snapshot" in p.name or ".part" in p.name], [])
+        self.assertIsNone(job.error)
+        self.con.close()
+        self.assertIsNotNone(backup.restore_file(db, daily.path, secret=PW, by=self.admin))   # now it may
+
+    def test_logout_then_login_then_restore_after_a_late_copy(self):
+        from morv.infra import backup_job
+        self.operate(10)
+        inside, release = threading.Event(), threading.Event()
+        with self._held_seal(inside, release):
+            first = backup_job.AutoBackup("admin")
+            first.start()
+            self.assertTrue(inside.wait(20))
+            self.assertFalse(backup_job.stop_all_background(0.1))           # logout's wait timed out
+            self.assertTrue(backup.background_running())                    # the login gate keeps closed
+            threading.Timer(0.3, release.set).start()
+            self.assertTrue(backup.wait_background(20))                     # the gate's polling sees it end
+        self.assertFalse(backup.background_running())
+        second = backup_job.AutoBackup("admin")                             # the new session may now start its own
+        second.start()
+        self.assertTrue(second.wait(30))
+        self.assertTrue(second.stop(1))
+        self.assertIsNone(second.error)
