@@ -45,17 +45,22 @@ class ExpenseReclassifyDialog(Modal):
         self.body.addWidget(field("سبب إعادة التصنيف *", self.reason))
         self.confirm = QCheckBox("أؤكد الحساب والمبلغ بعد المعاينة")
         self.body.addWidget(self.confirm)
+        self.period_confirm = QCheckBox("")
+        self.period_confirm.setVisible(False)
+        self.body.addWidget(self.period_confirm)
         self.save_btn = self.add_footer("اعتماد إعادة التصنيف", self.save, "إلغاء")
         self.target.currentIndexChanged.connect(lambda _i: self.refresh())
         self._floor = None
         self.refresh()
 
     def posting_day(self) -> str | None:
-        return self.posting.text() if self.posting_field.isVisible() else None
+        return self.posting.text() if not self.posting_field.isHidden() else None
 
     def refresh(self, keep_day: bool = False) -> None:
         """Re-reads the preview and drops the confirmation: it applied to other figures."""
         self.confirm.setChecked(False)
+        self.period_confirm.setChecked(False)
+        self.period_confirm.setVisible(False)
         for w in (self.before, self.after):
             w.findChild(QLineEdit).setText("")
         self.save_btn.setEnabled(False)
@@ -79,6 +84,10 @@ class ExpenseReclassifyDialog(Modal):
         self.info.setText(f"{ltr(p.movement_number)} · {ltr(p.movement_date)} · {p.memo}")
         self.before.findChild(QLineEdit).setText(f"{p.from_account} {p.from_name} · {fmt(p.amount)}")
         self.after.findChild(QLineEdit).setText(f"{p.to_account} {p.to_name} · {fmt(p.amount)}")
+        self.period_confirm.setVisible(p.period_differs)
+        if p.period_differs:
+            self.period_confirm.setText(f"أؤكد أن القيد يقع في فترة {ltr(p.posting_date[:7])} المختلفة عن فترة "
+                                        f"المصروف {ltr(p.movement_date[:7])}")
         self.save_btn.setEnabled(True)
 
     def save(self) -> None:
@@ -89,6 +98,9 @@ class ExpenseReclassifyDialog(Modal):
             self.notice.show_message("أكّد الحساب والمبلغ")
             return
         p = self._preview
+        if p.period_differs and not self.period_confirm.isChecked():
+            self.notice.show_message("أكّد أثر القيد على الفترة المحاسبية")
+            return
         if not ask(self, "تأكيد إعادة التصنيف", f"سيُنقل {ltr(fmt(p.amount))} من {p.from_name} إلى {p.to_name} "
                                                 "بقيد مستقل، ولا يُعدَّل المستند الأصلي. متابعة؟"):
             return
@@ -97,7 +109,8 @@ class ExpenseReclassifyDialog(Modal):
             reclass.post_reclassification(
                 self.session.con, self.session.user, request_key=self.request_key, movement_id=self.movement_id,
                 to_account=p.to_account, reason=self.reason.text(), expected_from=p.from_account,
-                expected_amount=p.amount, confirmed=True, posting_date=self.posting_day())
+                expected_amount=p.amount, confirmed=True, posting_date=self.posting_day(),
+                period_effect_confirmed=self.period_confirm.isChecked())
         except (reclass.ReclassError, *reclass.STORAGE_ERRORS) as e:
             self.refresh()
             self.notice.show_message(str(e))
@@ -118,27 +131,63 @@ class ExpenseReclassifyReverseDialog(Modal):
                                   plain=True))
         self.posting = DateEdit()
         self.posting_field = field("تاريخ ترحيل القيد العكسي (داخل فترة مفتوحة)", self.posting)
-        self.posting_field.setVisible(bool(live) and needs_posting_day(self.floor))
-        if self.posting_field.isVisible():
-            set_posting_range(self.posting, self.floor)
+        self.movement_date = reclass.movement_day(session.con, movement_id)
+        self.posting_field.setVisible(bool(live) and needs_posting_day(self.floor, self.movement_date))
+        if not self.posting_field.isHidden():
+            set_posting_range(self.posting, max(self.floor, self.movement_date))
         self.body.addWidget(self.posting_field)
+        self.posting.textChanged.connect(lambda _t: self.refresh())
         self.reason = QLineEdit()
         self.body.addWidget(field("سبب العكس *", self.reason))
-        self.add_footer("عكس إعادة التصنيف", self.save, "إلغاء")
+        self.period_confirm = QCheckBox("")
+        self.period_confirm.setVisible(False)
+        self.body.addWidget(self.period_confirm)
+        self.save_btn = self.add_footer("عكس إعادة التصنيف", self.save, "إلغاء")
+        self._preview = None
+        self.refresh()
 
-    def save(self) -> None:
+    def posting_day(self) -> str | None:
+        return self.posting.text() if not self.posting_field.isHidden() else None
+
+    def refresh(self) -> None:
+        """Re-reads the day the reversal would post; a changed date drops the period confirmation."""
+        self.period_confirm.setChecked(False)
+        self.period_confirm.setVisible(False)
+        self._preview = None
+        self.save_btn.setEnabled(False)
         if self.reclass_id is None:
             self.notice.show_message("لا إعادة تصنيف فعّالة")
+            return
+        try:
+            p = reclass.reversal_preview(self.session.con, self.reclass_id, self.posting_day())
+        except reclass.ReclassError as e:
+            self.notice.show_message(str(e))
+            return
+        self.notice.show_message("", "success")
+        self._preview = p
+        self.period_confirm.setVisible(p.period_differs)
+        if p.period_differs:
+            self.period_confirm.setText(f"أؤكد أن القيد العكسي يقع في فترة {ltr(p.posting_date[:7])} المختلفة عن فترة "
+                                        f"المصروف {ltr(p.movement_date[:7])} أو إعادة التصنيف {ltr(p.original_posting_date[:7])}")
+        self.save_btn.setEnabled(True)
+
+    def save(self) -> None:
+        p = self._preview
+        if p is None:
             return
         if not self.reason.text().strip():
             self.notice.show_message("اكتب سبب العكس")
             return
+        if p.period_differs and not self.period_confirm.isChecked():
+            self.notice.show_message("أكّد أثر القيد على الفترة المحاسبية")
+            return
         try:
             reclass.reverse_reclassification(
                 self.session.con, self.session.user, request_key=self.request_key,
-                reclassification_id=self.reclass_id, reason=self.reason.text(),
-                posting_date=self.posting.text() if self.posting_field.isVisible() else None)
+                reclassification_id=self.reclass_id, reason=self.reason.text(), posting_date=self.posting_day(),
+                period_effect_confirmed=self.period_confirm.isChecked())
         except (reclass.ReclassError, *reclass.STORAGE_ERRORS) as e:
+            self.refresh()
             self.notice.show_message(str(e))
             return
         self.accept()

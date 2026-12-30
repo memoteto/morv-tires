@@ -42,6 +42,11 @@ class Preview:
     posting_date: str
 
     @property
+    def period_differs(self) -> bool:
+        """The entry lands in another month than the expense: a chosen day and a confirmed effect are required."""
+        return posting_day.period_differs(self.posting_date, self.movement_date)
+
+    @property
     def entry_lines(self) -> list[tuple]:
         return [(self.to_account, self.amount, 0), (self.from_account, 0, self.amount)]
 
@@ -114,6 +119,12 @@ def targets(con: sqlite3.Connection, movement_id: int) -> list[tuple[str, str]]:
     return [(c, _name(con, c)) for c in EXPENSE_ACCOUNTS if c != current]
 
 
+def last_reversal_day(con: sqlite3.Connection, movement_id: int) -> str:
+    """Posting day of the latest reversal on this expense ('' when none): a new move never precedes it."""
+    return con.execute("SELECT coalesce(max(posting_date), '') FROM expense_reclassifications "
+                       "WHERE kind='reversal' AND movement_id=?", (movement_id,)).fetchone()[0]
+
+
 def preview(con: sqlite3.Connection, movement_id: int, to_account: str, posting_date: str | None = None) -> Preview:
     """What a post would book, read-only; refuses what the post refuses, period checks included."""
     why = refusal(con, movement_id)
@@ -125,13 +136,15 @@ def preview(con: sqlite3.Connection, movement_id: int, to_account: str, posting_
     if to_account == current:
         raise ReclassError("الحساب الجديد هو الحساب الحالي نفسه")
     posted_on = posting_day.resolve(con, posting_date, day, today=_today(), error=ReclassError)
+    if posted_on < last_reversal_day(con, movement_id):
+        raise ReclassError("تاريخ الترحيل يسبق آخر عكس لإعادة تصنيف المصروف نفسه؛ اختر يومًا بعده أو في يوم العكس")
     return Preview(movement_id, number, day, memo, amount, current, _name(con, current), to_account,
                    _name(con, to_account), posted_on)
 
 
 def post_reclassification(con: sqlite3.Connection, by, *, request_key: str, movement_id: int, to_account: str,
                           reason: str, expected_from: str, expected_amount: int, confirmed: bool = False,
-                          posting_date: str | None = None) -> Posted:
+                          posting_date: str | None = None, period_effect_confirmed: bool = False) -> Posted:
     _require(con, by)
     key = (request_key or "").strip()
     if len(key) < 8:
@@ -153,6 +166,8 @@ def post_reclassification(con: sqlite3.Connection, by, *, request_key: str, move
         p = preview(con, movement_id, to_account, posting_date)
         if (expected_from, expected_amount) != (p.from_account, p.amount):
             raise ReclassError("تغيّر الحساب الحالي أو المبلغ؛ راجع المعاينة ثم أكّد من جديد")
+        posting_day.require_period_choice(posting_date, p.posting_date, (p.movement_date,), period_effect_confirmed,
+                                          ReclassError)
         new_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM expense_reclassifications").fetchone()[0]
         number = f"ERC-{new_id:06d}"
         try:
@@ -171,8 +186,38 @@ def post_reclassification(con: sqlite3.Connection, by, *, request_key: str, move
     return Posted(new_id, number, p.amount, False)
 
 
+@dataclass(frozen=True)
+class ReversalPreview:
+    reclassification_id: int
+    number: str
+    movement_date: str
+    original_posting_date: str
+    posting_date: str
+
+    @property
+    def period_differs(self) -> bool:
+        return posting_day.period_differs(self.posting_date, self.movement_date, self.original_posting_date)
+
+
+def reversal_preview(con: sqlite3.Connection, reclassification_id: int, posting_date: str | None = None) -> ReversalPreview:
+    """The day a reversal would post and whether its period effect needs confirming."""
+    src = con.execute("SELECT id, number, kind, movement_id, posting_date FROM expense_reclassifications WHERE id=?",
+                      (reclassification_id,)).fetchone()
+    if not src or src[2] != "reclassification":
+        raise ReclassError("إعادة التصنيف غير موجودة")
+    if con.execute("SELECT 1 FROM expense_reclassifications WHERE reverses_id=?", (reclassification_id,)).fetchone():
+        raise ReclassError("إعادة التصنيف معكوسة سابقًا")
+    movement_day = _movement(con, src[3])[3]
+    locked = ledger.locked_through(con)
+    if locked and movement_day <= locked:
+        raise ReclassError("المصروف داخل فترة مقفلة؛ لا يُنقل تلقائيًا إلى فترة أخرى وتلزم معالجة محاسبية معتمدة")
+    day = posting_day.resolve(con, posting_date, movement_day, src[4], today=_today(), error=ReclassError)
+    return ReversalPreview(src[0], src[1], movement_day, src[4], day)
+
+
 def reverse_reclassification(con: sqlite3.Connection, by, *, request_key: str, reclassification_id: int,
-                             reason: str, posting_date: str | None = None) -> Posted:
+                             reason: str, posting_date: str | None = None,
+                             period_effect_confirmed: bool = False) -> Posted:
     """Undoes a live reclassification by a mirror entry; same period rules as the original."""
     _require(con, by)
     key = (request_key or "").strip()
@@ -190,17 +235,12 @@ def reverse_reclassification(con: sqlite3.Connection, by, *, request_key: str, r
             if old[3] != digest:
                 raise ReclassError("مفتاح الطلب سبق استخدامه بمحتوى مختلف")
             return Posted(old[0], old[1], old[2], True)
-        src = con.execute("SELECT id, number, kind, movement_id, from_account, to_account, amount, posting_date "
+        p = reversal_preview(con, reclassification_id, posting_date)
+        posting_day.require_period_choice(posting_date, p.posting_date, (p.movement_date, p.original_posting_date),
+                                          period_effect_confirmed, ReclassError)
+        src = con.execute("SELECT id, number, kind, movement_id, from_account, to_account, amount "
                           "FROM expense_reclassifications WHERE id=?", (reclassification_id,)).fetchone()
-        if not src or src[2] != "reclassification":
-            raise ReclassError("إعادة التصنيف غير موجودة")
-        if con.execute("SELECT 1 FROM expense_reclassifications WHERE reverses_id=?", (reclassification_id,)).fetchone():
-            raise ReclassError("إعادة التصنيف معكوسة سابقًا")
-        movement_day = _movement(con, src[3])[3]
-        locked = ledger.locked_through(con)
-        if locked and movement_day <= locked:
-            raise ReclassError("المصروف داخل فترة مقفلة؛ لا يُنقل تلقائيًا إلى فترة أخرى وتلزم معالجة محاسبية معتمدة")
-        day = posting_day.resolve(con, posting_date, movement_day, src[7], today=_today(), error=ReclassError)
+        day = p.posting_date
         new_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM expense_reclassifications").fetchone()[0]
         number = f"ERR-{new_id:06d}"
         try:

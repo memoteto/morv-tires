@@ -229,7 +229,9 @@ class TreasuryPage(ListPage):
         elif offer == "reclassify":
             self.record_feature_action("treasury.expense.reclassify", "إعادة تصنيف المصروف",
                                        lambda: self._reclassify(entry.source_id, row_id, False), "fa6-pen")
-        if info and info[1] != "reversal" and info[4] is None and self.can_edit():
+        moved = bool(info) and info[1] == "expense" and any(
+            h[2] == "reclassification" and not h[8] for h in expense_reclassification.history(self.session.con, entry.source_id))
+        if info and info[1] != "reversal" and info[4] is None and self.can_edit() and not moved:
             reverse = danger_button("عكس الحركة")
             reverse.clicked.connect(lambda: self._reverse(entry.source_id, row_id))
             self.actions(reverse)
@@ -250,6 +252,8 @@ class TreasuryPage(ListPage):
                 ["المستند", "من", "إلى", "التاريخ", "الحالة"],
                 [(ltr(h[1]), f"{ltr(h[3])} {names.get(h[3], '')}", f"{ltr(h[4])} {names.get(h[4], '')}", ltr(h[6]),
                   "عكس" if h[2] == "reversal" else ("معكوس" if h[8] else "فعّال")) for h in past])
+            if any(h[2] == "reclassification" and not h[8] for h in past):
+                self.summary_details([("عكس الحركة الأصلية", "غير متاح قبل عكس إعادة التصنيف الفعّالة")])
         if not self.can_reclassify():
             return None
         if any(h[2] == "reclassification" and not h[8] for h in past):

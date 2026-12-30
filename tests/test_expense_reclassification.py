@@ -39,11 +39,18 @@ class ReclassBase(NrvBase):
         if "expected_from" not in kw:
             p = erc.preview(self.con, movement, to, kw.get("posting_date"))
             kw.update(expected_from=p.from_account, expected_amount=p.amount)
+            if p.period_differs:
+                kw.setdefault("posting_date", p.posting_date)
+                kw.setdefault("period_effect_confirmed", True)
         return erc.post_reclassification(self.con, by or self.manager, request_key=self.key("erc"),
                                          movement_id=movement, to_account=to, **kw)
 
     def undo(self, posted, **kw):
         kw.setdefault("reason", "تصنيف خاطئ")
+        p = erc.reversal_preview(self.con, posted.id, kw.get("posting_date"))
+        if p.period_differs:
+            kw.setdefault("posting_date", p.posting_date)
+            kw.setdefault("period_effect_confirmed", True)
         return erc.reverse_reclassification(self.con, self.manager, request_key=self.key("err"),
                                             reclassification_id=posted.id, **kw)
 
@@ -180,10 +187,46 @@ class PostingDayTest(ReclassBase):
             self.undo(posted, posting_date=self.JAN)
         self.assertEqual(self.statement().expense_total, before.expense_total)
         with self.on(self.JAN):
-            self.reclass(to="5240", posting_date="2026-12-31")
+            with self.assertRaisesRegex(erc.ReclassError, "يسبق آخر عكس"):
+                self.reclass(to="5240", posting_date="2026-12-31")     # never before the reversal just posted
+            self.reclass(to="5240", posting_date=self.JAN)
         entry = self.con.execute("SELECT e.entry_date FROM expense_reclassifications r JOIN journal_entries e "
                                  "ON e.id = r.journal_entry_id ORDER BY r.id DESC LIMIT 1").fetchone()[0]
-        self.assertEqual(entry, "2026-12-31")
+        self.assertEqual(entry, self.JAN)
+
+    def test_a_relink_is_never_dated_before_the_latest_reversal_three_different_days(self):
+        with self.on("2027-01-03"):
+            first = self.reclass(posting_date="2027-01-03")
+        with self.on("2027-01-10"):
+            self.undo(first, posting_date="2027-01-10")
+        with self.on("2027-01-12"):
+            for day in ("2027-01-05", "2027-01-09"):
+                with self.assertRaisesRegex(erc.ReclassError, "يسبق آخر عكس"):
+                    self.reclass(posting_date=day)
+            again = self.reclass(posting_date="2027-01-10")
+        self.assertEqual(self.con.execute("SELECT count(*) FROM expense_reclassifications").fetchone()[0], 3)
+        self.assertEqual(self.balance("5250"), AMOUNT)
+        self.assertIsNotNone(again.id)
+
+    def test_another_period_needs_a_chosen_day_and_a_confirmed_effect(self):
+        with self.on(self.JAN):
+            p = erc.preview(self.con, self.movement, "5250")
+            args = dict(movement_id=self.movement, to_account="5250", reason="سبب", expected_from=p.from_account,
+                        expected_amount=p.amount, confirmed=True)
+            with self.assertRaisesRegex(erc.ReclassError, "اختر تاريخ الترحيل صراحةً"):
+                erc.post_reclassification(self.con, self.manager, request_key=self.key("a"), **args)
+            with self.assertRaisesRegex(erc.ReclassError, "أكّد أثر القيد"):
+                erc.post_reclassification(self.con, self.manager, request_key=self.key("b"), posting_date=self.JAN, **args)
+            self.assertEqual(self.con.execute("SELECT count(*) FROM expense_reclassifications").fetchone()[0], 0)
+            posted = erc.post_reclassification(self.con, self.manager, request_key=self.key("c"), posting_date=self.JAN,
+                                               period_effect_confirmed=True, **args)
+        with self.on("2027-01-06"):
+            with self.assertRaisesRegex(erc.ReclassError, "اختر تاريخ الترحيل صراحةً"):
+                erc.reverse_reclassification(self.con, self.manager, request_key=self.key("d"),
+                                             reclassification_id=posted.id, reason="خطأ")
+            with self.assertRaisesRegex(erc.ReclassError, "أكّد أثر القيد"):
+                erc.reverse_reclassification(self.con, self.manager, request_key=self.key("e"), posting_date="2027-01-06",
+                                             reclassification_id=posted.id, reason="خطأ")
 
     def test_before_the_expense_in_the_future_or_garbage_is_refused(self):
         with self.on(self.JAN):
@@ -212,10 +255,19 @@ class PostingDayTest(ReclassBase):
 
 
 class TriggerTest(ReclassBase):
+    def test_the_database_refuses_a_relink_dated_before_the_latest_reversal(self):
+        with mock.patch.object(erc, "_today", return_value="2027-01-10"):
+            first = self.reclass(posting_date="2027-01-03")
+            self.undo(first, posting_date="2027-01-10")
+        with self.assertRaisesRegex(sqlite3.DatabaseError, "يسبق آخر عكس"):
+            self.raw(posting_date="2027-01-05", entry_date="2027-01-05", correction_date="2027-01-10")
+        self.raw(posting_date="2027-01-10", entry_date="2027-01-10", correction_date="2027-01-10")
+
     def raw(self, **over):
         self.n += 1
+        entry_date = over.pop("entry_date", "2026-12-30")
         with transaction(self.con):
-            entry = ledger.post_entry(self.con, self.admin, "2026-12-30", "test", 800 + self.n, "قيد وهمي",
+            entry = ledger.post_entry(self.con, self.admin, entry_date, "test", 800 + self.n, "قيد وهمي",
                                       [("5250", 1, 0), ("5210", 0, 1)])
         cols = dict(id=100 + self.n, number=f"ERX-{self.n:06d}", request_key=f"rawkey-{self.n:08d}", payload_hash="h",
                     kind="reclassification", movement_id=self.movement, from_account="5210", to_account="5250",

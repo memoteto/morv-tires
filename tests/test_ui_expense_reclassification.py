@@ -67,6 +67,11 @@ class ExpenseReclassificationUiTest(unittest.TestCase):
         dlg.save()                                                      # no confirmation: nothing posted
         self.assertEqual(erc.history(self.con, self.movement), [])
         dlg.confirm.setChecked(True)
+        self.assertTrue(dlg._preview.period_differs)                    # the expense is in an earlier month than today
+        with mock.patch("morv.ui.expense_reclassification_dialog.ask", return_value=True):
+            dlg.save()                                                  # the effect on the period is not confirmed yet
+        self.assertEqual(erc.history(self.con, self.movement), [])
+        dlg.period_confirm.setChecked(True)
         with mock.patch("morv.ui.expense_reclassification_dialog.ask", return_value=True):
             dlg.save()
         self.assertEqual(len(erc.history(self.con, self.movement)), 1)
@@ -76,8 +81,32 @@ class ExpenseReclassificationUiTest(unittest.TestCase):
         undo = ExpenseReclassifyReverseDialog(self.session, self.movement)
         self.addCleanup(dispose, undo, self.app)
         undo.reason.setText("خطأ")
+        if undo._preview.period_differs:
+            undo.save()
+            self.assertEqual(len(erc.history(self.con, self.movement)), 1)   # the period effect is confirmed first
+            undo.period_confirm.setChecked(True)
         undo.save()
         self.assertEqual(len(erc.history(self.con, self.movement)), 2)
+
+    def test_the_original_movement_cannot_be_reversed_while_a_reclassification_is_active(self):
+        from PySide6.QtWidgets import QPushButton
+
+        from morv.infra import expense_reclassification as erc
+
+        def reverse_buttons(page):
+            return [b for b in page.findChildren(QPushButton) if b.text() == "عكس الحركة"]
+
+        self.assertTrue(reverse_buttons(self.actions(self.session)[0]))
+        p = erc.preview(self.con, self.movement, "5250")
+        posted = erc.post_reclassification(
+            self.con, self.admin, request_key="k-ui-erc-hide-1", movement_id=self.movement, to_account="5250",
+            reason="نجارة", expected_from=p.from_account, expected_amount=p.amount, confirmed=True,
+            posting_date=p.posting_date, period_effect_confirmed=True)
+        self.assertFalse(reverse_buttons(self.actions(self.session)[0]))
+        q = erc.reversal_preview(self.con, posted.id)
+        erc.reverse_reclassification(self.con, self.admin, request_key="k-ui-err-hide-1", reclassification_id=posted.id,
+                                     reason="خطأ", posting_date=q.posting_date, period_effect_confirmed=True)
+        self.assertTrue(reverse_buttons(self.actions(self.session)[0]))
 
     def test_changing_the_target_clears_the_confirmation(self):
         from morv.ui.expense_reclassification_dialog import ExpenseReclassifyDialog

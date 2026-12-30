@@ -54,6 +54,9 @@ BEGIN
   WHERE EXISTS (SELECT 1 FROM active_expense_reclassifications a WHERE a.movement_id = NEW.movement_id);
   SELECT RAISE(ABORT, 'تاريخ الترحيل سابق لتاريخ المصروف')
   WHERE NEW.posting_date < (SELECT movement_date FROM treasury_movements WHERE id = NEW.movement_id);
+  SELECT RAISE(ABORT, 'تاريخ الترحيل يسبق آخر عكس لإعادة تصنيف المصروف نفسه')
+  WHERE NEW.posting_date < coalesce((SELECT max(r.posting_date) FROM expense_reclassifications r
+                                     WHERE r.kind = 'reversal' AND r.movement_id = NEW.movement_id), '');
   SELECT RAISE(ABORT, 'تاريخ الترحيل لا يطابق تاريخ القيد')
   WHERE NEW.posting_date <> (SELECT entry_date FROM journal_entries WHERE id = NEW.journal_entry_id);
 END;
