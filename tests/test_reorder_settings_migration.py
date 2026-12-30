@@ -106,7 +106,7 @@ class ReorderSettingsMigrationTest(unittest.TestCase):
         folder = self.path.parent / "backups"
         v85 = backup.create_backup(con, "manual", dest_dir=folder, plain=True)
         self.assertTrue(v85.ok and backup.restore_test(con, v85.path).ok)
-        migrate(con, self.migrations)
+        migrate(con, [m for m in self.migrations if m.version <= self.target.version])
         reorder_settings.set_item(con, admin, tire, 0, 4)
         v86 = backup.create_backup(con, "manual", dest_dir=folder, plain=True)
         self.assertTrue(v86.ok and backup.restore_test(con, v86.path).ok)
@@ -120,7 +120,7 @@ class ReorderSettingsMigrationTest(unittest.TestCase):
             self.assertEqual(restored.execute("SELECT count(*) FROM purchase_invoices").fetchone()[0], 1)
             self.assertEqual(restored.execute("SELECT code FROM items WHERE id=?", (tire,)).fetchone(), ("MG-BK",))
             migrate(restored, self.migrations)                              # a restored older backup upgrades cleanly
-            self.assertEqual(current_version(restored), self.target.version)
+            self.assertEqual(current_version(restored), self.migrations[-1].version)
             self.assertEqual(restored.execute("SELECT lead_days, safety_days FROM item_reorder_settings").fetchall(),
                              [(0, 4)] if version == self.target.version else [])
             self.assertEqual(restored.execute("SELECT qty_received FROM stock_lots").fetchone(), (4,))
