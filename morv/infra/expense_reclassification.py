@@ -11,9 +11,8 @@ from dataclasses import dataclass
 from datetime import date
 
 from morv.core.money import fmt
-from morv.infra import ledger, posting_day
+from morv.infra import ledger, posting_day, treasury
 from morv.infra.db.connection import transaction
-from morv.infra.treasury import EXPENSE_ACCOUNTS
 from morv.infra.users import audit, has_permission, is_active_manager
 
 PERMISSION = "expenses.reclassify"
@@ -116,7 +115,7 @@ def refusal(con: sqlite3.Connection, movement_id: int) -> str | None:
 def targets(con: sqlite3.Connection, movement_id: int) -> list[tuple[str, str]]:
     """(code, name) of the expense accounts a movement can move to: every operating one but its own."""
     current = _movement(con, movement_id)[5]
-    return [(c, _name(con, c)) for c in EXPENSE_ACCOUNTS if c != current]
+    return [(c, n) for c, n in treasury.expense_accounts(con) if c != current]
 
 
 def last_reversal_day(con: sqlite3.Connection, movement_id: int) -> str:
@@ -131,8 +130,9 @@ def preview(con: sqlite3.Connection, movement_id: int, to_account: str, posting_
     if why:
         raise ReclassError(why)
     _, number, _, day, amount, current, memo, _ = _movement(con, movement_id)
-    if to_account not in EXPENSE_ACCOUNTS:
-        raise ReclassError("حساب المصروف الجديد غير مسموح؛ لا يُنقل مصروف إلى أصل أو تأمين مسترد دون معالجة متخصصة")
+    if to_account not in {code for code, _ in treasury.expense_accounts(con)}:
+        raise ReclassError("حساب المصروف الجديد غير مسموح أو غير مفعّل؛ لا يُنقل مصروف إلى أصل أو تأمين مسترد "
+                           "دون معالجة متخصصة")
     if to_account == current:
         raise ReclassError("الحساب الجديد هو الحساب الحالي نفسه")
     posted_on = posting_day.resolve(con, posting_date, day, today=_today(), error=ReclassError)
@@ -208,9 +208,7 @@ def reversal_preview(con: sqlite3.Connection, reclassification_id: int, posting_
     if con.execute("SELECT 1 FROM expense_reclassifications WHERE reverses_id=?", (reclassification_id,)).fetchone():
         raise ReclassError("إعادة التصنيف معكوسة سابقًا")
     movement_day = _movement(con, src[3])[3]
-    locked = ledger.locked_through(con)
-    if locked and movement_day <= locked:
-        raise ReclassError("المصروف داخل فترة مقفلة؛ لا يُنقل تلقائيًا إلى فترة أخرى وتلزم معالجة محاسبية معتمدة")
+    # The expense's own month may be closed by now: the reversal posts on an open day after it, never inside it
     day = posting_day.resolve(con, posting_date, movement_day, src[4], today=_today(), error=ReclassError)
     return ReversalPreview(src[0], src[1], movement_day, src[4], day)
 

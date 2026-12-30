@@ -138,6 +138,7 @@ class SaleQuantityCorrectionUiTest(PosFixture):
         rev = own_widget(self, SaleQuantityReversalDialog(self.session, sale_view.get_sale(self.con, self.sale.id)))
         rev.show()
         self.assertIn("1", rev.confirm.text())                      # the confirmation names the remaining quantity
+        self.assertLessEqual(rev.scroll.widget().minimumSizeHint().width(), rev.scroll.viewport().width())
         rev.confirm.setChecked(True)
         rev.period_confirm.setChecked(True)
         rev.posting.setText(rev.posting.text())
@@ -145,15 +146,40 @@ class SaleQuantityCorrectionUiTest(PosFixture):
         self.assertFalse(rev.confirm.isChecked())
         self.assertFalse(rev.period_confirm.isChecked())
 
+    def test_no_period_confirmation_is_clipped_sideways(self):
+        from morv.ui.sale_quantity_correction_dialog import SaleQuantityCorrectionDialog
+        self.shortage()
+        dlg = own_widget(self, SaleQuantityCorrectionDialog(self.session, sale_view.get_sale(self.con, self.sale.id)))
+        dlg.show()
+        self.assertFalse(dlg.period_confirm.isHidden())
+        self.assertLessEqual(dlg.scroll.widget().minimumSizeHint().width(), dlg.scroll.viewport().width())
+        self.assertNotIn("2026-11 و2026-11", dlg.period_confirm.text())
+
+    def test_a_missing_confirmation_is_scrolled_into_view_and_a_failed_save_keeps_the_chosen_day(self):
+        from morv.ui.sale_quantity_correction_dialog import SaleQuantityCorrectionDialog
+        self.shortage()
+        dlg = own_widget(self, SaleQuantityCorrectionDialog(self.session, sale_view.get_sale(self.con, self.sale.id)))
+        dlg.show()
+        day = dlg.posting.text()
+        dlg.reason.setText("سبب")
+        dlg.save()
+        self.assertTrue(dlg.notice.isVisibleTo(dlg))
+        self.assertEqual(dlg.posting.text(), day)
+
     def _line(self):
         return self.con.execute("SELECT id FROM sale_lines").fetchone()[0]
 
     def test_the_posting_day_is_asked_only_when_today_is_in_another_month(self):
-        from datetime import date
+        from datetime import date, timedelta
         from morv.ui import sale_quantity_correction_dialog as d
         from morv.ui.sale_quantity_correction_dialog import SaleQuantityCorrectionDialog
         self.assertFalse(d._needs_posting_day(date.today().isoformat()))
         self.assertTrue(d._needs_posting_day("2020-01-05"))
+        this_month = date.today().isoformat()
+        earlier = (date.today().replace(day=1) - timedelta(days=5)).isoformat()
+        self.assertTrue(d._needs_posting_day(earlier, this_month))   # one document in an earlier month is enough
+        self.assertTrue(d._needs_posting_day(this_month, earlier))
+        self.assertFalse(d._needs_posting_day(this_month, this_month))
         self.shortage()                                             # the fixture sale is in November 2026
         dlg = own_widget(self, SaleQuantityCorrectionDialog(self.session, sale_view.get_sale(self.con, self.sale.id)))
         dlg.show()

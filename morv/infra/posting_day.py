@@ -12,9 +12,11 @@ def resolve(con, requested: str | None, *floors: str, today: str, error: type[Ex
     """
     day = (requested or "").strip() or today
     try:
-        date.fromisoformat(day)
+        canonical = date.fromisoformat(day).isoformat() == day
     except ValueError:
-        raise error("تاريخ الترحيل غير صالح") from None
+        canonical = False
+    if not canonical:
+        raise error("تاريخ الترحيل غير صالح")
     if day > today:
         raise error("تاريخ الترحيل لا يكون في المستقبل")
     if floors and day < max(floors):
@@ -38,4 +40,4 @@ def require_period_choice(requested: str | None, day: str, documents: tuple[str,
     if not (requested or "").strip():
         raise error("القيد يقع في فترة مختلفة عن المستند الأصلي؛ اختر تاريخ الترحيل صراحةً")
     if confirmed is not True:
-        raise error("أكّد أثر القيد المحاسبي: يُحمَّل المبلغ على فترة مختلفة عن المستند الأصلي")
+        raise error("أكّد أثر القيد المحاسبي: يقع القيد في فترة مختلفة عن المستند الأصلي، فيتغيّر توزيع الحسابات بين الفترتين")

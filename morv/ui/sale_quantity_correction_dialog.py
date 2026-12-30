@@ -8,7 +8,8 @@ from morv.core.money import fmt
 from morv.core.text import ltr
 from morv.infra import sale_quantity_corrections as corrections
 from morv.ui.modal import Modal, ask
-from morv.ui.posting_day import needs_posting_day as _needs_posting_day, set_posting_range as _set_posting_range
+from morv.ui.posting_day import (needs_posting_day as _needs_posting_day, period_confirm_text,
+                                 set_posting_range as _set_posting_range)
 from morv.ui.widgets import DateEdit, field, muted, ro_field
 
 
@@ -45,16 +46,16 @@ class SaleQuantityCorrectionDialog(Modal):
         self.posting_field.setVisible(False)
         self.body.addWidget(self.posting_field)
         self.posting.textChanged.connect(lambda _t: self.refresh(keep_day=True))
-        self.reason = QLineEdit()
-        self.reason.setPlaceholderText("مثال: الكمية الفعلية إطاران بحسب أمر التسليم")
-        self.reference = QLineEdit()
-        self.reference.setPlaceholderText("اختياري")
-        self._row(field("سبب التصحيح *", self.reason), field("مرجع داعم (اختياري)", self.reference), stretch=(2, 1))
         self.confirm = QCheckBox("أؤكد أن تسوية الجرد المختارة تخص هذا البيع نفسه")
         self.body.addWidget(self.confirm)
         self.period_confirm = QCheckBox("")
         self.period_confirm.setVisible(False)
         self.body.addWidget(self.period_confirm)
+        self.reason = QLineEdit()
+        self.reason.setPlaceholderText("مثال: الكمية الفعلية إطاران بحسب أمر التسليم")
+        self.reference = QLineEdit()
+        self.reference.setPlaceholderText("اختياري")
+        self._row(field("سبب التصحيح *", self.reason), field("مرجع داعم (اختياري)", self.reference), stretch=(2, 1))
         self.save_btn = self.add_footer("اعتماد التصحيح", self.save, "إلغاء")
         self.line.currentIndexChanged.connect(self.load_candidates)
         self.adjustment.currentIndexChanged.connect(lambda _i: self.refresh())
@@ -75,7 +76,7 @@ class SaleQuantityCorrectionDialog(Modal):
         self._dates = {}
         for c in corrections.candidates(self.session.con, self.line_id()):
             self._dates[c.adjustment_line_id] = c.adjust_date
-            self.adjustment.addItem(f"{c.number} · {c.adjust_date} · الكمية {c.qty}", c.adjustment_line_id)
+            self.adjustment.addItem(f"{ltr(c.number)} · {ltr(c.adjust_date)} · الكمية {ltr(str(c.qty))}", c.adjustment_line_id)
         self.adjustment.blockSignals(False)
         self.refresh()
 
@@ -124,20 +125,19 @@ class SaleQuantityCorrectionDialog(Modal):
                            f"بمبلغ {ltr(fmt(p.amount))}، بتاريخ ترحيل {ltr(p.posting_date)}. لا حركة مخزون.")
         self.period_confirm.setVisible(p.period_differs)
         if p.period_differs:
-            self.period_confirm.setText(f"أؤكد أن التكلفة تُحمَّل على فترة {ltr(p.posting_date[:7])} المختلفة عن فترة "
-                                        f"الفاتورة {ltr(p.sale_date[:7])} أو التسوية {ltr(p.adjustment_date[:7])}")
+            self.period_confirm.setText(period_confirm_text(p.posting_date, p.sale_date, p.adjustment_date))
         self.save_btn.setEnabled(True)
 
     def save(self) -> None:
         if not self.reason.text().strip():
-            self.notice.show_message("اكتب سبب التصحيح")
+            self.show_missing(self.reason, "اكتب سبب التصحيح")
             return
         if not self.confirm.isChecked():
-            self.notice.show_message("أكّد أن التسوية تخص هذا البيع")
+            self.show_missing(self.confirm, "أكّد أن التسوية تخص هذا البيع")
             return
         p = self._preview
         if p.period_differs and not self.period_confirm.isChecked():
-            self.notice.show_message("أكّد أثر القيد على الفترة المحاسبية")
+            self.show_missing(self.period_confirm, "أكّد أثر القيد على الفترة المحاسبية")
             return
         if not ask(self, "تأكيد تصحيح الكمية", f"ستُنقل تكلفة {ltr(fmt(p.amount))} إلى تكلفة المبيعات "
                                                "ولا يمكن تعديل المستند بعد ترحيله (يُعكس بمستند عكسي). متابعة؟"):
@@ -151,7 +151,7 @@ class SaleQuantityCorrectionDialog(Modal):
                 expected_qty=p.qty, expected_effective_before=p.recorded_qty + p.corrected_before,
                 posting_date=self.posting_day(), period_effect_confirmed=self.period_confirm.isChecked())
         except (corrections.CorrectionError, *corrections.STORAGE_ERRORS) as e:
-            self.refresh()
+            self.refresh(keep_day=True)
             self.notice.show_message(str(e))
             return
         self.accept()
@@ -159,7 +159,7 @@ class SaleQuantityCorrectionDialog(Modal):
 
 class SaleQuantityReversalDialog(Modal):
     def __init__(self, session, sale, parent=None):
-        super().__init__("عكس تصحيح كمية بيع", parent, size="small")
+        super().__init__("عكس تصحيح كمية بيع", parent, size="medium")
         self.session, self.sale = session, sale
         self.request_key = f"sqr-{uuid.uuid4().hex}"
         self.body.addWidget(muted("للارتباط الخاطئ المثبت فقط، ولا يُستعمل لتجاوز حجب المرتجع. يُسجَّل قيد عكسي "
@@ -167,7 +167,7 @@ class SaleQuantityReversalDialog(Modal):
         self.pick = QComboBox()
         for c in sale.corrections:
             if c[2] == "correction" and not c[9]:
-                self.pick.addItem(f"{c[1]} · السطر {c[3]} · +{c[4]}", c[0])
+                self.pick.addItem(f"{ltr(c[1])} · السطر {ltr(str(c[3]))} · {ltr('+' + str(c[4]))}", c[0])
         self.body.addWidget(field("التصحيح", self.pick))
         self.remaining = muted("", plain=True)
         self.body.addWidget(self.remaining)
@@ -223,8 +223,8 @@ class SaleQuantityReversalDialog(Modal):
         self.confirm.setText(f"أؤكد أن الارتباط كان خاطئًا وأن الكمية الفعلية الصحيحة للسطر {ltr(str(p.effective_after))}")
         self.period_confirm.setVisible(p.period_differs)
         if p.period_differs:
-            self.period_confirm.setText(f"أؤكد أن القيد العكسي يقع في فترة {ltr(p.posting_date[:7])} المختلفة عن فترة "
-                                        f"التصحيح الأصلي {ltr(p.original_posting_date[:7])}")
+            self.period_confirm.setText(period_confirm_text(p.posting_date, p.original_posting_date, p.sale_date,
+                                                            p.adjustment_date))
         self.save_btn.setEnabled(True)
 
     def save(self) -> None:
@@ -232,13 +232,13 @@ class SaleQuantityReversalDialog(Modal):
         if p is None:
             return
         if not self.reason.text().strip():
-            self.notice.show_message("اكتب سبب العكس")
+            self.show_missing(self.reason, "اكتب سبب العكس")
             return
         if not self.confirm.isChecked():
-            self.notice.show_message("أكّد أن الارتباط كان خاطئًا والكمية المتبقية")
+            self.show_missing(self.confirm, "أكّد أن الارتباط كان خاطئًا والكمية المتبقية")
             return
         if p.period_differs and not self.period_confirm.isChecked():
-            self.notice.show_message("أكّد أثر القيد على الفترة المحاسبية")
+            self.show_missing(self.period_confirm, "أكّد أثر القيد على الفترة المحاسبية")
             return
         if not ask(self, "تأكيد العكس", "سيُسجَّل قيد عكسي ولا يُحذف الأصل. متابعة؟"):
             return
