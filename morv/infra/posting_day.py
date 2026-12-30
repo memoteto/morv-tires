@@ -12,9 +12,11 @@ def resolve(con, requested: str | None, *floors: str, today: str, error: type[Ex
     """
     day = (requested or "").strip() or today
     try:
-        date.fromisoformat(day)
+        canonical = date.fromisoformat(day).isoformat() == day
     except ValueError:
-        raise error("تاريخ الترحيل غير صالح") from None
+        canonical = False
+    if not canonical:
+        raise error("تاريخ الترحيل غير صالح")
     if day > today:
         raise error("تاريخ الترحيل لا يكون في المستقبل")
     if floors and day < max(floors):

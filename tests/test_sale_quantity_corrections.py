@@ -790,6 +790,16 @@ class CorrectionPostingDayTest(CorrectionBase):
                                        posting_date="2027-01-06")
         self.assertEqual(self.con.execute("SELECT count(*) FROM sale_quantity_corrections").fetchone()[0], 1)
 
+    def test_a_posting_day_must_be_a_canonical_calendar_date(self):
+        with self.on(self.JAN):
+            for bad in ("20261230", "2026-W52-3", "2026-12-3", "٢٠٢٦-١٢-٣٠"):
+                seen = self.seen(self.line, self.adj_line(self.adj))
+                seen["posting_date"] = bad
+                with self.assertRaisesRegex(sqc.CorrectionError, "تاريخ الترحيل غير صالح"):
+                    sqc.post_correction(self.con, self.manager, request_key=self.key("x" + bad[:4]),
+                                        sale_line_id=self.line, adjustment_line_id=self.adj_line(self.adj),
+                                        reason="سبب", confirmed_same_sale=True, **seen)
+
     def test_the_reversal_confirmation_must_match_the_quantity_that_remains_with_more_than_one_correction(self):
         self.buy(self.big, 2, UNIT, "2124", "buy-cc-0001", day="2026-11-02")
         second_adj = self.shortage(1, day="2026-12-29")
