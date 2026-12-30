@@ -2,7 +2,7 @@
 import threading
 import time
 
-from morv.infra import backup, paths
+from morv.infra import backup, backup_auto, paths
 from morv.infra.db.connection import open_db
 from morv.infra.license_gate import LicenseGate
 from morv.infra.logs import log
@@ -15,6 +15,15 @@ def run_scheduled_alone(username: str | None = None, *, license_gate: LicenseGat
     con = open_db(paths.db_path(), license_gate=license_gate)
     try:
         return backup.run_scheduled(con, username, closing=closing, settled=settled)
+    finally:
+        con.close()
+
+
+def run_auto_alone(username: str | None = None, *, license_gate: LicenseGate | None = None) -> list[str]:
+    """The work-time copy on a connection of its own, off the window's thread."""
+    con = open_db(paths.db_path(), license_gate=license_gate)
+    try:
+        return backup_auto.run_if_due(con, username)
     finally:
         con.close()
 

@@ -5,9 +5,12 @@ from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QListWidget,
                                QListWidgetItem, QMainWindow, QStackedWidget, QToolButton,
                                QVBoxLayout, QWidget)
 
+from shiboken6 import isValid
+
 from morv import APP_NAME, VERSION
 from morv.core import security
-from morv.infra import backup, backup_status, business_alerts, dashboard_view, global_search, settings
+from morv.infra import backup, backup_auto, backup_status, business_alerts, dashboard_view, global_search, settings
+from morv.infra.logs import log
 from morv.ui import icons, theme
 from morv.ui.alert_center import AlertCenter, NotificationBell
 from morv.ui.alert_feed import feed_for
@@ -24,11 +27,13 @@ from morv.ui.session_panel import SessionPanel
 from morv.ui.settings_page import SettingsPage
 from morv.ui.shell_placeholder import placeholder
 from morv.ui.suppliers_page import SuppliersPage
+from morv.ui.backup_runner import AutoBackupRunner
 from morv.infra.backup_job import ClosingBackup as BackupRunner     # The window-closing tests replace this name
 from morv.ui.reports_page import CUSTOM, ReportsPage
 from morv.ui.treasury_page import TreasuryPage
 from morv.ui.widgets import confirm_discard_invoice
 
+AUTO_BACKUP_TICK_MS = 30_000     # How often the window asks whether a work-time backup is due
 SIDE_WIDE = 244     # sidebar width when open
 SIDE_NARROW = 72    # sidebar width when collapsed to icons
 # Keep the approved logo height; POS is now owned by the sales workspace.
@@ -112,6 +117,10 @@ class MainWindow(QMainWindow):
         self.health_timer = QTimer(self)
         self.health_timer.timeout.connect(self.refresh_health)
         self.health_timer.start(60_000)
+        self.auto_backup_timer = QTimer(self)
+        self.auto_backup_timer.timeout.connect(self.auto_backup_tick)
+        self.auto_backup_timer.start(AUTO_BACKUP_TICK_MS)
+        self._auto_runner = None
         if session.license_gate is not None:
             self._license_timer = QTimer(self)
             self._license_timer.timeout.connect(self._sync_license_mode)
@@ -429,6 +438,23 @@ class MainWindow(QMainWindow):
                     form.drafts.drop(parked=True)
         return left
 
+    def auto_backup_tick(self) -> None:
+        """Starts the work-time copy when due; the check reads two numbers, the copy runs off this thread."""
+        runner = self._auto_runner
+        if runner is not None and isValid(runner) and runner.isRunning():
+            return
+        if self.session.readonly:
+            return
+        try:
+            if backup_auto.due(self.con) is None:
+                return
+        except Exception:                      # noqa: BLE001 - a failed check must not stop the window
+            log.warning("تعذّر فحص موعد النسخة التلقائية", exc_info=True)
+            return
+        self._auto_runner = AutoBackupRunner(self.session.user.username, self, license_gate=self.session.license_gate)
+        self._auto_runner.done.connect(lambda _lines: self.refresh_health())
+        self._auto_runner.start()
+
     def logout(self) -> None:
         # main.do_logout ignores a vetoed close, so the question must come before the callback.
         if not self.confirm_leave():
@@ -443,6 +469,11 @@ class MainWindow(QMainWindow):
         if not self._leave_confirmed and not self.confirm_leave():
             event.ignore()
             return
+        self.auto_backup_timer.stop()
+        runner = self._auto_runner
+        if runner is not None and isValid(runner):
+            while not runner.wait(50):            # The work-time copy ends before the closing one starts
+                QApplication.processEvents()
         if backup.is_encryption_ready(self.con):
             self.backup_led.setToolTip("جارٍ النسخ الاحتياطي…")
             job = BackupRunner(self.session.user.username, license_gate=self.session.license_gate)

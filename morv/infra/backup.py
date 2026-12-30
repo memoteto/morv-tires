@@ -30,7 +30,10 @@ from morv.infra.logs import log
 from morv.infra.users import User, audit
 
 KINDS = ("manual", "daily", "pre_migration", "safety")
-KIND_LABELS = {"manual": "يدوية", "daily": "يومية", "pre_migration": "قبل تحديث البرنامج", "safety": "أمان قبل الاستعادة"}
+AUTO = "auto"            # Taken while the shop works; a file kind only, so it needs no row in backup_runs
+KIND_LABELS = {"manual": "يدوية", "daily": "يومية", "pre_migration": "قبل تحديث البرنامج", "safety": "أمان قبل الاستعادة",
+               AUTO: "تلقائية أثناء العمل"}
+KEEP_AUTO = 8
 KEEP_DAILY = 14
 KEEP_MONTHLY = 12
 KEEP_OTHER = 5
@@ -67,10 +70,14 @@ CLOSING_DISK_FULL = "لا توجد مساحة كافية لنسخة الإغلا
 CLOSING_LATE = "تأخّرت نسخة الإغلاق ولم تكتمل؛ النسخة السابقة باقية سليمة"
 _USB_FAILED = "فشل آخر نسخ إلى الفلاشة؛ تأكد من الفلاشة ومن المساحة"
 _CLOSING_FAILED_AT = "backup.closing_failed_at"     # Set while a closing copy awaits its retry; empty once one worked
+AUTO_MARK = "backup.auto_mark"             # Ledger/audit position the newest copy of any kind already holds
+AUTO_ATTEMPT = "backup.auto_attempt_at"    # Last try by the work-time backup; a failed one is retried after the interval
+AUTO_ERROR = "backup.auto_error"           # Why the last work-time copy failed; empty once one worked
 _STATUS_KEYS = ("backup.last_ok_at", "backup.last_daily_at", "backup.last_usb_at", "backup.last_test_at",
-                _CLOSING_FAILED_AT)
+                _CLOSING_FAILED_AT, AUTO_MARK, AUTO_ATTEMPT, AUTO_ERROR)
 _RESTORE_TEST_FILES = frozenset(
     {"test.db", "test.db.part", "test.db-wal", "test.db-shm", "test.db-journal"})
+_run_lock = threading.RLock()      # One backup at a time in this process; a work-time copy never queues behind another
 _in_flight: set[Path] = set()      # Claimed temp paths; one process holds the data folder, so the rest are dead
 _usb_copying = threading.Event()   # Set while this process copies to the flash: a cut-off then leaves it unfinished
 _TS = "%Y-%m-%d %H:%M:%S"
@@ -386,8 +393,10 @@ def create_backup(con: sqlite3.Connection, kind: str = "manual", dest_dir=None, 
     def keys():
         return _checked_device_dek(con), _keyring(con)
 
+    mark = change_mark(con)               # Read before the copy starts: later changes still count as unsaved
     try:
-        result = _write_backup(con, kind, dest, keys if encrypted else None)
+        with _run_lock:
+            result = _write_backup(con, kind, dest, keys if encrypted else None)
     except (sqlite3.Error, OSError, BackupError, vault.VaultError) as e:
         if closing:                      # At closing the user is told in plain words; the cause goes to the log
             log.warning("نسخة الإغلاق لم تكتمل: %s", e)
@@ -403,7 +412,73 @@ def create_backup(con: sqlite3.Connection, kind: str = "manual", dest_dir=None, 
     _record(con, "backup", kind, started, result, username)
     if kind != "safety":
         _put_backup_status(con, "backup.last_ok_at", _now_s())
+        _put_backup_status(con, AUTO_MARK, mark)
     return result
+
+
+def change_mark(con) -> str:
+    """Where the books stand, as 'entry:audit': newest posted entry and newest audited change (no logins)."""
+    try:
+        entry = con.execute("SELECT coalesce(max(id), 0) FROM journal_entries").fetchone()[0]
+        audited = con.execute("SELECT coalesce(max(id), 0) FROM audit_log WHERE action NOT LIKE 'login%'").fetchone()[0]
+    except sqlite3.Error:
+        return "0:0"
+    return f"{entry}:{audited}"
+
+
+def split_mark(mark: str) -> tuple[int, int] | None:
+    try:
+        entry, audited = mark.split(":")
+        return int(entry), int(audited)
+    except ValueError:
+        return None
+
+
+LOW_SPACE = "مساحة القرص لا تكفي لنسخة احتياطية آمنة؛ أفرغ مساحة أو انقل النسخ إلى قرص آخر"
+AUTO_BUSY = "نسخة أخرى تعمل الآن"
+
+
+def create_auto_backup(con: sqlite3.Connection, username: str | None = None) -> BackupResult:
+    """One encrypted copy by SQLite's online backup; never beside another copy, never on a full disk."""
+    del username                       # Kept for symmetry with the other kinds; the copy is not tied to a person
+    if not is_encryption_ready(con):
+        raise BackupError("التشفير غير مُعدّ؛ لا نسخ تلقائي")
+    if license_readonly(con):
+        raise BackupError("وضع القراءة فقط؛ لا نسخ تلقائي")
+    dest = paths.backups_dir()
+    dest.mkdir(parents=True, exist_ok=True)
+    source = db_path(con)
+    size = sum(f.stat().st_size for f in [Path(source), *_sidecars(Path(source))] if f.exists()) if source else 0
+    try:
+        if shutil.disk_usage(dest).free < size * 3 + (16 << 20):     # the snapshot, the sealed copy, and some room
+            raise BackupError(LOW_SPACE)
+    except OSError as e:
+        raise BackupError(f"تعذّر فحص مساحة القرص: {e}") from e
+    if not _run_lock.acquire(blocking=False):
+        raise BackupError(AUTO_BUSY)
+    mark = change_mark(con)
+    try:
+        result = _write_backup(con, AUTO, dest, lambda: (_checked_device_dek(con), _keyring(con)))
+    except (sqlite3.Error, OSError, BackupError, vault.VaultError) as e:
+        raise BackupError(LOW_SPACE if _disk_full(e) else f"فشلت النسخة التلقائية: {e}") from e
+    finally:
+        _run_lock.release()
+    _put_backup_status(con, "backup.last_ok_at", _now_s())
+    _put_backup_status(con, AUTO_MARK, mark)
+    return result
+
+
+def prune_auto(dest_dir=None) -> list[Path]:
+    """Removes work-time copies beyond the newest KEEP_AUTO; other kinds, manual ones included, stay."""
+    removed = []
+    for b in [b for b in _not_future(list_backups(dest_dir)) if b.kind == AUTO][KEEP_AUTO:]:
+        try:
+            b.path.unlink(missing_ok=True)
+        except OSError:                   # Held open on Windows: the next run tries again
+            log.warning("تعذر حذف نسخة تلقائية قديمة: %s", b.path.name)
+            continue
+        removed.append(b.path)
+    return removed
 
 
 def _record_closing_failure(con, kind, started, result: BackupResult, username=None) -> None:
@@ -543,6 +618,7 @@ def prune(dest_dir=None, dek: bytes | None = None) -> list[Path]:
     for key in sorted(months, reverse=True)[:KEEP_MONTHLY]:
         keep.add(months[key].path)
     keep.update(_safety_to_keep(backups, dek))
+    keep.update([b.path for b in backups if b.kind == AUTO][:KEEP_AUTO])
     for kind in KINDS:
         if kind not in ("daily", "safety"):
             keep.update([b.path for b in backups if b.kind == kind][:KEEP_OTHER])
@@ -1477,6 +1553,9 @@ def health(con) -> tuple[str, str]:
                            "ORDER BY id DESC LIMIT 1").fetchone()
     if last_run and last_run[0] == "failed":
         return "danger", f"فشلت آخر نسخة احتياطية: {last_run[1]}"
+    auto_error = settings.get(con, AUTO_ERROR, "")
+    if auto_error:
+        return "danger", f"فشلت آخر نسخة تلقائية أثناء العمل: {auto_error}"
     last_ok = _parse(settings.get(con, "backup.last_ok_at", ""))
     if last_ok is None:
         return "danger", "لم تُؤخذ نسخة احتياطية بعد"
