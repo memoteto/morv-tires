@@ -1,0 +1,25 @@
+"""The ledger day of a correcting entry: one rule for every document that re-dates a posted figure."""
+from datetime import date
+
+from morv.infra import ledger
+
+
+def resolve(con, requested: str | None, *floors: str, today: str, error: type[Exception] = ValueError) -> str:
+    """Today unless a manager picks an earlier day inside an open period; the clock is never changed.
+
+    The day cannot be future, cannot precede any floor (the documents it corrects), and must lie after the
+    last locked day, so a cost is never moved into a closed period or silently into another one.
+    """
+    day = (requested or "").strip() or today
+    try:
+        date.fromisoformat(day)
+    except ValueError:
+        raise error("تاريخ الترحيل غير صالح") from None
+    if day > today:
+        raise error("تاريخ الترحيل لا يكون في المستقبل")
+    if floors and day < max(floors):
+        raise error("تاريخ الترحيل لا يسبق تاريخ المستند الأصلي (الفاتورة أو التسوية أو المصروف أو التصحيح)")
+    locked = ledger.locked_through(con)
+    if locked and day <= locked:
+        raise error("تاريخ الترحيل داخل فترة مقفلة؛ اختر يومًا في فترة مفتوحة")
+    return day

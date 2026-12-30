@@ -2,27 +2,14 @@
 import uuid
 from dataclasses import replace
 
-from PySide6.QtCore import QDate
 from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLineEdit
 
 from morv.core.money import fmt
 from morv.core.text import ltr
 from morv.infra import sale_quantity_corrections as corrections
 from morv.ui.modal import Modal, ask
+from morv.ui.posting_day import needs_posting_day as _needs_posting_day, set_posting_range as _set_posting_range
 from morv.ui.widgets import DateEdit, field, muted, ro_field
-
-
-def _needs_posting_day(floor: str) -> bool:
-    """The posting day is asked only when today is in another month than the dates the entry ties together."""
-    today = QDate.currentDate()
-    return (today.year(), today.month()) != (int(floor[:4]), int(floor[5:7]))
-
-
-def _set_posting_range(edit: DateEdit, floor: str) -> None:
-    edit.blockSignals(True)
-    edit.setMinimumDate(QDate.fromString(floor, "yyyy-MM-dd"))
-    edit.setDate(QDate.currentDate())
-    edit.blockSignals(False)
 
 
 class SaleQuantityCorrectionDialog(Modal):

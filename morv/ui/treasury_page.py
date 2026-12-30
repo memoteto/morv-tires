@@ -3,7 +3,8 @@ from PySide6.QtWidgets import QDialog, QGridLayout, QLabel, QPushButton, QWidget
 
 from morv.core.money import fmt
 from morv.core.text import ltr
-from morv.infra import cash_closing, internal_documents, reports, safe_count, shared_documents, treasury, treasury_view
+from morv.infra import cash_closing, expense_reclassification, internal_documents, reports, safe_count, shared_documents, treasury, treasury_view
+from morv.ui.expense_reclassification_dialog import ExpenseReclassifyDialog, ExpenseReclassifyReverseDialog
 from morv.ui.listpage import ListPage
 from morv.ui.notifications import notify
 from morv.ui.reconciliation_dialogs import ReconciliationDialog
@@ -221,10 +222,45 @@ class TreasuryPage(ListPage):
         elif info and self.session.can_read("treasury.view"):
             self.record_feature_action("treasury.internal_voucher.document", "مستند الحركة",
                                        lambda: self._open_internal_voucher(row_id, entry.source_id), "fa6-eye")
+        offer = self._reclassification_section(entry.source_id) if info and info[1] == "expense" else None
+        if offer == "reverse":
+            self.record_feature_action("treasury.expense.reclassify.reverse", "عكس إعادة التصنيف",
+                                       lambda: self._reclassify(entry.source_id, row_id, True), "fa6-clock-rotate-left")
+        elif offer == "reclassify":
+            self.record_feature_action("treasury.expense.reclassify", "إعادة تصنيف المصروف",
+                                       lambda: self._reclassify(entry.source_id, row_id, False), "fa6-pen")
         if info and info[1] != "reversal" and info[4] is None and self.can_edit():
             reverse = danger_button("عكس الحركة")
             reverse.clicked.connect(lambda: self._reverse(entry.source_id, row_id))
             self.actions(reverse)
+
+    def can_reclassify(self) -> bool:
+        from morv.infra import users
+        return (self.session.can("treasury.manage") and self.session.can(expense_reclassification.PERMISSION)
+                and users.is_active_manager(self.session.con, self.session.user))
+
+    def _reclassification_section(self, movement_id: int) -> str | None:
+        """Shows the history of an expense's reclassifications; returns the action to offer, if any."""
+        con = self.session.con
+        past = expense_reclassification.history(con, movement_id)
+        if past:
+            self.summary_section("إعادة تصنيف المصروف", "alert")
+            names = dict(treasury_view.account_names(con, [c for h in past for c in (h[3], h[4])]))
+            self.summary_table(
+                ["المستند", "من", "إلى", "التاريخ", "الحالة"],
+                [(ltr(h[1]), f"{ltr(h[3])} {names.get(h[3], '')}", f"{ltr(h[4])} {names.get(h[4], '')}", ltr(h[6]),
+                  "عكس" if h[2] == "reversal" else ("معكوس" if h[8] else "فعّال")) for h in past])
+        if not self.can_reclassify():
+            return None
+        if any(h[2] == "reclassification" and not h[8] for h in past):
+            return "reverse"
+        return "reclassify" if expense_reclassification.refusal(con, movement_id) is None else None
+
+    def _reclassify(self, movement_id: int, row_id: int, reverse: bool) -> None:
+        dialog = (ExpenseReclassifyReverseDialog if reverse else ExpenseReclassifyDialog)(self.session, movement_id, self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.reload(row_id)
+            notify(self, "تم عكس إعادة تصنيف المصروف" if reverse else "تمت إعادة تصنيف المصروف بنجاح")
 
     def _open_internal_voucher(self, row_id, movement_id):
         from morv.infra import shop

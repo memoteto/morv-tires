@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from morv.core.money import fmt
-from morv.infra import inventory, ledger
+from morv.infra import inventory, ledger, posting_day
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission, is_active_manager
 
@@ -136,26 +136,7 @@ def _today() -> str:
 
 
 def _posting_day(con, requested: str | None, *floors: str) -> str:
-    """The ledger date of the entry: today unless a manager picks an earlier day inside an open period.
-
-    The clock is never changed. The day cannot be future, cannot precede the invoice, the shortage or (for a
-    reversal) the correction it undoes, and must lie after the last locked day, so cost is never moved into
-    a closed period or silently into another one.
-    """
-    today = _today()
-    day = (requested or "").strip() or today
-    try:
-        date.fromisoformat(day)
-    except ValueError:
-        raise CorrectionError("تاريخ الترحيل غير صالح") from None
-    if day > today:
-        raise CorrectionError("تاريخ الترحيل لا يكون في المستقبل")
-    if day < max(floors):
-        raise CorrectionError("تاريخ الترحيل لا يسبق تاريخ الفاتورة أو التسوية أو التصحيح الأصلي")
-    locked = ledger.locked_through(con)
-    if locked and day <= locked:
-        raise CorrectionError("تاريخ الترحيل داخل فترة مقفلة؛ اختر يومًا في فترة مفتوحة")
-    return day
+    return posting_day.resolve(con, requested, *floors, today=_today(), error=CorrectionError)
 
 
 def _check_locks(con, *days: str) -> None:

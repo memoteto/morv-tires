@@ -41,6 +41,7 @@ class AuditModel(QAbstractTableModel):
         "draft.create": "حفظ مسودة", "draft.delete": "حذف مسودة", "warranty.record": "تسجيل ضمان بطارية",
         "warranty.close": "إغلاق ضمان بمرتجع",
         "stock.adjust": "تسوية مخزون", "stock.adjust.reverse": "عكس تسوية مخزون",
+        "expense.reclassify": "إعادة تصنيف مصروف", "expense.reclassify.reverse": "عكس إعادة تصنيف مصروف",
         "sale.qty_correct": "تصحيح كمية بيع", "sale.qty_correct.reverse": "عكس تصحيح كمية بيع",
         "profit.reserve": "تعديل احتياطي الأرباح", "profit.shares": "تحديد نسب الأرباح",
         "profit.distribute": "توزيع أرباح", "profit.reverse": "عكس توزيع أرباح",

@@ -17,7 +17,7 @@ ENTITIES = {
     "purchase_request": "طلب شراء",
     "sale": "فاتورة بيع", "sale_return": "مرتجع بيع", "purchase_invoice": "فاتورة شراء",
     "purchase_return": "مرتجع شراء", "journal_entry": "قيد محاسبي", "stock_issue": "صرف مخزون",
-    "stock_lot": "دفعة مخزون", "stock_adjustment": "تسوية مخزون", "sale_quantity_correction": "تصحيح كمية بيع", "item": "صنف",
+    "stock_lot": "دفعة مخزون", "stock_adjustment": "تسوية مخزون", "sale_quantity_correction": "تصحيح كمية بيع", "expense_reclassification": "إعادة تصنيف مصروف", "item": "صنف",
     "customer": "عميل", "supplier": "مورد", "user": "مستخدم", "partner": "شريك",
     "treasury_movement": "حركة خزينة", "cash_closing": "إقفال صندوق", "safe_count": "جرد خزنة",
     "personal_creditor": "مسؤول مموّل", "personal_funding": "مستحقات مسؤول",
