@@ -40,4 +40,4 @@ def require_period_choice(requested: str | None, day: str, documents: tuple[str,
     if not (requested or "").strip():
         raise error("القيد يقع في فترة مختلفة عن المستند الأصلي؛ اختر تاريخ الترحيل صراحةً")
     if confirmed is not True:
-        raise error("أكّد أثر القيد المحاسبي: يُحمَّل المبلغ على فترة مختلفة عن المستند الأصلي")
+        raise error("أكّد أثر القيد المحاسبي: يقع القيد في فترة مختلفة عن المستند الأصلي، فيتغيّر توزيع الحسابات بين الفترتين")
