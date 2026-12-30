@@ -7,7 +7,7 @@ from morv.core.money import fmt
 from morv.core.text import ltr
 from morv.infra import expense_reclassification as reclass
 from morv.ui.modal import Modal, ask
-from morv.ui.posting_day import needs_posting_day, set_posting_range
+from morv.ui.posting_day import needs_posting_day, period_confirm_text, set_posting_range
 from morv.ui.widgets import DateEdit, field, muted, ro_field
 
 
@@ -86,20 +86,19 @@ class ExpenseReclassifyDialog(Modal):
         self.after.findChild(QLineEdit).setText(f"{p.to_account} {p.to_name} · {fmt(p.amount)}")
         self.period_confirm.setVisible(p.period_differs)
         if p.period_differs:
-            self.period_confirm.setText(f"أؤكد أن القيد يقع في فترة {ltr(p.posting_date[:7])} المختلفة عن فترة "
-                                        f"المصروف {ltr(p.movement_date[:7])}")
+            self.period_confirm.setText(period_confirm_text(p.posting_date, p.movement_date))
         self.save_btn.setEnabled(True)
 
     def save(self) -> None:
         if not self.reason.text().strip():
-            self.notice.show_message("اكتب سبب إعادة التصنيف")
+            self.show_missing(self.reason, "اكتب سبب إعادة التصنيف")
             return
         if not self.confirm.isChecked():
-            self.notice.show_message("أكّد الحساب والمبلغ")
+            self.show_missing(self.confirm, "أكّد الحساب والمبلغ")
             return
         p = self._preview
         if p.period_differs and not self.period_confirm.isChecked():
-            self.notice.show_message("أكّد أثر القيد على الفترة المحاسبية")
+            self.show_missing(self.period_confirm, "أكّد أثر القيد على الفترة المحاسبية")
             return
         if not ask(self, "تأكيد إعادة التصنيف", f"سيُنقل {ltr(fmt(p.amount))} من {p.from_name} إلى {p.to_name} "
                                                 "بقيد مستقل، ولا يُعدَّل المستند الأصلي. متابعة؟"):
@@ -112,7 +111,7 @@ class ExpenseReclassifyDialog(Modal):
                 expected_amount=p.amount, confirmed=True, posting_date=self.posting_day(),
                 period_effect_confirmed=self.period_confirm.isChecked())
         except (reclass.ReclassError, *reclass.STORAGE_ERRORS) as e:
-            self.refresh()
+            self.refresh(keep_day=True)
             self.notice.show_message(str(e))
             return
         self.accept()
@@ -120,7 +119,7 @@ class ExpenseReclassifyDialog(Modal):
 
 class ExpenseReclassifyReverseDialog(Modal):
     def __init__(self, session, movement_id: int, parent=None):
-        super().__init__("عكس إعادة تصنيف مصروف", parent, size="small")
+        super().__init__("عكس إعادة تصنيف مصروف", parent, size="medium")
         self.session = session
         self.request_key = f"err-{uuid.uuid4().hex}"
         self.body.addWidget(muted("يُسجَّل قيد عكسي يعيد المصروف إلى حسابه الأول، ولا يُحذف المستند الأصلي.", plain=True))
@@ -167,8 +166,7 @@ class ExpenseReclassifyReverseDialog(Modal):
         self._preview = p
         self.period_confirm.setVisible(p.period_differs)
         if p.period_differs:
-            self.period_confirm.setText(f"أؤكد أن القيد العكسي يقع في فترة {ltr(p.posting_date[:7])} المختلفة عن فترة "
-                                        f"المصروف {ltr(p.movement_date[:7])} أو إعادة التصنيف {ltr(p.original_posting_date[:7])}")
+            self.period_confirm.setText(period_confirm_text(p.posting_date, p.movement_date, p.original_posting_date))
         self.save_btn.setEnabled(True)
 
     def save(self) -> None:
@@ -176,10 +174,10 @@ class ExpenseReclassifyReverseDialog(Modal):
         if p is None:
             return
         if not self.reason.text().strip():
-            self.notice.show_message("اكتب سبب العكس")
+            self.show_missing(self.reason, "اكتب سبب العكس")
             return
         if p.period_differs and not self.period_confirm.isChecked():
-            self.notice.show_message("أكّد أثر القيد على الفترة المحاسبية")
+            self.show_missing(self.period_confirm, "أكّد أثر القيد على الفترة المحاسبية")
             return
         try:
             reclass.reverse_reclassification(

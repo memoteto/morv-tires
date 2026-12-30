@@ -247,13 +247,13 @@ class TreasuryPage(ListPage):
         past = expense_reclassification.history(con, movement_id)
         if past:
             self.summary_section("إعادة تصنيف المصروف", "alert")
+            if any(h[2] == "reclassification" and not h[8] for h in past):
+                self.summary_details([("عكس الحركة الأصلية", "غير متاح قبل عكس إعادة التصنيف الفعّالة")])
             names = dict(treasury_view.account_names(con, [c for h in past for c in (h[3], h[4])]))
             self.summary_table(
                 ["المستند", "من", "إلى", "التاريخ", "الحالة"],
                 [(ltr(h[1]), f"{ltr(h[3])} {names.get(h[3], '')}", f"{ltr(h[4])} {names.get(h[4], '')}", ltr(h[6]),
                   "عكس" if h[2] == "reversal" else ("معكوس" if h[8] else "فعّال")) for h in past])
-            if any(h[2] == "reclassification" and not h[8] for h in past):
-                self.summary_details([("عكس الحركة الأصلية", "غير متاح قبل عكس إعادة التصنيف الفعّالة")])
         if not self.can_reclassify():
             return None
         if any(h[2] == "reclassification" and not h[8] for h in past):

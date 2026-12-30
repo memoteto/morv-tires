@@ -16,6 +16,9 @@ class ReclassBase(NrvBase):
 
     def setUp(self):
         super().setUp()
+        clock = mock.patch.object(erc, "_today", return_value="2026-12-30")      # Never the real date: tests are stable
+        clock.start()
+        self.addCleanup(clock.stop)
         self.n = 0
         self.manager = self.admin
         with transaction(self.con):
@@ -238,7 +241,7 @@ class PostingDayTest(ReclassBase):
             with self.assertRaisesRegex(erc.ReclassError, "لا يسبق"):
                 self.undo(posted, posting_date="2027-01-04")
 
-    def test_a_closed_period_stops_the_move_and_its_reversal(self):
+    def test_a_closed_period_stops_a_move_but_never_traps_an_existing_one(self):
         older = self.spend("5290", 100, day="2026-12-20")
         with self.on(self.JAN):
             posted = self.reclass()
@@ -246,12 +249,40 @@ class PostingDayTest(ReclassBase):
         cash_closing.close_day(self.con, self.admin, request_key=self.key("cls"), closing_date="2026-12-29",
                                counted=book, expected_book=book)
         period_lock.lock_period(self.con, self.admin, request_key=self.key("lock"), through_date="2026-12-29")
-        with self.on("2027-01-06"):
-            with self.assertRaisesRegex(erc.ReclassError, "معالجة محاسبية معتمدة"):
-                self.undo(posted)
         self.assertIn("فترة مقفلة", erc.refusal(self.con, older) or "")
         with self.assertRaisesRegex(erc.ReclassError, "فترة مقفلة"):
             erc.preview(self.con, older, "5240")
+        with self.on("2027-01-06"):
+            with self.assertRaisesRegex(erc.ReclassError, "لا يسبق"):         # never before the reclassification itself
+                self.undo(posted, posting_date="2026-12-29")
+            undone = self.undo(posted)               # the expense's month is closed now; the reversal posts in the open one
+        self.assertEqual(self.con.execute("SELECT posting_date FROM expense_reclassifications WHERE id=?",
+                                          (undone.id,)).fetchone()[0], "2027-01-06")
+        self.assertEqual(self.balance("5210"), AMOUNT)
+
+    def test_a_bank_fee_movement_is_never_reclassified_even_after_its_reconciliation_is_cancelled(self):
+        self.con.execute(
+            "INSERT INTO bank_reconciliations (number, request_key, payload_hash, kind, account_code, statement_date, "
+            "statement_balance, program_balance, difference) VALUES ('BR-1', 'bankrec-0001', 'x', 'reconciliation', "
+            "'1210', '2026-12-28', 0, 0, 0)")
+        fee = treasury.post_movement(self.con, self.admin, request_key="bankrec-0001-fee", kind="expense", amount=100,
+                                     memo="رسوم", money_account="1110", other_account="5290", movement_date=self.MOVE_DAY).id
+        self.assertIn("رسوم مطابقة بنكية", erc.refusal(self.con, fee) or "")
+        with self.assertRaisesRegex(erc.ReclassError, "رسوم مطابقة بنكية"):
+            erc.preview(self.con, fee, "5250")
+
+    def test_only_active_expense_accounts_are_offered_and_accepted(self):
+        self.con.execute("UPDATE accounts SET active = 0 WHERE code = '5220'")
+        self.assertNotIn("5220", [c for c, _ in erc.targets(self.con, self.movement)])
+        with self.assertRaisesRegex(erc.ReclassError, "غير مفعّل"):
+            erc.preview(self.con, self.movement, "5220")
+
+    def test_the_engine_and_the_database_allow_the_same_expense_accounts(self):
+        import re
+        from pathlib import Path
+        sql = next(Path("morv/infra/db/migrations").glob("0088_*.sql")).read_text(encoding="utf-8")
+        found = set(re.findall(r"'(52\d\d)'", sql))
+        self.assertEqual(found, set(treasury.EXPENSE_ACCOUNTS))
 
 
 class TriggerTest(ReclassBase):

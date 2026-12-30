@@ -67,6 +67,8 @@ class ExpenseReclassificationUiTest(unittest.TestCase):
         dlg.save()                                                      # no confirmation: nothing posted
         self.assertEqual(erc.history(self.con, self.movement), [])
         dlg.confirm.setChecked(True)
+        dlg.show()
+        self.assertLessEqual(dlg.scroll.widget().minimumSizeHint().width(), dlg.scroll.viewport().width())
         self.assertTrue(dlg._preview.period_differs)                    # the expense is in an earlier month than today
         with mock.patch("morv.ui.expense_reclassification_dialog.ask", return_value=True):
             dlg.save()                                                  # the effect on the period is not confirmed yet
@@ -81,6 +83,8 @@ class ExpenseReclassificationUiTest(unittest.TestCase):
         undo = ExpenseReclassifyReverseDialog(self.session, self.movement)
         self.addCleanup(dispose, undo, self.app)
         undo.reason.setText("خطأ")
+        undo.show()
+        self.assertLessEqual(undo.scroll.widget().minimumSizeHint().width(), undo.scroll.viewport().width())
         if undo._preview.period_differs:
             undo.save()
             self.assertEqual(len(erc.history(self.con, self.movement)), 1)   # the period effect is confirmed first
