@@ -127,7 +127,7 @@ class BackupLayoutTest(unittest.TestCase):
         self.assertEqual(tab.model.rowCount(), 0)
         tab.backup_btn.click()
         self.assertEqual(tab.model.rowCount(), 1)
-        self.assertIn("1 نسخة محفوظة", tab.stat_local[2].text())
+        self.assertIn("عدد النسخ: 1", tab.stat_local[2].text())
         self.choose_first_backup(tab)
         tab.test_btn.click()
         self.assertTrue(settings.get(self.con, "backup.last_test_at", ""))

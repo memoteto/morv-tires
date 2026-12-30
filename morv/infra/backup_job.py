@@ -1,6 +1,7 @@
 """Runs the scheduled backup on a connection of its own, so no connection ever crosses a thread."""
 import threading
 import time
+import weakref
 
 from morv.infra import backup, backup_auto, paths
 from morv.infra.db.connection import open_db
@@ -34,6 +35,9 @@ def run_auto_alone(username: str | None = None, *, license_gate: LicenseGate | N
         con.close()
 
 
+_jobs: "weakref.WeakSet[AutoBackup]" = weakref.WeakSet()
+
+
 class AutoBackup:
     """One work-time copy on its own thread: told to stop and waited for, never open-endedly.
 
@@ -50,8 +54,10 @@ class AutoBackup:
         self.lines: list[str] = []
         self.error: str | None = None       # What stopped it when the data could not record it (no connection...)
         self.cancelled = False
+        _jobs.add(self)
 
     def start(self) -> None:
+        backup.register_background(self._thread)       # Until it ends, no session starts and nothing is restored
         self._thread.start()
 
     def _run(self) -> None:
@@ -84,6 +90,13 @@ class AutoBackup:
         """Cancels and waits up to `limit` seconds; False means still running, so nothing may be swapped."""
         self.cancel()
         return self.wait(limit)
+
+
+def stop_all_background(limit: float = AUTO_STOP_LIMIT_SECONDS) -> bool:
+    """Asks every running work-time copy to stop and waits up to `limit`; False means one still runs."""
+    for job in list(_jobs):
+        job.cancel()
+    return backup.wait_background(limit)
 
 
 def _note(write, license_gate: LicenseGate | None) -> None:

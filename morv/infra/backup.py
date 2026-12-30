@@ -10,6 +10,7 @@ import sqlite3
 import stat
 import tempfile
 import threading
+import time
 from contextlib import closing
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
@@ -125,6 +126,75 @@ def _sha256(path: Path) -> str:
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+# ---------- Background copies: one registry, so nothing is swapped or restored beside a live one ----------
+
+COPY_RUNNING = "نسخة احتياطية ما زالت تُكتب؛ انتظر انتهاءها ثم أعد المحاولة"
+_background: list[threading.Thread] = []
+_background_lock = threading.Lock()
+
+
+def register_background(thread: threading.Thread) -> None:
+    """A thread that holds a connection to the data or a half-written copy, until it ends."""
+    with _background_lock:
+        _background[:] = [t for t in _background if t.is_alive()]
+        _background.append(thread)
+
+
+def background_running() -> bool:
+    """True while a registered background copy still lives and so holds the data or a part file."""
+    with _background_lock:
+        _background[:] = [t for t in _background if t.is_alive()]
+        return bool(_background)
+
+
+def wait_background(seconds: float) -> bool:
+    """Waits up to `seconds` for every registered copy to end; False when one still runs."""
+    deadline = time.monotonic() + seconds
+    with _background_lock:
+        threads = list(_background)
+    for t in threads:
+        t.join(max(0.0, deadline - time.monotonic()))
+    return not background_running()
+
+
+# What a work-time copy was last proven to be: (path, size, mtime) -> (checked at, whole). It spares the window
+# a full read on every refresh; a copy is read again after RECHECK_SECONDS or when the file changes.
+RECHECK_SECONDS = 1800
+_proven: dict[tuple, tuple[float, bool]] = {}
+
+
+def _stamp(path: Path) -> tuple:
+    st = path.stat()
+    return str(path), st.st_size, st.st_mtime_ns
+
+
+def _remember_whole(path: Path, whole: bool) -> None:
+    try:
+        key = _stamp(path)
+    except OSError:
+        return
+    if len(_proven) > 64:
+        _proven.clear()
+    _proven[key] = (time.monotonic(), whole)
+
+
+def _proven_whole(path: Path, check) -> bool:
+    """The cached verdict for this exact file state, else `check()` once and keep it."""
+    try:
+        key = _stamp(path)
+    except OSError:
+        return False
+    hit = _proven.get(key)
+    if hit is not None and time.monotonic() - hit[0] < RECHECK_SECONDS:
+        return hit[1]
+    try:
+        whole = bool(check())
+    except (OSError, vault.VaultError):
+        whole = False
+    _remember_whole(path, whole)
+    return whole
 
 
 def verify_db_file(path) -> tuple:
@@ -426,7 +496,8 @@ def create_backup(con: sqlite3.Connection, kind: str = "manual", dest_dir=None, 
     _record(con, "backup", kind, started, result, username)
     if kind != "safety":
         _put_backup_status(con, "backup.last_ok_at", _now_s())
-        _put_backup_status(con, AUTO_MARK, mark)
+        if encrypted:                    # A plain copy is no baseline: the position is kept only by a sealed one
+            _put_backup_status(con, AUTO_MARK, mark)
     return result
 
 
@@ -486,8 +557,8 @@ def create_auto_backup(con: sqlite3.Connection, username: str | None = None, can
         raise BackupError(f"تعذّر فحص مساحة القرص: {e}") from e
     if not _run_lock.acquire(blocking=False):
         raise BackupError(AUTO_BUSY)
-    mark = change_mark(con)
     try:
+        mark = change_mark(con)
         result = _write_backup(con, AUTO, dest, lambda: (_checked_device_dek(con), _keyring(con)), cancel)
     except BackupCancelled:
         raise
@@ -497,6 +568,7 @@ def create_auto_backup(con: sqlite3.Connection, username: str | None = None, can
         _run_lock.release()
     record = {"file": result.path.name, "size": result.size_bytes, "sha256": result.sha256, "at": _now_s(),
               "detail": result.detail, "verified": True}      # _write_backup read the sealed copy back before publishing
+    _remember_whole(result.path, True)                  # Just sealed and read back: the window need not read it again
     _put_backup_status(con, AUTO_LAST, json.dumps(record, ensure_ascii=False))
     _put_backup_status(con, "backup.last_ok_at", record["at"])
     _put_backup_status(con, AUTO_MARK, mark)
@@ -519,9 +591,7 @@ def auto_summary(con) -> list[str]:
     lines = []
     last = auto_last(con)
     if last:
-        kb = max(1, int(last.get("size", 0)) // 1024)
-        lines.append(f"آخر نسخة تلقائية ناجحة: {ltr(str(last.get('at', ''))[:16])} · {ltr(last['file'])} · "
-                     f"{ltr(str(kb))} ك.ب · قُرئت كاملة بعد الكتابة")
+        lines.append(f"آخر نسخة تلقائية ناجحة: {ltr(str(last.get('at', ''))[:16])}")
     error = settings.get(con, AUTO_ERROR, "")
     if error:
         at = settings.get(con, AUTO_ERROR_AT, "")
@@ -530,7 +600,12 @@ def auto_summary(con) -> list[str]:
 
 
 def auto_state(con) -> tuple[str, str]:
-    """('ok'|'none'|'danger', text): whether the newest work-time copy on disk is whole and as recorded."""
+    """('ok'|'none'|'danger', text): whether the newest work-time copy on disk is whole and as recorded.
+
+    The recorded SHA-256 is compared with the file, so a damaged body is found even when its size and header
+    are intact. The comparison (or, for a copy that is not the recorded one, the full read with the key) is
+    made once per file state and kept, never on every refresh of the window.
+    """
     last = auto_last(con)
     newest = next((b for b in _not_future(list_backups()) if b.kind == AUTO), None)
     if last is None and newest is None:
@@ -539,10 +614,17 @@ def auto_state(con) -> tuple[str, str]:
         # Pruned by retention is fine only when a newer one stands in its place
         if newest is None or newest.path.name <= last["file"]:
             return "danger", f"النسخة التلقائية الأخيرة {last['file']} مفقودة"
-    if newest is not None and not _intact(newest, None):
-        return "danger", f"أحدث نسخة تلقائية {newest.path.name} غير صالحة أو تالفة"
-    if last is not None and newest is not None and newest.path.name == last["file"] and newest.size_bytes != last["size"]:
-        return "danger", f"حجم النسخة التلقائية {last['file']} لا يطابق المسجّل"
+    if newest is not None:
+        recorded = last is not None and newest.path.name == last["file"]
+        if recorded and newest.size_bytes != last["size"]:
+            return "danger", f"حجم النسخة التلقائية {last['file']} لا يطابق المسجّل"
+        if recorded and last.get("sha256"):
+            whole = _proven_whole(newest.path, lambda: _sha256(newest.path) == last["sha256"])
+        else:
+            dek = device_dek(con)
+            whole = _proven_whole(newest.path, lambda: _intact(newest, dek))
+        if not whole:
+            return "danger", f"أحدث نسخة تلقائية {newest.path.name} غير صالحة أو تالفة"
     return "ok", ""
 
 
@@ -1416,6 +1498,8 @@ def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | N
     """recovery: a damaged live database, replaced on the typed secret alone and never settled."""
     license_gate = resolve_license_gate(db_path, license_gate)
     _require_restore_license(license_gate)
+    if background_running():               # A live copy still holds the data or a part file: nothing is swapped
+        raise BackupError(COPY_RUNNING)
     db = Path(db_path)
     recover_interrupted_restore(db)
     if not recovery:
