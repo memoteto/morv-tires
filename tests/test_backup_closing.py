@@ -450,7 +450,9 @@ class ClosingFlashTest(_Closing):
         self._work("Fake Work After The Morning")
         usb = self._flash()
         real = vault.opens_with
-        local_fails = lambda path, dek: False if Path(path).parent == self.dir / "backups" else real(path, dek)  # noqa: E731
+        # The copy just written (still a part file) fails its read-back; copies already published open as usual
+        local_fails = lambda path, dek: (  # noqa: E731
+            False if Path(path).parent == self.dir / "backups" and Path(path).name.endswith(".part") else real(path, dek))
         with mock.patch.object(vault, "opens_with", local_fails), mock.patch.object(backup.log, "warning"):
             lines = backup.run_scheduled(self.con, closing=True)
         self.assertNotIn("نسخة الإغلاق", lines)

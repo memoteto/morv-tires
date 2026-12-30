@@ -155,7 +155,8 @@ class QuoteConsentMigrationTest(unittest.TestCase):
                 def without_backup_metadata(dump):
                     return tuple(line for line in dump if not (
                         line.startswith('INSERT INTO "backup_runs" ') or
-                        line.startswith('INSERT INTO "settings" VALUES(\'backup.last_ok_at\',')))
+                        line.startswith('INSERT INTO "settings" VALUES(\'backup.last_ok_at\',') or
+                        line.startswith('INSERT INTO "settings" VALUES(\'backup.auto_mark\',')))
 
                 def before_apply():
                     result = backup.create_backup(con, "pre_migration", root / "backups", plain=True)

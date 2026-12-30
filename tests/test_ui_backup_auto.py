@@ -1,0 +1,120 @@
+"""The window asks for a work-time backup on a timer and runs it off its own thread."""
+from unittest import mock
+
+from morv.infra import backup, backup_auto, ledger, settings
+from morv.infra.db.connection import transaction
+from tests import test_ui_phase1
+from tests.qt_app import own_widget, require_qt
+
+
+@require_qt()
+class WindowAutoBackupTest(test_ui_phase1._Base):
+    def _window(self):
+        from morv.ui.shell import MainWindow
+        self.make_admin()
+        w = own_widget(self, MainWindow(self.session(), self.app))
+        w.health_timer.stop()
+        w.auto_backup_timer.stop()
+        backup.create_backup(self.con, "daily")                  # the startup copy: positions are in place
+        return w
+
+    def _operate(self, times):
+        for n in range(times):
+            with transaction(self.con):
+                ledger.post_entry(self.con, self.admin, "2026-12-29", "test", 7000 + n, "عملية وهمية",
+                                  [("1110", 100, 0), ("4110", 0, 100)])
+
+    def _autos(self):
+        return [b for b in backup.list_backups() if b.kind == backup.AUTO]
+
+    def test_the_timer_is_on_and_nothing_starts_when_nothing_is_due(self):
+        from morv.ui import shell
+        from morv.ui.shell import MainWindow
+        w = self._window()
+        w.auto_backup_timer.start()
+        self.assertTrue(w.auto_backup_timer.isActive())
+        self.assertEqual(w.auto_backup_timer.interval(), shell.AUTO_BACKUP_TICK_MS)
+        w.auto_backup_timer.stop()
+        del MainWindow
+        with mock.patch.object(shell, "AutoBackup") as job:
+            w.auto_backup_tick()
+        job.assert_not_called()
+
+    def test_ten_operations_start_one_runner_and_a_second_tick_does_not_add_another(self):
+        from morv.ui import shell
+        w = self._window()
+        self._operate(10)
+        with mock.patch.object(shell, "AutoBackup") as job:
+            job.return_value.running = True
+            w.auto_backup_tick()
+            w.auto_backup_tick()
+        job.assert_called_once()
+        job.return_value.start.assert_called_once()
+
+    def test_the_real_runner_takes_the_copy_and_closing_waits_for_it(self):
+        w = self._window()
+        self._operate(10)
+        self.assertEqual(backup_auto.due(self.con), "ops")
+        w.auto_backup_tick()
+        self.assertTrue(w._auto_job.wait(30))
+        self.assertEqual(len(self._autos()), 1)
+        self.assertIsNone(backup_auto.due(self.con))
+        self.assertEqual(settings.get(self.con, backup.AUTO_ERROR, ""), "")
+        w.close()                                                # closing still takes its own fresh daily
+        self.assertEqual(len([b for b in backup.list_backups() if b.kind == "daily"]), 2)
+        self.assertEqual(len(self._autos()), 1)
+
+    def test_a_read_only_window_never_starts_one(self):
+        from morv.ui import shell
+        w = self._window()
+        self._operate(10)
+        w.session.license_readonly = True
+        with mock.patch.object(type(w.session), "readonly", new_callable=mock.PropertyMock, return_value=True), \
+                mock.patch.object(shell, "AutoBackup") as job:
+            w.auto_backup_tick()
+        job.assert_not_called()
+
+    def test_an_unrecorded_failure_shows_on_the_indicator_once_and_clears_with_the_next_success(self):
+        w = self._window()
+        self._operate(10)
+        with mock.patch("morv.infra.backup_job.open_db", side_effect=OSError("cannot open")):
+            w.auto_backup_tick()
+            self.assertTrue(w._auto_job.wait(30))
+            w._poll_auto_backup()
+        self.assertIn("cannot open", w._auto_failure)
+        tip = w.backup_led.toolTip()
+        self.assertIn("cannot open", tip)
+        w._poll_auto_backup()
+        self.assertEqual(w.backup_led.toolTip(), tip)                # nothing is stacked or repeated
+        w.auto_backup_tick()                                          # the connection works again: a real copy
+        self.assertTrue(w._auto_job.wait(30))
+        w._poll_auto_backup()
+        self.assertEqual(w._auto_failure, "")
+        self.assertNotIn("cannot open", w.backup_led.toolTip())
+
+    def test_closing_and_a_second_close_are_not_stacked_and_the_copy_is_stopped_first(self):
+        w = self._window()
+        self._operate(10)
+        w.auto_backup_tick()
+        job = w._auto_job
+        w.close()
+        self.assertFalse(job.running)
+        self.assertTrue(w._closing)
+        from PySide6.QtGui import QCloseEvent
+        again = QCloseEvent()
+        w.closeEvent(again)
+        self.assertFalse(again.isAccepted())                           # re-entry is refused
+
+    def test_a_restore_waits_for_the_running_copy_and_is_refused_when_it_does_not_stop(self):
+        w = self._window()
+        fake = mock.Mock(running=True)
+        fake.wait.return_value = False
+        w._auto_job = fake
+        self.assertFalse(w.stop_auto_backup(limit=0.1))
+        fake.cancel.assert_called_once()
+        self.assertFalse(w.auto_backup_timer.isActive())
+        w.resume_auto_backup()
+        self.assertTrue(w.auto_backup_timer.isActive())
+        w._auto_job = mock.Mock(running=False)
+        self.assertTrue(w.stop_auto_backup())
+        w.auto_backup_timer.stop()
