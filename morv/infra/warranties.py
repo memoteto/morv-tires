@@ -183,7 +183,7 @@ def record_sale(con: sqlite3.Connection, by, *, sale_id: int, per_line: dict[int
 
 
 def net_qty(con: sqlite3.Connection, sale_line_id: int) -> int:
-    """Units of a sale line still with the customer: sold (as corrected) minus every posted return of that line."""
+    """Units of a sale line still with the customer: sold (as corrected) minus every posted return."""
     # Pre-0087 schemas (seeded by older tests) have no quantity_corrections table; l.qty is then the only figure.
     sold = ("(SELECT effective_qty FROM sale_line_quantities WHERE sale_line_id = l.id)"
             if inventory.has_table(con, "quantity_corrections") else "l.qty")
@@ -399,7 +399,7 @@ class BatteryLine:
 
 
 def battery_lines(con: sqlite3.Connection, sale_id: int) -> list[BatteryLine]:
-    """Battery lines of one invoice: units still held after corrections, returns and open serial warranties."""
+    """Battery lines of one invoice: units held after corrections, returns and open serial warranties."""
     # qty is the corrected (effective) quantity, same figure net_qty uses, so a correction on the line is
     # reflected here too, not just l.qty as originally recorded.
     sold = ("(SELECT effective_qty FROM sale_line_quantities WHERE sale_line_id = l.id)"

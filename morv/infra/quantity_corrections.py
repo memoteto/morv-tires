@@ -1,5 +1,7 @@
-"""Corrects a posted sale or purchase quantity: a shortage reclass, a direct sale issue/restore, or a re-divided
-purchase layer. Three independent, never-mixed paths; see morv/infra/db/migrations/0087_quantity_corrections.sql."""
+"""Corrects a posted sale/purchase quantity: shortage reclass, direct issue, restore or re-split layer.
+
+Three independent paths, never mixed; see morv/infra/db/migrations/0087_quantity_corrections.sql.
+"""
 import hashlib
 import json
 import sqlite3
@@ -377,7 +379,7 @@ def reverse_correction(con: sqlite3.Connection, by, *, request_key: str, correct
 
 
 def history(con: sqlite3.Connection, sale_id: int) -> list[tuple]:
-    """(number, kind, line_no, qty, amount, path, adjustment number or None, date, reason, reversed) for one sale."""
+    """(number, kind, line_no, qty, amount, path, adjustment number or None, date, reason, reversed)."""
     if not available(con):
         return []
     return con.execute(
@@ -432,7 +434,7 @@ class DirectPreview:
 
 
 def _issue_slices(con, issue_id: int) -> tuple:
-    """(layers, lots) of one stock_issues row, in the order it consumed them; the one place both paths read it."""
+    """(layers, lots) of one stock_issues row, in consumption order; the one place both paths read it."""
     released = "writedown_released" if inventory.has_release(con) else "0"
     layers = [(r[0], r[1], r[2], r[3]) for r in con.execute(
         f"SELECT layer_id, qty, cost, {released} FROM cost_allocations WHERE issue_id=? ORDER BY id", (issue_id,))]
@@ -447,7 +449,7 @@ def _already_direct_decreased(con, sale_line_id: int) -> int:
 
 
 def _open_warranties(con, sale_line_id: int) -> int:
-    """Actual open (not yet closed by a return) serial warranties on this line — never a stand-in for net_qty."""
+    """Actual open (not closed by a return) serial warranties on this line — never a stand-in for net_qty."""
     return con.execute("SELECT count(*) FROM battery_warranties WHERE sale_line_id=? AND closed_return_id IS NULL",
                        (sale_line_id,)).fetchone()[0]
 
@@ -900,7 +902,7 @@ def purchase_reversal_preview(con: sqlite3.Connection, correction_id: int,
 
 def reverse_purchase_correction(con: sqlite3.Connection, by, *, request_key: str, correction_id: int, reason: str,
                                 posting_date: str | None = None, period_effect_confirmed: bool = False) -> Posted:
-    """Restores the layer and lot exactly from the purchase line's own immutable recorded qty and unit cost."""
+    """Restores the layer and lot from the purchase line's own immutable recorded qty and unit cost."""
     _require_purchase(con, by)
     key = (request_key or "").strip()
     if len(key) < 8:
