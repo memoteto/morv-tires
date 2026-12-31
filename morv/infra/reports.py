@@ -1339,7 +1339,8 @@ def supplier_aging(con, end: str, *, due_only: bool = False) -> Table:
 
 ITEM_CARD_LABELS = {"receipt": "استلام شراء", "issue": "صرف", "return": "مرتجع بيع", "restock": "عكس مرتجع مورد",
                     "adjust_in": "زيادة جرد", "adjust_out": "عجز جرد", "opening_in": "رصيد افتتاحي",
-                    "opening_out": "عكس رصيد افتتاحي"}
+                    "opening_out": "عكس رصيد افتتاحي", "correction_in": "تصحيح كمية شراء (زيادة)",
+                    "correction_out": "تصحيح كمية شراء (نقص)"}
 
 
 def item_card(con, item_id: str, start: str, end: str) -> Table:

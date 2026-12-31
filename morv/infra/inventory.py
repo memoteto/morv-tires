@@ -127,7 +127,7 @@ def preview_net_costs(con, wanted, day: str) -> list:
 
 
 def require_not_valued_after(con, layer_id: int, day: str) -> None:
-    """A write-down or quantity correction measured its layer on its date; an earlier-dated issue is refused."""
+    """A write-down or quantity correction measured this layer on a date; an earlier issue is refused."""
     if has_table(con, "inventory_writedowns"):
         valued = inventory_writedowns.last_valuation(con, layer_id)
         if valued and valued > day:

@@ -33,7 +33,7 @@ class PurchaseReturnsTest(Base):
         sqc.post_purchase_correction(self.con, self.admin, request_key="pqc-key01", purchase_line_id=pl, new_qty=11,
                                      reason="تصحيح اختبار", expected_cost_total=p.cost_total,
                                      expected_recorded_qty=p.recorded_qty, posting_date="2026-11-01")
-        with self.assertRaisesRegex(PurchaseReturnError, "تصحيح كمية فعّال"):
+        with self.assertRaisesRegex(PurchaseReturnError, "تصحيح كمية شراء فعّال"):
             self.send(pl, 1)
 
     def test_invoice_history_includes_full_cross_invoice_return_and_its_reversal(self):
