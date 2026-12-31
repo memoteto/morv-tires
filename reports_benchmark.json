@@ -1,0 +1,26 @@
+[
+ {
+  "rows": 1067,
+  "ready_ms": 102.0,
+  "event_gap_max_ms": 15.7,
+  "scroll_to_end_ms": 424.3,
+  "rss_before_kib": 81484,
+  "rss_after_kib": 101348
+ },
+ {
+  "rows": 10667,
+  "ready_ms": 63.2,
+  "event_gap_max_ms": 9.4,
+  "scroll_to_end_ms": 540.9,
+  "rss_before_kib": 102456,
+  "rss_after_kib": 106624
+ },
+ {
+  "rows": 84267,
+  "ready_ms": 88.4,
+  "event_gap_max_ms": 12.8,
+  "scroll_to_end_ms": 529.3,
+  "rss_before_kib": 135872,
+  "rss_after_kib": 148268
+ }
+]
