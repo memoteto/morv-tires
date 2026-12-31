@@ -19,13 +19,13 @@ from morv.core import dot as dot_rules
 from morv.infra import (installment_report, installment_view, inventory_report, profit_report, purchase_report, balance_sheet as balance_sheet_report, bank_report, cash_flow as cash_flow_report, customer_receipts,
                         deposit_report, distribution_report, income_statement, stock_asof, suspended_balances, users)
 from morv.infra.db.connection import read_snapshot
-from morv.infra import item_kind_sql, lot_dot, old_goods, quantity_corrections
+from morv.infra import item_kind_sql, lot_dot, old_goods, quantity_corrections, tradein_report
 
 TEXT, CODE, MONEY, DATE = "text", "code", "money", "date"
 # The catalogue in reading order, grouped: a flat list of twenty mixed reports is not scannable,
 # and a new report has to join a group instead of landing at the end.
 GROUPS = (("المالية", ("income", "balance_sheet", "cash_flow", "trial", "journal", "ledger", "partner", "suspended", "vat", "vat_differences", "partner_distributions")),
-          ("المبيعات", ("daily_sales", "sales_profit", "top_items", "returns")),
+          ("المبيعات", ("daily_sales", "sales_profit", "top_items", "returns", "tradein_profitability")),
           ("المشتريات والمخزون", ("purchases", "purchase_returns", "supplier_performance", "stock_valuation", "reorder_level", "slow_moving", "dot_ages", "inventory_turnover", "count_variances", "item_card")),
           ("ذمم العملاء والموردين", ("credit_aging", "aging", "installment_expected", "installment_efficiency", "installment_late", "installment_interest", "deposit_balances", "suppliers", "supplier_aging")),
           ("الخزينة", ("collections", "expenses", "cash_count_history", "bank_reconciliations")))
@@ -41,6 +41,7 @@ TITLES = {"vat": "ضريبة القيمة المضافة", "vat_differences": "�
           "cash_count_history": "سجل إقفال الصندوق وجرد الخزنة",
           "collections": "المقبوضات", "purchases": "المشتريات حسب المورد والصنف", "purchase_returns": "مرتجعات المشتريات", "supplier_performance": "أداء الموردين", "returns": "مرتجعات البيع",
           "supplier_aging": "أعمار مستحقات الموردين", "item_card": "كارت الصنف", "reorder_level": "حد إعادة الطلب", "dot_ages": "أعمار DOT للإطارات",
+          "tradein_profitability": "ربحية فواتير الاستبدال",
           "inventory_turnover": "دوران المخزون", "count_variances": "فروقات تسويات الجرد",
           "deposit_balances": "أرصدة عربون العملاء", "bank_reconciliations": "سجل المطابقات البنكية",
           "partner_distributions": "توزيعات أرباح الشركاء"}
@@ -1285,6 +1286,38 @@ def returns(con, start: str, end: str) -> Table:
                  (TEXT, CODE, CODE, CODE, MONEY), tuple(rows), 0)
 
 
+def tradein_profitability(con, start: str, end: str) -> Table:
+    """New item's own margin beside the trade-in's held and realized value, per invoice that received one.
+
+    The new item's figures share their source with sales_profit's own (stock_issues, cost_allocations,
+    quantity_corrections), so they tie the same way that report already does; the old item's figures come
+    from accounts 4150/5130/1420. The received value is a settlement fact only, never added into a profit
+    figure - it is already the cost basis the old item's resale profit is computed against, so adding it
+    again would double it. Everything is "as of end": a later correction, return, resale or reversal never
+    changes a report already read for this date.
+    """
+    start, end = _range(start, end)
+    rows_data = tradein_report.collect(con, start, end)
+    rows, totals = [], [0] * 8
+    for r in rows_data:
+        rows.append(("line", (r.number, r.sale_date, r.customer, r.new_revenue, r.new_cost, r.new_profit,
+                              r.received_value, r.cash_paid, r.remaining_value, r.realized_old_profit,
+                              r.deal_profit, r.compensation_needed)))
+        for i, v in enumerate((r.new_revenue, r.new_cost, r.new_profit, r.received_value, r.cash_paid,
+                              r.remaining_value, r.realized_old_profit, r.deal_profit)):
+            totals[i] += v
+    rows.append(("grand", ("", "", "الإجمالي", *totals, None)))
+    note = ("لا مبلغ تعويض ظاهريًا حيث لا قديم متبقٍ بالمخزون لتلك الفاتورة؛ حيث ظهر فهو الإيراد الإضافي المطلوب "
+           "من بيعه ليصل الربح المحقق للصفقة صفرًا، لا حكمًا بإمكانية تحقّقه")
+    return Table("tradein_profitability", TITLES["tradein_profitability"],
+                 f"من {start} إلى {end} · حسب تاريخ الفاتورة، والقديم كما وقف عليه الدفتر حتى {end} · {note}",
+                 ("الفاتورة", "التاريخ", "العميل", "إيراد الجديد", "تكلفة الجديد", "ربح/خسارة الجديد",
+                  "قيمة القديم المستلم", "المدفوع", "قيمة القديم المتبقي", "ربح القديم المباع",
+                  "الربح المحقق للصفقة", "المطلوب للتعادل"),
+                 (CODE, DATE, TEXT, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY),
+                 tuple(rows), 2)
+
+
 def supplier_aging(con, end: str, *, due_only: bool = False) -> Table:
     """Open supplier balances by days past due; returns and payments settle the oldest invoice first."""
     _s, end = _range("0001-01-01", end)
@@ -1654,6 +1687,8 @@ def build(con, key: str, start: str, end: str, account: str = "", compare: bool 
         return supplier_performance(con, start, end)
     if key == "returns":
         return returns(con, start, end)
+    if key == "tradein_profitability":
+        return tradein_profitability(con, start, end)
     if key == "supplier_aging":
         return supplier_aging(con, end, due_only=account == "due")
     if key == "item_card":

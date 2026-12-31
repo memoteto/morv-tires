@@ -1,0 +1,140 @@
+"""Per-invoice profitability of trade-in sales: the new item's own margin beside the old item's fate."""
+import sqlite3
+from dataclasses import dataclass
+
+from morv.infra import inventory, quantity_corrections
+
+
+@dataclass(frozen=True)
+class DealRow:
+    sale_id: int
+    number: str
+    sale_date: str
+    customer: str
+    new_revenue: int
+    new_cost: int
+    received_value: int
+    cash_paid: int
+    remaining_value: int
+    realized_old_profit: int
+    compensation_needed: int | None   # None: nothing left in stock to judge against, never shown as zero
+
+    @property
+    def new_profit(self) -> int:
+        return self.new_revenue - self.new_cost
+
+    @property
+    def deal_profit(self) -> int:
+        return self.new_profit + self.realized_old_profit
+
+
+def _new_item_figures(con: sqlite3.Connection, sale_ids: tuple[int, ...], end: str) -> dict[int, tuple[int, int]]:
+    """(revenue, cost) per sale_id, net of tax and of any return or correction dated on or before `end`."""
+    if not sale_ids:
+        return {}
+    marks = ",".join("?" * len(sale_ids))
+    revenue: dict[int, int] = dict.fromkeys(sale_ids, 0)
+    cost: dict[int, int] = dict.fromkeys(sale_ids, 0)
+    for sid, net in con.execute(
+            f"SELECT sl.sale_id, sum(sl.net_total - sl.tax_amount) FROM sale_lines sl "
+            f"WHERE sl.sale_id IN ({marks}) GROUP BY sl.sale_id", sale_ids):
+        revenue[sid] += net
+    released = (" - coalesce((SELECT sum(a.writedown_released) FROM cost_allocations a WHERE a.issue_id = si.id), 0)"
+                if inventory.has_release(con) else "")
+    for sid, c in con.execute(
+            f"SELECT si.source_id, sum(si.cost_total{released}) FROM stock_issues si "
+            f"WHERE si.source_type='sale' AND si.source_id IN ({marks}) GROUP BY si.source_id", sale_ids):
+        cost[sid] += c
+    if inventory.has_column(con, "defective_disposal_lines", "sale_line_id"):
+        for sid, c in con.execute(
+                f"SELECT sl.sale_id, sum(dl.carried) FROM defective_disposal_lines dl "
+                f"JOIN sale_lines sl ON sl.id = dl.sale_line_id WHERE sl.sale_id IN ({marks}) GROUP BY sl.sale_id",
+                sale_ids):
+            cost[sid] += c
+    if quantity_corrections.available(con):
+        # Same signed pattern as profit_report.collect: an increase correction (or a reversed decrease) adds qty
+        # and cost; cut off at `end` so a later correction never changes a report already read for this date.
+        for sid, c in con.execute(
+                f"SELECT sl.sale_id, sum(jl.debit - jl.credit) FROM quantity_corrections c "
+                "JOIN journal_lines jl ON jl.entry_id = c.journal_entry_id AND jl.account_code = c.cogs_account "
+                f"JOIN sale_lines sl ON sl.id = c.sale_line_id WHERE sl.sale_id IN ({marks}) AND c.posting_date <= ? "
+                "GROUP BY sl.sale_id", (*sale_ids, end)):
+            cost[sid] += c
+    returned_release = (" - rl.writedown_released" if inventory.has_column(con, "sale_return_lines", "writedown_released")
+                        else "")
+    for sid, value, c in con.execute(
+            f"SELECT sl.sale_id, sum(rl.value - rl.tax_amount), sum(rl.cost{returned_release}) "
+            "FROM sale_return_lines rl JOIN sale_returns r ON r.id = rl.return_id "
+            f"JOIN sale_lines sl ON sl.id = rl.sale_line_id WHERE sl.sale_id IN ({marks}) AND r.return_date <= ? "
+            "GROUP BY sl.sale_id", (*sale_ids, end)):
+        revenue[sid] -= value
+        cost[sid] -= c
+    return {sid: (revenue[sid], cost[sid]) for sid in sale_ids}
+
+
+def _old_goods_figures(con: sqlite3.Connection, sale_ids: tuple[int, ...],
+                       end: str) -> dict[int, tuple[int, int, int]]:
+    """(received value, remaining book value, realized profit) per sale_id, as the ledger stood on `end`."""
+    if not sale_ids:
+        return {}
+    marks = ",".join("?" * len(sale_ids))
+    received: dict[int, int] = dict.fromkeys(sale_ids, 0)
+    remaining: dict[int, int] = dict.fromkeys(sale_ids, 0)
+    realized: dict[int, int] = dict.fromkeys(sale_ids, 0)
+    trade_ins = con.execute(
+        f"SELECT id, sale_id, qty, value FROM sale_trade_ins WHERE sale_id IN ({marks})", sale_ids).fetchall()
+    for _tid, sid, _qty, value in trade_ins:
+        received[sid] += value
+    # A physical hand-back (handling='item') empties the row from the shelf entirely as of its own return date;
+    # it never partially applies, and sale_returns.py refuses it once any unit of the row was already sold.
+    given_back = {tid for tid, in con.execute(
+        f"SELECT t.id FROM sale_trade_ins t JOIN sale_return_trade_ins r ON r.sale_id = t.sale_id "
+        f"JOIN sale_returns sr ON sr.id = r.return_id WHERE t.sale_id IN ({marks}) AND r.handling='item' "
+        "AND sr.return_date <= ?", (*sale_ids, end))}
+    # Resold lines not reversed as of `end`; net of tax by the document's own net/gross ratio (VAT is a single
+    # flat rate per document, so this reproduces the exact per-line split without needing the inclusive flag).
+    sold = con.execute(
+        f"SELECT l.trade_in_id, l.qty, l.price * g.net_total / g.total, l.cost "
+        "FROM old_goods_sale_lines l JOIN old_goods_sales g ON g.id = l.sale_id "
+        "JOIN sale_trade_ins t ON t.id = l.trade_in_id "
+        f"WHERE t.sale_id IN ({marks}) AND g.sale_date <= ? AND NOT EXISTS ("
+        "SELECT 1 FROM old_goods_sale_reversals v WHERE v.sale_id = g.id AND v.reversal_date <= ?)",
+        (*sale_ids, end, end)).fetchall()
+    tid_sale = {tid: sid for tid, sid, _qty, _value in trade_ins}
+    sold_cost: dict[int, int] = {}
+    for tid, _qty, net, cost in sold:
+        sold_cost[tid] = sold_cost.get(tid, 0) + cost
+        realized[tid_sale[tid]] += net - cost
+    for tid, sid, _qty, value in trade_ins:
+        if tid in given_back:
+            continue
+        remaining[sid] += value - sold_cost.get(tid, 0)
+    return {sid: (received[sid], remaining[sid], realized[sid]) for sid in sale_ids}
+
+
+def collect(con: sqlite3.Connection, start: str, end: str) -> list[DealRow]:
+    """One row per trade-in invoice in [start, end], as the books stood on `end`."""
+    sales = con.execute(
+        "SELECT DISTINCT s.id, s.number, s.sale_date, coalesce(c.name, 'بيع بلا عميل') FROM sales s "
+        "JOIN sale_trade_ins t ON t.sale_id = s.id LEFT JOIN customers c ON c.id = s.customer_id "
+        "WHERE s.sale_date BETWEEN ? AND ? ORDER BY s.sale_date, s.id", (start, end)).fetchall()
+    sale_ids = tuple(s[0] for s in sales)
+    new_figures = _new_item_figures(con, sale_ids, end)
+    old_figures = _old_goods_figures(con, sale_ids, end)
+    cash: dict[int, int] = dict.fromkeys(sale_ids, 0)
+    if sale_ids:
+        marks = ",".join("?" * len(sale_ids))
+        for sid, amount in con.execute(
+                f"SELECT sale_id, sum(amount) FROM sale_payments WHERE sale_id IN ({marks}) GROUP BY sale_id",
+                sale_ids):
+            cash[sid] = amount
+    rows = []
+    for sid, number, sale_date, customer in sales:
+        revenue, new_cost = new_figures[sid]
+        received, remaining, realized = old_figures[sid]
+        new_profit = revenue - new_cost
+        deficit = -(new_profit + realized)
+        compensation = deficit if remaining > 0 and deficit > 0 else None
+        rows.append(DealRow(sid, number, sale_date, customer, revenue, new_cost, received, cash[sid], remaining,
+                            realized, compensation))
+    return rows
