@@ -220,6 +220,12 @@ def _quote(con, shaped) -> ReturnQuote:
     taxes = []
     taxable = False
     for no, ln, _row, value in shaped:
+        # A quantity correction on this line changes the true count the tax should prorate over; this math
+        # still reads the line's original recorded qty, so block rather than risk a wrong VAT split until a
+        # corrected-qty tax path is built and proven.
+        if con.execute("SELECT added_qty FROM purchase_line_quantities WHERE purchase_line_id=?",
+                       (ln.purchase_line_id,)).fetchone()[0]:
+            raise PurchaseReturnError(f"الصنف {no}: سطر الشراء عليه تصحيح كمية فعّال؛ لا يُدعم مرتجعه الضريبي بعد")
         original_qty, original_tax, deductible = con.execute(
             "SELECT qty, tax_amount, deductible_tax_amount FROM purchase_lines WHERE id=?",
             (ln.purchase_line_id,)).fetchone()
