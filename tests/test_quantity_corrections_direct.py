@@ -303,6 +303,22 @@ class PurchaseLayerCorrectionTest(DirectBase):
         lot = self.lot(pl)
         self.assertEqual((lot[0], lot[1]), (10, 8))
 
+    def test_display_unit_cost_rounds_half_up_but_cost_total_stays_exact(self):
+        # 10,000,000 piasters over 3 units does not divide evenly (3,333,333.33...); the displayed per-unit
+        # figure is informational only and must not corrupt the one real, persisted figure: cost_total.
+        inv = purchasing.post_invoice(self.con, self.admin, request_key=self.key("buy"), supplier_id=self.sup,
+                                      supplier_invoice_no="S-ROUND", invoice_date=self.DAY,
+                                      lines=[PurchaseLine(self.tire, 10, 1000000, "2024")])
+        pl = self.con.execute("SELECT id FROM purchase_lines WHERE invoice_id=?", (inv.id,)).fetchone()[0]
+        p = sqc.preview_purchase(self.con, pl, 3, self.DAY)
+        self.assertEqual(p.cost_total, 10000000)
+        self.assertEqual(p.new_unit_cost, 3333333)                   # half-up of 10,000,000/3
+        posted = self.correct_purchase(pl, 3, posting_date=self.DAY)
+        self.assertEqual(posted.amount, 10000000)                    # cost_total unchanged, no rounding drift
+        self.assertEqual(self.layer_of(pl), (10, 3, 10000000, 10000000))
+        self.undo_purchase(posted)
+        self.assertEqual(self.layer_of(pl), (10, 10, 10000000, 10000000))
+
     def test_blocked_once_any_unit_of_the_layer_has_been_consumed(self):
         inv = purchasing.post_invoice(self.con, self.admin, request_key=self.key("buy"), supplier_id=self.sup,
                                       supplier_invoice_no="S-3", invoice_date=self.DAY,
