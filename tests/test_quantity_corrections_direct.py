@@ -265,13 +265,30 @@ class PurchaseLayerCorrectionTest(DirectBase):
                                       supplier_invoice_no="S-REC", invoice_date=self.DAY,
                                       lines=[PurchaseLine(self.tire, 10, 1000000, "2024")])
         pl = self.con.execute("SELECT id FROM purchase_lines WHERE invoice_id=?", (inv.id,)).fetchone()[0]
-        posted = self.correct_purchase(pl, 11)
+        posted = self.correct_purchase(pl, 11, posting_date=self.DAY)
         self.assertEqual(inventory.reconcile(self.con), [])
         self.sell(self.tire, 11, day=self.DAY)                       # draws on the corrected (11-unit) batch
         self.assertEqual(inventory.reconcile(self.con), [])
         self.assertEqual(self.effective_purchase_qty(pl), 11)
         with self.assertRaises(sqc.CorrectionError):                 # layer now consumed; reversal must refuse
             self.undo_purchase(posted)
+        self.assertEqual(inventory.reconcile(self.con), [])
+
+    def test_refuses_a_sale_dated_before_the_correction_and_allows_it_on_or_after(self):
+        # The correction posts on self.DAY; a sale dated earlier would otherwise draw the retroactively
+        # corrected (11-unit) split as if it already existed on that earlier date. A fresh item, so FIFO
+        # cannot skip this layer for an older one left over from NrvBase.setUp.
+        fresh = self.con.execute(
+            "INSERT INTO items (kind, code, name, name_norm, price_retail, price_wholesale, price_super) "
+            "VALUES ('tire','TR-BD','TR-BD','tr-bd', 200000, 190000, 180000) RETURNING id").fetchone()[0]
+        inv = purchasing.post_invoice(self.con, self.admin, request_key=self.key("buy"), supplier_id=self.sup,
+                                      supplier_invoice_no="S-BACKDATE", invoice_date="2026-11-01",
+                                      lines=[PurchaseLine(fresh, 10, 1000000, "2024")])
+        pl = self.con.execute("SELECT id FROM purchase_lines WHERE invoice_id=?", (inv.id,)).fetchone()[0]
+        self.correct_purchase(pl, 11, posting_date=self.DAY)
+        with self.assertRaises(sales.SaleError):
+            self.sell(fresh, 1, day="2026-11-05")
+        self.sell(fresh, 1, day=self.DAY)                             # on the correction's own posting day: fine
         self.assertEqual(inventory.reconcile(self.con), [])
 
     def test_decreases_an_untouched_layer(self):
