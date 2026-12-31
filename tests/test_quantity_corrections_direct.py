@@ -172,6 +172,47 @@ class DirectSaleDecreaseTest(DirectBase):
         with self.assertRaises(sqc.CorrectionError):
             self.direct(line, "decrease", 1)
 
+    def test_a_battery_decrease_is_not_blocked_when_no_warranty_is_open(self):
+        # Units still held by the customer (net_qty) is not the same thing as an open warranty: with none
+        # registered, a decrease must go through even though net_qty alone would exceed the corrected qty.
+        battery = self.con.execute(
+            "INSERT INTO items (kind, code, name, name_norm, price_retail, price_wholesale, price_super) "
+            "VALUES ('battery','BAT-2','BAT-2','bat-2', 300000, 280000, 260000) RETURNING id").fetchone()[0]
+        self.buy(battery, 2, 150000, None, "buy-bat-0002")
+        _sale, line = self.sell(battery, 2)
+        posted = self.direct(line, "decrease", 1)
+        self.assertEqual(self.effective_sale_qty(line), 1)
+        self.undo_direct(posted)
+        self.assertEqual(self.effective_sale_qty(line), 2)
+
+    def test_reversing_an_increase_is_blocked_by_a_registered_warranty_on_the_added_unit(self):
+        from morv.infra import warranties
+        battery = self.con.execute(
+            "INSERT INTO items (kind, code, name, name_norm, price_retail, price_wholesale, price_super) "
+            "VALUES ('battery','BAT-3','BAT-3','bat-3', 300000, 280000, 260000) RETURNING id").fetchone()[0]
+        self.buy(battery, 2, 150000, None, "buy-bat-0003")
+        _sale, line = self.sell(battery, 1)
+        posted = self.direct(line, "increase", 1)
+        warranties.record(self.con, self.admin, sale_line_id=line,
+                          entries=[warranties.Entry("SN-10", self.DAY, "2027-11-10"),
+                                   warranties.Entry("SN-11", self.DAY, "2027-11-10")])
+        with self.assertRaises(sqc.CorrectionError):
+            self.undo_direct(posted)
+
+    def test_reversing_an_increase_is_not_blocked_when_no_warranty_is_open(self):
+        battery = self.con.execute(
+            "INSERT INTO items (kind, code, name, name_norm, price_retail, price_wholesale, price_super) "
+            "VALUES ('battery','BAT-4','BAT-4','bat-4', 300000, 280000, 260000) RETURNING id").fetchone()[0]
+        self.buy(battery, 2, 150000, None, "buy-bat-0004")
+        _sale, line = self.sell(battery, 1)
+        posted = self.direct(line, "increase", 1)
+        self.undo_direct(posted)
+        self.assertEqual(self.effective_sale_qty(line), 1)
+
+    def effective_sale_qty(self, sale_line_id):
+        return self.con.execute("SELECT effective_qty FROM sale_line_quantities WHERE sale_line_id=?",
+                                (sale_line_id,)).fetchone()[0]
+
 
 class PurchaseLayerCorrectionTest(DirectBase):
     def test_increases_an_untouched_layer_same_cost_total_and_reverses(self):

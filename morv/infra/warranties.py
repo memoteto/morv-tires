@@ -399,9 +399,13 @@ class BatteryLine:
 
 
 def battery_lines(con: sqlite3.Connection, sale_id: int) -> list[BatteryLine]:
-    """Battery lines of one invoice: units still held after returns and open serial warranties."""
+    """Battery lines of one invoice: units still held after corrections, returns and open serial warranties."""
+    # qty is the corrected (effective) quantity, same figure net_qty uses, so a correction on the line is
+    # reflected here too, not just l.qty as originally recorded.
+    sold = ("(SELECT effective_qty FROM sale_line_quantities WHERE sale_line_id = l.id)"
+            if inventory.has_table(con, "quantity_corrections") else "l.qty")
     rows = con.execute(
-        "SELECT l.line_no, l.item_id, i.name, l.qty - coalesce((SELECT sum(r.qty) FROM sale_return_lines r "
+        f"SELECT l.line_no, l.item_id, i.name, {sold} - coalesce((SELECT sum(r.qty) FROM sale_return_lines r "
         "WHERE r.sale_line_id = l.id), 0), (SELECT count(*) FROM battery_warranties w "
         "WHERE w.sale_line_id=l.id AND w.closed_return_id IS NULL), s.number, s.sale_date, s.customer_id "
         "FROM sale_lines l "

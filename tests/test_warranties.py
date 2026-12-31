@@ -422,6 +422,26 @@ class WarrantiesTest(unittest.TestCase):
         with self.assertRaisesRegex(ReturnError, "أرقام تسلسلية مختلفة"):
             self.post_return(sale2, line2, 1, "ret-key-1017", ids=(one,))
 
+    def test_battery_lines_reflects_a_quantity_correction_same_as_net_qty(self):
+        # net_qty and battery_lines must agree: both read the corrected (effective), not the originally recorded, qty.
+        from morv.infra import quantity_corrections as sqc
+        sale, line = self.sell(qty=2)
+        self.assertEqual(warranties.net_qty(self.con, line), 2)
+        self.assertEqual([bl.qty for bl in warranties.battery_lines(self.con, sale.id)], [2])
+        p = sqc.preview_direct(self.con, line, "increase", 1, posting_date="2026-11-10")
+        posted = sqc.post_direct_correction(
+            self.con, self.admin, request_key="corr-key-01", sale_line_id=line, direction="increase", qty=1,
+            reason="تصحيح اختبار", expected_amount=p.amount, expected_effective_before=p.effective_before,
+            posting_date="2026-11-10")
+        self.assertEqual(warranties.net_qty(self.con, line), 3)
+        self.assertEqual([bl.qty for bl in warranties.battery_lines(self.con, sale.id)], [3])
+        p = sqc.direct_reversal_preview(self.con, posted.id, posting_date="2026-11-10")
+        sqc.reverse_direct_correction(self.con, self.admin, request_key="corr-key-02", correction_id=posted.id,
+                                      reason="عكس اختبار", expected_effective_after=p.effective_after,
+                                      posting_date="2026-11-10")
+        self.assertEqual(warranties.net_qty(self.con, line), 2)
+        self.assertEqual([bl.qty for bl in warranties.battery_lines(self.con, sale.id)], [2])
+
     def test_recording_needs_the_sales_right(self):
         sale, line = self.sell()
         plain = users.create_user(self.con, self.admin, "plain", "بلا صلاحية", "Plain12345", "cashier")

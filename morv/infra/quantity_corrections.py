@@ -8,7 +8,7 @@ from datetime import date
 
 from morv.core import costing, inventory_nrv
 from morv.core.money import fmt
-from morv.infra import inventory, inventory_writedowns, ledger, posting_day, warranties
+from morv.infra import inventory, inventory_writedowns, ledger, posting_day
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission, is_active_manager
 
@@ -308,6 +308,12 @@ def reversal_preview(con: sqlite3.Connection, correction_id: int, posting_date: 
         raise CorrectionError("التصحيح معكوس سابقًا")
     if con.execute("SELECT 1 FROM sale_return_lines WHERE sale_line_id=?", (src[3],)).fetchone():
         raise CorrectionError("سطر البيع عليه مرتجع؛ لا يُعكس التصحيح")
+    # adjustment_link corrections are always 'increase'; reversing removes units, same guard as a direct decrease,
+    # against the actual open warranty count, never net_qty.
+    item_kind = con.execute("SELECT i.kind FROM sale_lines l JOIN items i ON i.id=l.item_id WHERE l.id=?",
+                            (src[3],)).fetchone()[0]
+    if item_kind == "battery" and _open_warranties(con, src[3]) > src[10] - src[5]:
+        raise CorrectionError("عكس الزيادة يتعارض مع ضمان مسجّل على وحدات هذا السطر؛ أغلق الضمان الزائد أولًا")
     # The sale's or the shortage's month may be closed by now: the mirror entry posts on an open day after the
     # correction, never inside a closed period, so a wrong link is never trapped by a later lock.
     day = _posting_day(con, posting_date, src[12], src[13], src[7])
@@ -440,6 +446,12 @@ def _already_direct_decreased(con, sale_line_id: int) -> int:
                        "AND path='direct' AND direction='decrease' AND sale_line_id=?", (sale_line_id,)).fetchone()[0]
 
 
+def _open_warranties(con, sale_line_id: int) -> int:
+    """Actual open (not yet closed by a return) serial warranties on this line — never a stand-in for net_qty."""
+    return con.execute("SELECT count(*) FROM battery_warranties WHERE sale_line_id=? AND closed_return_id IS NULL",
+                       (sale_line_id,)).fetchone()[0]
+
+
 def _original_issue(con, sale_id: int, sale_line_id: int) -> int:
     row = con.execute("SELECT id FROM stock_issues WHERE source_type='sale' AND source_id=? AND source_line_id=?",
                       (sale_id, sale_line_id)).fetchone()
@@ -486,7 +498,9 @@ def preview_direct(con: sqlite3.Connection, sale_line_id: int, direction: str, q
     layer_take = inventory_nrv.return_parts(layers, done, qty)
     amount = sum(c for _, _, c, _ in layer_take)
     released = sum(r for _, _, _, r in layer_take)
-    if kind == "battery" and warranties.net_qty(con, sale_line_id) > recorded + corrected - qty:
+    # The actual open warranty count, never net_qty (units still with the customer): a customer who never
+    # registered a warranty on units they still hold must not be blocked as if one existed.
+    if kind == "battery" and _open_warranties(con, sale_line_id) > recorded + corrected - qty:
         raise CorrectionError("نقص الكمية يتعارض مع ضمان مسجّل على وحدات هذا السطر؛ أغلق الضمان الزائد أولًا")
     return DirectPreview(sale_id, number, sale_date, line_no, item_id, name, kind, cogs, recorded, corrected,
                          direction, qty, amount, released, issue_id, day)
@@ -614,6 +628,13 @@ def direct_reversal_preview(con: sqlite3.Connection, correction_id: int,
         raise CorrectionError("التصحيح معكوس سابقًا")
     if con.execute("SELECT 1 FROM sale_return_lines WHERE sale_line_id=?", (src[3],)).fetchone():
         raise CorrectionError("سطر البيع عليه مرتجع؛ لا يُعكس التصحيح")
+    # Reversing an increase removes units from the line the same way a decrease does; guard it the same way,
+    # against the actual open warranty count, never net_qty.
+    if src[4] == "increase":
+        item_kind = con.execute("SELECT i.kind FROM sale_lines l JOIN items i ON i.id=l.item_id WHERE l.id=?",
+                                (src[3],)).fetchone()[0]
+        if item_kind == "battery" and _open_warranties(con, src[3]) > src[10] - src[5]:
+            raise CorrectionError("عكس الزيادة يتعارض مع ضمان مسجّل على وحدات هذا السطر؛ أغلق الضمان الزائد أولًا")
     day = _posting_day(con, posting_date, src[12], src[7])
     return DirectReversalPreview(correction_id, src[0], src[11], src[8], src[4], src[5], src[6], src[9], src[10],
                                  src[7], day, src[12])

@@ -863,3 +863,54 @@ class CorrectionPostingDayTest(CorrectionBase):
                     self.correct(posting_date=day)
         self.assertEqual(self.con.execute("SELECT count(*) FROM quantity_corrections").fetchone()[0], 0)
         self.assertEqual(self.balance("5270"), UNIT)                 # the shortage stays where it was booked
+
+
+class AdjustmentLinkBatteryWarrantyGuardTest(NrvBase):
+    """Reversing an adjustment_link correction (always an increase) is guarded the same as a direct decrease:
+    against the actual open warranty count, never net_qty."""
+
+    def setUp(self):
+        super().setUp()
+        self.n = 0
+        self.battery = self.con.execute(
+            "INSERT INTO items (kind, code, name, name_norm, price_retail, price_wholesale, price_super) "
+            "VALUES ('battery','BAT-9','BAT-9','bat-9', 300000, 280000, 260000) RETURNING id").fetchone()[0]
+        self.buy(self.battery, 2, 150000, None, "buy-bat-0009")
+        self.sale = sales.post_sale(self.con, self.admin, request_key="sale-key-09", customer_id=None,
+                                    lines=[SaleLineIn(self.battery, 1, 300000)],
+                                    payments=[Payment("cash", 300000, received=300000)], sale_date="2026-11-10")
+        self.line = self.con.execute("SELECT id FROM sale_lines WHERE sale_id=?", (self.sale.id,)).fetchone()[0]
+        self.adj = stock_adjustments.post_adjustment(self.con, self.admin, request_key="adj-key-09",
+                                                     adjust_date="2026-11-11", reason="جرد",
+                                                     lines=[AdjustLine(self.battery, "loss", 1)])
+        self.adj_line = self.con.execute("SELECT id FROM stock_adjustment_lines WHERE adjustment_id=? AND item_id=?",
+                                         (self.adj.id, self.battery)).fetchone()[0]
+
+    def key(self, prefix):
+        self.n += 1
+        return f"{prefix}-{self.n:08d}"
+
+    def correct(self):
+        p = sqc.preview(self.con, self.line, self.adj_line)
+        ack = dict(posting_date=p.posting_date, period_effect_confirmed=True) if p.period_differs else {}
+        return sqc.post_correction(self.con, self.admin, request_key=self.key("sqc"), sale_line_id=self.line,
+                                   adjustment_line_id=self.adj_line, reason="الكمية الفعلية وحدتان",
+                                   confirmed_same_sale=True, expected_amount=p.amount, expected_qty=p.qty,
+                                   expected_effective_before=p.recorded_qty + p.corrected_before, **ack)
+
+    def test_reversing_is_blocked_by_a_registered_warranty_on_the_added_unit(self):
+        posted = self.correct()
+        warranties.record(self.con, self.admin, sale_line_id=self.line,
+                          entries=[warranties.Entry("SN-20", "2026-11-10", "2027-11-10"),
+                                   warranties.Entry("SN-21", "2026-11-10", "2027-11-10")])
+        with self.assertRaises(sqc.CorrectionError):
+            sqc.reversal_preview(self.con, posted.id)
+
+    def test_reversing_is_not_blocked_when_no_warranty_is_open(self):
+        posted = self.correct()
+        p = sqc.reversal_preview(self.con, posted.id)
+        ack = dict(posting_date=p.posting_date, period_effect_confirmed=True) if p.period_differs else {}
+        sqc.reverse_correction(self.con, self.admin, request_key=self.key("rvs"), correction_id=posted.id,
+                               reason="تصحيح خاطئ", confirmed_wrong_link=True, expected_effective_after=p.effective_after,
+                               **ack)
+        self.assertEqual(sale_view.get_sale(self.con, self.sale.id).lines[0].effective_qty, 1)
