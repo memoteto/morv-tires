@@ -1,0 +1,5 @@
+source_ref=feat/sale-qty-correction
+source_sha=da370db7d7bcf2920ee23c7055baa0607c6b0d58
+checkout_sha=120da15a9ed9314239ff4b2cb06e01888903559c
+run_id=52900678280
+run_attempt=1
