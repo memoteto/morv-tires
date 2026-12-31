@@ -21,6 +21,9 @@ _PATHS = (
      "LEFT JOIN opening_balance_lines obl ON obl.id = {a}.opening_line_id "
      "LEFT JOIN opening_balances ob ON ob.id = obl.opening_id LEFT JOIN journal_entries jo ON jo.id = obl.journal_entry_id",
      ("jo.entry_date",)),
+    # A correction's own posting_date, never a journal entry: a purchase correction posts no financial entry.
+    ("correction_id", ("quantity_corrections",), "LEFT JOIN quantity_corrections qc ON qc.id = {a}.correction_id",
+     ("qc.posting_date",)),
 )
 # The document dates are the fallback when an event has no ledger entry (a reversal counts on its own day).
 _FALLBACK = {"return_line_id": "sr.return_date", "purchase_return_line_id": "pr.return_date",
