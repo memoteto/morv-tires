@@ -305,7 +305,8 @@ def reversal_preview(con: sqlite3.Connection, correction_id: int, posting_date: 
         raise CorrectionError("التصحيح معكوس سابقًا")
     if con.execute("SELECT 1 FROM sale_return_lines WHERE sale_line_id=?", (src[3],)).fetchone():
         raise CorrectionError("سطر البيع عليه مرتجع؛ لا يُعكس التصحيح")
-    _check_locks(con, src[12], src[13])
+    # The sale's or the shortage's month may be closed by now: the mirror entry posts on an open day after the
+    # correction, never inside a closed period, so a wrong link is never trapped by a later lock.
     day = _posting_day(con, posting_date, src[12], src[13], src[7])
     return ReversalPreview(correction_id, src[0], src[11], src[8], src[5], src[6], src[9], src[10], src[7], day,
                            src[12], src[13])
