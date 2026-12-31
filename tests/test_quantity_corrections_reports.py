@@ -18,7 +18,8 @@ class ReportsReflectDirectionTest(NrvBase):
         p = sqc.preview_direct(self.con, self.line, target, posting_date=day)
         return sqc.post_direct_correction(
             self.con, self.admin, request_key=f"rep-{direction}-{day}", sale_line_id=self.line, target_qty=target,
-            reason="تصحيح اختبار", expected_amount=p.amount, expected_direction=p.direction, posting_date=day)
+            reason="تصحيح اختبار", expected_amount=p.amount, expected_direction=p.direction,
+            expected_effective_before=p.effective_before, expected_entry_lines=p.entry_lines, posting_date=day)
 
     def test_increase_adds_decrease_subtracts_in_profit_report(self):
         base = profit_report.collect(self.con, self.sale_day, self.sale_day, "item").get(("TR-1", "TR-1"))
@@ -87,7 +88,8 @@ class ProfitReportWritedownCorrectionTest(NrvBase):
         p = sqc.preview_direct(self.con, line, target, posting_date=day)
         sqc.post_direct_correction(self.con, self.admin, request_key="rep-wd-dec-01", sale_line_id=line,
                                    target_qty=target, reason="تصحيح اختبار", expected_amount=p.amount,
-                                   expected_direction=p.direction, posting_date=day)
+                                   expected_direction=p.direction,
+                                   expected_effective_before=p.effective_before, expected_entry_lines=p.entry_lines, posting_date=day)
         cogs_account = self.con.execute("SELECT cogs_account FROM quantity_corrections ORDER BY id DESC LIMIT 1") \
             .fetchone()[0]
         ledger_balance = self.con.execute(

@@ -141,6 +141,7 @@ class SaleQuantityCorrectionDialog(Modal):
         self.period_confirm.setVisible(False)
         self._show(self.impact, "")
         self._show(self.direction, "")
+        self.dot_widget.setVisible(False)
         self.entry.setText("")
         self._preview = None
         self.save_btn.setEnabled(False)
@@ -148,6 +149,7 @@ class SaleQuantityCorrectionDialog(Modal):
         if posted is None:
             self.notice.show_message("لا أصناف مخزّنة قابلة للتصحيح في هذه الفاتورة")
             return
+        self._show(self.current, ltr(str(corrections.effective_sale_qty(self.session.con, self.line_id()))))
         if self.linked():
             self._refresh_linked(keep_day)
         else:
@@ -174,18 +176,20 @@ class SaleQuantityCorrectionDialog(Modal):
             return
         self.notice.show_message("", "success")
         self._preview = p
-        self.dot_widget.setVisible(self.advanced.isChecked() and p.direction == "increase")
+        self.dot_widget.setVisible(self.advanced.isChecked() and p.direction == "increase" and p.item_kind == "tire")
         self._show(self.direction, "زيادة" if p.direction == "increase" else "نقص")
-        self._show(self.impact, ltr(fmt(p.amount)))
-        account_from, account_to = (("1140", p.cogs_account) if p.direction == "increase"
-                                    else (p.cogs_account, "1140"))
-        self.entry.setText(f"من حساب {ltr(account_from)} إلى حساب {ltr(account_to)} بمبلغ {ltr(fmt(p.amount))}، "
-                           f"بتاريخ ترحيل {ltr(p.posting_date)}.")
+        self._show(self.impact, ltr(fmt(p.net_cogs)))
+        self._show_entry(p.entry_lines, p.posting_date)
         self.period_confirm.setVisible(p.period_differs)
         if p.period_differs:
             self.period_confirm.setText(period_confirm_text(p.posting_date, p.sale_date))
         self.confirm.setText(f"أؤكد أن الكمية الصحيحة لهذا الصنف {ltr(str(p.effective_after))}")
         self.save_btn.setEnabled(True)
+
+    def _show_entry(self, lines, day) -> None:
+        parts = [f"{ltr(account)} · {'مدين' if debit else 'دائن'} {ltr(fmt(debit or credit))}"
+                 for account, debit, credit in lines]
+        self.entry.setText("؛ ".join(parts) + f" · بتاريخ ترحيل {ltr(day)}.")
 
     def _show_dot_label(self) -> None:
         self.dot_label.setText("الدفعة: تلقائي (الأقدم)" if self._pick_lot_id is None
@@ -233,9 +237,9 @@ class SaleQuantityCorrectionDialog(Modal):
         self.qty.blockSignals(False)
         self._show(self.direction, "زيادة (ربط تسوية)")
         self._show(self.impact, ltr(fmt(p.amount)))
-        self.entry.setText(f"من حساب {ltr(p.cogs_account)} (تكلفة المبيعات) إلى حساب {ltr('5270')} (فروق الجرد) "
-                           f"بمبلغ {ltr(fmt(p.amount))}، بتاريخ ترحيل {ltr(p.posting_date)}. لا حركة مخزون. "
-                           f"التسوية {ltr(p.adjustment_number)} · {ltr(p.adjustment_date)} · {p.adjustment_reason}.")
+        self._show_entry(p.entry_lines, p.posting_date)
+        self.entry.setText(self.entry.text() + f" لا حركة مخزون. التسوية {ltr(p.adjustment_number)} · "
+                           f"{ltr(p.adjustment_date)} · {p.adjustment_reason}.")
         self.period_confirm.setVisible(p.period_differs)
         if p.period_differs:
             self.period_confirm.setText(period_confirm_text(p.posting_date, p.sale_date, p.adjustment_date))
@@ -257,7 +261,8 @@ class SaleQuantityCorrectionDialog(Modal):
             self.show_missing(self.period_confirm, "أكّد أثر القيد على الفترة المحاسبية")
             return
         if not ask(self, "تأكيد تصحيح الكمية",
-                  f"ستُنقل تكلفة {ltr(fmt(p.amount))}. لا يمكن تعديل المستند بعد ترحيله (يُعكس بمستند عكسي). متابعة؟"):
+                  f"أثر تكلفة المبيعات {ltr(fmt(p.amount if self.linked() else p.net_cogs))}. "
+                  "لا يمكن تعديل المستند بعد ترحيله (يُعكس بمستند عكسي). متابعة؟"):
             return
         self.save_btn.setEnabled(False)
         try:
@@ -274,7 +279,8 @@ class SaleQuantityCorrectionDialog(Modal):
                 corrections.post_direct_correction(
                     self.session.con, self.session.user, request_key=self.request_key, sale_line_id=self.line_id(),
                     target_qty=p.effective_after, reason=self.reason.text(), reference=self.reference.text(),
-                    expected_amount=p.amount, expected_direction=p.direction, picks=picks,
+                    expected_amount=p.amount, expected_direction=p.direction,
+                    expected_effective_before=p.effective_before, expected_entry_lines=p.entry_lines, picks=picks,
                     pick_reason=self._pick_reason, posting_date=self.posting_day(),
                     period_effect_confirmed=self.period_confirm.isChecked())
         except (corrections.CorrectionError, *corrections.STORAGE_ERRORS) as e:
@@ -300,7 +306,8 @@ class SaleQuantityReversalDialog(Modal):
         self.pick = QComboBox()
         for c in sale.corrections:
             if c[2] == "correction" and not c[10]:                   # c[10]: already reversed (not c.reason, c[9])
-                self.pick.addItem(f"{ltr(c[1])} · صنف {ltr(str(c[3]))} · {ltr('+' + str(c[4]))}", (c[0], c[6]))
+                delta = ltr(f"{corrections.history_delta(c):+d}")
+                self.pick.addItem(f"{ltr(c[1])} · صنف {ltr(str(c[3]))} · {delta}", (c[0], c[6]))
         self.body.addWidget(field("التصحيح", self.pick))
         self.remaining = muted("", plain=True)
         self.body.addWidget(self.remaining)

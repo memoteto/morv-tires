@@ -148,7 +148,8 @@ class StockAsOfTest(base._Base):
         p = sqc.preview_direct(self.con, line, target, posting_date="2026-11-18")
         sqc.post_direct_correction(self.con, self.admin, request_key=self.key("dqc"), sale_line_id=line,
                                    target_qty=target, reason="تصحيح اختبار", expected_amount=p.amount,
-                                   expected_direction=p.direction, posting_date="2026-11-18")
+                                   expected_direction=p.direction,
+                                   expected_effective_before=p.effective_before, expected_entry_lines=p.entry_lines, posting_date="2026-11-18")
         self.assert_every_day_ties()
         self.assert_moves_on("2026-11-18")
 

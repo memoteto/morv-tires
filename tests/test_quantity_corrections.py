@@ -326,13 +326,14 @@ class CorrectionRefusalTest(CorrectionBase):
     def test_reversing_an_adjustment_link_correction_is_refused_if_it_would_drop_to_zero(self):
         # recorded=1 -> +1 (adjustment_link, effective=2) -> a later direct decrease of 1 brings it back to 1.
         # Reversing the adjustment_link correction now would take the line to 1-1 = 0.
-        posted = self.correct()
+        posted = self.correct(posting_date="2026-11-11")
         self.assertEqual(sqc.effective_sale_qty(self.con, self.line), 2)
         target = sqc.effective_sale_qty(self.con, self.line) - 1
         dp = sqc.preview_direct(self.con, self.line, target, posting_date="2026-11-12")
         sqc.post_direct_correction(self.con, self.manager, request_key=self.key("dqc"), sale_line_id=self.line,
                                    target_qty=target, reason="تصحيح كمية مباشر", expected_amount=dp.amount,
-                                   expected_direction=dp.direction, posting_date="2026-11-12",
+                                   expected_direction=dp.direction,
+                                   expected_effective_before=dp.effective_before, expected_entry_lines=dp.entry_lines, posting_date="2026-11-12",
                                    period_effect_confirmed=True)
         self.assertEqual(sqc.effective_sale_qty(self.con, self.line), 1)
         with self.assertRaises(sqc.CorrectionError):

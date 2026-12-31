@@ -137,7 +137,7 @@ def require_not_valued_after(con, layer_id: int, day: str) -> None:
         # Same guard, for a purchase-quantity correction: issuing before its posting_date would retroactively
         # draw on a qty/unit-cost split that, as of that earlier date, did not yet exist.
         corrected = con.execute(
-            "SELECT max(posting_date) FROM active_quantity_corrections "
+            "SELECT max(posting_date) FROM quantity_corrections "
             "WHERE doc_type='purchase' AND cost_layer_id=?", (layer_id,)).fetchone()[0]
         if corrected and corrected > day:
             raise StockError(f"صُححت كمية هذه الدفعة بتاريخ {ltr(corrected)}؛ لا يُصرف منها بتاريخ سابق "

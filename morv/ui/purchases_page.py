@@ -234,18 +234,22 @@ class PurchasesListPage(ListPage):
             metrics.append(("الصافي", ltr(fmt(inv.total - inv.returned))))
         self.summary_metrics(metrics)
         self.summary_section("تفاصيل الأصناف", "tire")
-        self.summary_records(
-            ["الصنف", "الكمية", "تكلفة الوحدة", "الإجمالي قبل الخصم والشحن",
-             "الإجمالي" if inv.tax_total else "الصافي", "DOT"],
-            [(f"{ln.line_no}. {ln.item_name}", ltr(str(ln.qty)), ltr(fmt(ln.unit_cost)),
-              ltr(fmt(ln.line_total)),
-              ltr(fmt(ln.net_total + (0 if inv.prices_tax_inclusive else ln.tax_amount))),
-              ltr(ln.dot) if ln.dot else "") for ln in inv.lines])
+        rows = []
+        for ln in inv.lines:
+            rows.append((f"{ln.line_no}. {ln.item_name}", ltr(str(ln.qty)), ltr(fmt(ln.unit_cost)),
+                         ltr(fmt(ln.line_total)),
+                         ltr(fmt(ln.net_total + (0 if inv.prices_tax_inclusive else ln.tax_amount))),
+                         ltr(ln.dot) if ln.dot else ""))
+            if ln.corrected_qty is not None:
+                rows.append(("الكمية والتكلفة المخزنية بعد التصحيح", ltr(str(ln.corrected_qty)),
+                             ltr(fmt(ln.corrected_unit_cost)), "", "", ""))
+        self.summary_records(["الصنف", "الكمية", "تكلفة الوحدة", "الإجمالي قبل الخصم والشحن",
+                              "الإجمالي" if inv.tax_total else "الصافي", "DOT"], rows)
         if inv.corrections:
             self.summary_section("تصحيحات الكمية", "alert")
             self.summary_table(
                 ["المستند", "الصنف", "الكمية", "التاريخ", "الحالة"],
-                [(ltr(c[1]), ltr(str(c[3])), ltr(str(c[4])), ltr(c[8]),
+                [(ltr(c[1]), ltr(str(c[3])), ltr(f"{quantity_corrections.history_delta(c):+d}"), ltr(c[8]),
                   "عكس" if c[2] == "reversal" else ("معكوس" if c[10] else "فعّال")) for c in inv.corrections])
         specs = []
         if self.can_view():

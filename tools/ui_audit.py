@@ -723,7 +723,8 @@ def _capture_quantity_corrections(win, session, app, out, tag, report, screen_h)
         quantity_corrections.post_direct_correction(
             con, session.user, request_key=f"audit-qc-sale-correct-{tag}", sale_line_id=line_id,
             target_qty=2, reason="تدقيق بصري", expected_amount=p.amount,
-            expected_direction=p.direction, posting_date=p.posting_date,
+            expected_direction=p.direction,
+            expected_effective_before=p.effective_before, expected_entry_lines=p.entry_lines, posting_date=p.posting_date,
             period_effect_confirmed=True)
         return SaleQuantityReversalDialog(session, sale_view.get_sale(con, sale.id), win)
 

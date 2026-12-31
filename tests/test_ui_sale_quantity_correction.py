@@ -57,6 +57,8 @@ class SaleQuantityCorrectionUiTest(PosFixture):
         self.assertTrue(dlg.save_btn.isEnabled())
         self.assertEqual(dlg.direction.findChild(type(dlg.reason)).text(), "زيادة")
         self.assertTrue(dlg.impact.findChild(type(dlg.reason)).text())
+        self.assertIn("1410", dlg.entry.text())
+        self.assertNotIn("1140", dlg.entry.text())
         dlg.save()
         self.assertEqual(self.con.execute("SELECT count(*) FROM quantity_corrections").fetchone()[0], 0)
         dlg.reason.setText("الكمية الفعلية إطاران")

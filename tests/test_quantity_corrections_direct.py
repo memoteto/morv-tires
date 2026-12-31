@@ -40,7 +40,9 @@ class DirectBase(NrvBase):
         target = current + qty if direction == "increase" else current - qty
         if "expected_amount" not in kw:
             p = sqc.preview_direct(self.con, line, target, kw.get("posting_date"))
-            kw = {"expected_amount": p.amount, "expected_direction": p.direction, **self.ack(p), **kw}
+            kw = {"expected_amount": p.amount, "expected_direction": p.direction,
+                  "expected_effective_before": p.effective_before, "expected_entry_lines": p.entry_lines,
+                  **self.ack(p), **kw}
         return sqc.post_direct_correction(self.con, by or self.manager, request_key=self.key("dqc"),
                                           sale_line_id=line, target_qty=target, **kw)
 
@@ -112,7 +114,8 @@ class DirectSaleIncreaseTest(DirectBase):
     def test_replay_of_the_same_request_key_returns_the_same_document(self):
         _sale, line = self.sell(self.tire, 1)
         p = sqc.preview_direct(self.con, line, 2)
-        kw = dict(reason="سبب اختبار", expected_amount=p.amount, expected_direction=p.direction, **self.ack(p))
+        kw = dict(reason="سبب اختبار", expected_amount=p.amount, expected_direction=p.direction,
+        expected_effective_before=p.effective_before, expected_entry_lines=p.entry_lines, **self.ack(p))
         key = self.key("dqc")
         first = sqc.post_direct_correction(self.con, self.manager, request_key=key, sale_line_id=line,
                                            target_qty=2, **kw)
@@ -130,14 +133,16 @@ class DirectSaleIncreaseTest(DirectBase):
         other = sqc.preview_direct(self.con, line, 3)
         sqc.post_direct_correction(self.con, self.manager, request_key=self.key("dqc"), sale_line_id=line,
                                    target_qty=3, reason="تصحيح آخر متزامن", expected_amount=other.amount,
-                                   expected_direction=other.direction, **self.ack(other))
+                                   expected_direction=other.direction,
+                                   expected_effective_before=other.effective_before, expected_entry_lines=other.entry_lines, **self.ack(other))
         self.assertEqual(sqc.effective_sale_qty(self.con, line), 3)
         # The manager's save() now fires with their original target_qty=2 and the STALE expectations from the
         # first preview; the engine must refuse rather than silently post a mismatched or doubled movement.
         with self.assertRaises(sqc.CorrectionError):
             sqc.post_direct_correction(self.con, self.manager, request_key=self.key("dqc"), sale_line_id=line,
                                        target_qty=2, reason="تصحيح كمية مباشر", expected_amount=p.amount,
-                                       expected_direction=p.direction)
+                                       expected_direction=p.direction,
+                                       expected_effective_before=p.effective_before, expected_entry_lines=p.entry_lines)
         self.assertEqual(sqc.effective_sale_qty(self.con, line), 3)       # nothing posted; line unchanged
 
     def test_target_qty_lands_on_the_exact_value_after_a_concurrent_change(self):
@@ -148,13 +153,15 @@ class DirectSaleIncreaseTest(DirectBase):
         other = sqc.preview_direct(self.con, line, 3)
         sqc.post_direct_correction(self.con, self.manager, request_key=self.key("dqc"), sale_line_id=line,
                                    target_qty=3, reason="تصحيح آخر متزامن", expected_amount=other.amount,
-                                   expected_direction=other.direction, **self.ack(other))
+                                   expected_direction=other.direction,
+                                   expected_effective_before=other.effective_before, expected_entry_lines=other.entry_lines, **self.ack(other))
         self.assertEqual(sqc.effective_sale_qty(self.con, line), 3)
         p = sqc.preview_direct(self.con, line, 2)                        # the dialog's fresh re-preview
         self.assertEqual((p.direction, p.qty), ("decrease", 1))
         sqc.post_direct_correction(self.con, self.manager, request_key=self.key("dqc"), sale_line_id=line,
                                    target_qty=2, reason="تصحيح كمية مباشر", expected_amount=p.amount,
-                                   expected_direction=p.direction, **self.ack(p))
+                                   expected_direction=p.direction,
+                                   expected_effective_before=p.effective_before, expected_entry_lines=p.entry_lines, **self.ack(p))
         self.assertEqual(sqc.effective_sale_qty(self.con, line), 2)
 
     def test_refused_without_the_sale_permission(self):
@@ -175,21 +182,31 @@ class DirectSaleIncreaseTest(DirectBase):
             sqc.post_direct_correction(self.con, self.manager, request_key=self.key("dqc"), sale_line_id=line,
                                        target_qty=2, reason="تصحيح كمية مباشر",
                                        expected_amount=p.amount, expected_direction=p.direction,
+                                       expected_effective_before=p.effective_before, expected_entry_lines=p.entry_lines,
                                        picks={newer_lot: 1}, posting_date=self.DAY)          # no stock.pick_lot permission yet
         users.set_permission(self.con, self.admin, self.manager.id, "stock.pick_lot", True)
         with self.assertRaises(sqc.CorrectionError):                 # permission granted but no reason given
             sqc.post_direct_correction(self.con, self.manager, request_key=self.key("dqc"), sale_line_id=line,
                                        target_qty=2, reason="تصحيح كمية مباشر",
                                        expected_amount=p.amount, expected_direction=p.direction,
+                                       expected_effective_before=p.effective_before, expected_entry_lines=p.entry_lines,
                                        picks={newer_lot: 1}, posting_date=self.DAY)
-        posted = sqc.post_direct_correction(self.con, self.manager, request_key=self.key("dqc"), sale_line_id=line,
+        key = self.key("dqc")
+        posted = sqc.post_direct_correction(self.con, self.manager, request_key=key, sale_line_id=line,
                                             target_qty=2, reason="تصحيح كمية مباشر",
                                             expected_amount=p.amount, expected_direction=p.direction,
+                                            expected_effective_before=p.effective_before, expected_entry_lines=p.entry_lines,
                                             picks={newer_lot: 1}, pick_reason="دفعة أقرب لتاريخ الانتهاء", posting_date=self.DAY)
         self.assertEqual(posted.amount, p.amount)                    # cost: oldest cost layer, unaffected by the pick
         move = self.con.execute("SELECT lot_id, qty, picked_non_oldest, override_reason FROM stock_movements "
                                 "WHERE kind='issue' ORDER BY id DESC LIMIT 1").fetchone()
         self.assertEqual(move, (newer_lot, -1, 1, "دفعة أقرب لتاريخ الانتهاء"))
+        with self.assertRaises(sqc.CorrectionError):
+            sqc.post_direct_correction(self.con, self.manager, request_key=key, sale_line_id=line,
+                                       target_qty=2, reason="تصحيح كمية مباشر", expected_amount=p.amount,
+                                       expected_direction=p.direction, expected_effective_before=p.effective_before,
+                                       expected_entry_lines=p.entry_lines, picks={newer_lot: 1},
+                                       pick_reason="سبب مختلف", posting_date=self.DAY)
 
 
 class DirectSaleDecreaseTest(DirectBase):
@@ -212,6 +229,49 @@ class DirectSaleDecreaseTest(DirectBase):
                                          (self.tire,)).fetchone()[0]
         self.assertEqual(final_on_hand, before_on_hand)
         self.assertTrue(rvs.number.startswith("SQR-"))
+
+    def test_reversal_of_decrease_restores_exact_account_balances_after_nrv_change(self):
+        from morv.infra import inventory_writedowns as nw, ledger
+
+        def value(day, price):
+            posted = nw.prepare(self.con, self.admin, request_key=self.key("wd"), valuation_date=day,
+                                reason="تقييم اختبار", basis="عرض سعر",
+                                lines=[nw.LineIn(self.layers[0], price, 0)])
+            nw.approve(self.con, self.admin, writedown_id=posted.id)
+
+        value("2026-11-05", 95000)
+        _sale, line = self.sell(self.tire, 2, day="2026-11-10")
+        value("2026-11-11", 110000)
+        accounts = ("1410", "1490", "5110", "5150")
+        before = tuple(ledger.account_balance(self.con, a) for a in accounts)
+        preview = sqc.preview_direct(self.con, line, 1, "2026-11-12")
+        self.assertEqual(preview.net_cogs, -95000)
+        self.assertIn(("5150", 0, 15000), preview.entry_lines)
+        posted = self.direct(line, "decrease", 1, posting_date="2026-11-12")
+        actual_entry = tuple(self.con.execute(
+            "SELECT l.account_code, l.debit, l.credit FROM journal_lines l "
+            "JOIN quantity_corrections c ON c.journal_entry_id=l.entry_id WHERE c.id=? ORDER BY l.line_no",
+            (posted.id,)))
+        self.assertEqual(actual_entry, preview.entry_lines)
+        self.undo_direct(posted, posting_date="2026-11-12")
+        self.assertEqual(tuple(ledger.account_balance(self.con, a) for a in accounts), before)
+        self.assertEqual(inventory.reconcile(self.con), [])
+
+    def test_out_of_order_decrease_reversal_is_refused(self):
+        _sale, line = self.sell(self.tire, 3, day="2026-11-10")
+        a = self.direct(line, "decrease", 1, posting_date="2026-11-11")
+        b = self.direct(line, "decrease", 1, posting_date="2026-11-12")
+        with self.assertRaises(sqc.CorrectionError):
+            self.undo_direct(a, posting_date="2026-11-13")
+        self.undo_direct(b, posting_date="2026-11-13")
+        self.undo_direct(a, posting_date="2026-11-13")
+        self.assertEqual(sqc.effective_sale_qty(self.con, line), 3)
+
+    def test_sale_correction_cannot_precede_a_previous_correction(self):
+        _sale, line = self.sell(self.tire, 1, day="2026-11-10")
+        self.direct(line, "increase", 1, posting_date="2026-11-12")
+        with self.assertRaises(sqc.CorrectionError):
+            self.direct(line, "decrease", 1, posting_date="2026-11-11")
 
     def test_refuses_to_decrease_a_one_unit_line_to_zero(self):
         _sale, line = self.sell(self.tire, 1)
@@ -362,27 +422,72 @@ class PurchaseLayerCorrectionTest(DirectBase):
         self.sell(fresh, 1, day=self.DAY)                             # on the correction's own posting day: fine
         self.assertEqual(inventory.reconcile(self.con), [])
 
-    def test_correction_blocked_only_by_a_movement_dated_on_or_before_its_own_posting_date(self):
-        # A layer partly consumed is no longer blocked outright (the old "ever touched" rule); it is blocked
-        # only when a real movement against it is dated on or before the correction's own posting_date.
-        fresh = self.con.execute(
-            "INSERT INTO items (kind, code, name, name_norm, price_retail, price_wholesale, price_super) "
-            "VALUES ('tire','TR-NB','TR-NB','tr-nb', 200000, 190000, 180000) RETURNING id").fetchone()[0]
-        inv = purchasing.post_invoice(self.con, self.admin, request_key=self.key("buy"), supplier_id=self.sup,
-                                      supplier_invoice_no="S-NARROW", invoice_date="2026-11-01",
-                                      lines=[PurchaseLine(fresh, 10, 1000000, "2024")])
-        pl = self.con.execute("SELECT id FROM purchase_lines WHERE invoice_id=?", (inv.id,)).fetchone()[0]
-        self.sell(fresh, 3, day="2026-11-05")                         # consumes part of the layer, later
-        with self.assertRaises(sqc.CorrectionError):                  # 11-06 is on/after the 11-05 consumption
-            self.correct_purchase(pl, 11, posting_date="2026-11-06")
-        posted = self.correct_purchase(pl, 11, posting_date="2026-11-03")   # strictly before it: now allowed
-        self.assertEqual(self.effective_purchase_qty(pl), 11)
+    def test_purchase_correction_cannot_reprice_an_already_posted_later_sale(self):
+        fresh = self.item("TR-NB")
+        layer = self.buy(fresh, 10, 1000000, "2024", self.key("buy"))
+        pl = self.purchase_line_for(layer)
+        self.sell(fresh, 3, day="2026-11-05")
+        before = tuple(self.con.iterdump())
+        for day in ("2026-11-03", "2026-11-06"):
+            with self.assertRaises(sqc.CorrectionError):
+                self.correct_purchase(pl, 11, posting_date=day)
+            self.assertEqual(tuple(self.con.iterdump()), before)
+
+    def test_purchase_correction_cannot_change_a_physically_used_lot_when_fifo_consumes_another(self):
+        fresh = self.item("TR-PHYSICAL")
+        first = self.buy(fresh, 10, 1000000, "2024", self.key("buy"))
+        second = self.buy(fresh, 10, 1100000, "2124", self.key("buy"))
+        pl = self.purchase_line_for(second)
+        lot_id = self.con.execute("SELECT id FROM stock_lots WHERE purchase_line_id=?", (pl,)).fetchone()[0]
+        users.set_permission(self.con, self.admin, self.admin.id, "stock.pick_lot", True)
+        sales.post_sale(self.con, self.admin, request_key=self.key("sale"), customer_id=None,
+                        lines=[SaleLineIn(fresh, 1, 200000, picks={lot_id: 1}, pick_reason="اختيار دفعة")],
+                        payments=[Payment("cash", 200000, received=200000)], sale_date=self.DAY)
+        self.assertEqual(self.layer(first)[0], 9)
+        self.assertEqual(self.layer(second)[0], 10)
+        with self.assertRaises(sqc.CorrectionError):
+            self.correct_purchase(pl, 11)
+
+    def test_purchase_reversal_cannot_reprice_later_sale(self):
+        fresh = self.item("TR-PRREV")
+        layer = self.buy(fresh, 10, 1000000, "2024", self.key("buy"))
+        pl = self.purchase_line_for(layer)
+        corrected = self.correct_purchase(pl, 20, posting_date="2026-11-03")
+        self.sell(fresh, 3, day="2026-11-05")
+        before = tuple(self.con.iterdump())
+        for day in ("2026-11-04", "2026-11-06"):
+            with self.assertRaises(sqc.CorrectionError):
+                self.undo_purchase(corrected, posting_date=day)
+            self.assertEqual(tuple(self.con.iterdump()), before)
+
+    def test_purchase_decrease_lowers_both_ceilings_for_that_batch_only(self):
+        pl = self.purchase_line_for(self.layers[0])
+        other = self.purchase_line_for(self.layers[1])
+        posted = self.correct_purchase(pl, 3, posting_date=self.DAY)
+        for sql in ("UPDATE stock_lots SET qty_on_hand=4 WHERE purchase_line_id=?",
+                    "UPDATE cost_layers SET qty_remaining=4 WHERE purchase_line_id=?"):
+            with self.assertRaises(sqlite3.IntegrityError):
+                self.con.execute(sql, (pl,))
+        self.correct_purchase(other, 3, posting_date=self.DAY)
+        self.undo_purchase(posted, posting_date=self.DAY)
+        self.assertEqual(self.effective_purchase_qty(pl), 4)
+        self.assertEqual(self.effective_purchase_qty(other), 3)
         self.assertEqual(inventory.reconcile(self.con), [])
-        with self.assertRaises(sqc.CorrectionError):                  # reversing on/after 11-05 is unsafe too
-            sqc.purchase_reversal_preview(self.con, posted.id, "2026-11-06")
-        self.undo_purchase(posted, posting_date="2026-11-03")          # strictly before: still safe to reverse
-        self.assertEqual(self.effective_purchase_qty(pl), 10)
-        self.assertEqual(inventory.reconcile(self.con), [])
+
+    def test_sale_before_reversed_purchase_correction_refused(self):
+        fresh = self.item("TR-REVERSED")
+        layer = self.buy(fresh, 10, 1000000, "2024", self.key("buy"))
+        pl = self.purchase_line_for(layer)
+        corrected = self.correct_purchase(pl, 20, posting_date="2026-11-10")
+        self.undo_purchase(corrected, posting_date="2026-11-20")
+        with self.assertRaises(sales.SaleError):
+            self.sell(fresh, 1, day="2026-11-15")
+        self.sell(fresh, 1, day="2026-11-20")
+
+    def test_physical_lot_ceiling_cannot_grow_without_a_matching_correction(self):
+        pl = self.purchase_line_for(self.layers[0])
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.con.execute("UPDATE stock_lots SET qty_on_hand=qty_received+1 WHERE purchase_line_id=?", (pl,))
 
     def test_decreases_an_untouched_layer(self):
         inv = purchasing.post_invoice(self.con, self.admin, request_key=self.key("buy"), supplier_id=self.sup,

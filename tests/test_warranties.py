@@ -432,6 +432,7 @@ class WarrantiesTest(unittest.TestCase):
         posted = sqc.post_direct_correction(
             self.con, self.admin, request_key="corr-key-01", sale_line_id=line, target_qty=3,
             reason="تصحيح اختبار", expected_amount=p.amount, expected_direction=p.direction,
+            expected_effective_before=p.effective_before, expected_entry_lines=p.entry_lines,
             posting_date="2026-11-10")
         self.assertEqual(warranties.net_qty(self.con, line), 3)
         self.assertEqual([bl.qty for bl in warranties.battery_lines(self.con, sale.id)], [3])

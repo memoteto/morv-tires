@@ -6,7 +6,7 @@
 -- name; drop it first so the cost_layers rebuild below never needs SQLite to rewrite or validate that
 -- reference mid-rebuild (renaming cost_layers itself, even briefly, makes SQLite rewrite every other object's
 -- stored body that names it, which this project's SQLite/Python build does not reliably undo on a later
--- rename back). Recreated unchanged, word for word, once the new cost_layers is in place under its own name.
+-- rename back). Recreated after both cost_layers and stock_lots have their final names.
 DROP TRIGGER quantity_corrections_purchase_layer;
 
 CREATE TABLE cost_layers_new (
@@ -47,54 +47,6 @@ CREATE TRIGGER cost_layers_item_matches_opening BEFORE INSERT ON cost_layers
 WHEN NEW.opening_line_id IS NOT NULL
  AND NEW.item_id IS NOT (SELECT item_id FROM opening_balance_lines WHERE id = NEW.opening_line_id)
 BEGIN SELECT RAISE(ABORT, 'هوية الصنف في الطبقة لا تطابق سطر الرصيد الافتتاحي'); END;
-
--- A layer can only grow qty_remaining above qty_received through quantity_corrections_purchase_layer's own
--- "untouched" guard (qty_remaining = qty_received, writedown_remaining = 0 at insert time), so this cannot be
--- used to silently inflate stock outside that audited, permissioned, reversible path.
-CREATE TRIGGER quantity_corrections_purchase_layer BEFORE INSERT ON quantity_corrections
-WHEN NEW.kind = 'correction' AND NEW.path = 'purchase_layer'
-BEGIN
-  SELECT RAISE(ABORT, 'سطر الشراء لا يطابق الفاتورة أو الصنف')
-  WHERE NOT EXISTS (SELECT 1 FROM purchase_lines l WHERE l.id = NEW.purchase_line_id
-                    AND l.invoice_id = NEW.purchase_invoice_id AND l.item_id = NEW.item_id);
-  SELECT RAISE(ABORT, 'طبقة التكلفة لا تطابق سطر الشراء')
-  WHERE NOT EXISTS (SELECT 1 FROM cost_layers k WHERE k.id = NEW.cost_layer_id
-                    AND k.purchase_line_id = NEW.purchase_line_id);
-  -- Narrowed (owner-directed, migration 0089) from "ever touched at all" to "touched on or before this very
-  -- posting_date": a layer consumed or returned to strictly AFTER it is not retroactively affected by this
-  -- correction and stays safe to correct; mirrors stock_asof.layer_touched_on_or_before, which the Python
-  -- preview already checks before reaching this insert. A writedown still blocks unconditionally (any row in
-  -- cost_layers.writedown_remaining), since its own cost-per-unit calc depends on the qty/cost split as it
-  -- stood when applied, which an earlier-dated correction could invalidate either way around.
-  SELECT RAISE(ABORT, 'توجد حركة على الدفعة بتاريخ يساوي أو يسبق تاريخ الترحيل، أو انخفضت قيمتها؛ لا تصحيح آمن لتكلفتها')
-  WHERE EXISTS (
-    SELECT 1 FROM cost_allocations a
-    LEFT JOIN stock_issues si ON si.id = a.issue_id
-    LEFT JOIN journal_entries je ON je.id = si.journal_entry_id
-    LEFT JOIN sale_return_lines rl ON rl.id = a.return_line_id
-    LEFT JOIN sale_returns sr ON sr.id = rl.return_id
-    LEFT JOIN journal_entries jr ON jr.id = sr.journal_entry_id
-    LEFT JOIN purchase_return_lines prl ON prl.id = a.purchase_return_line_id
-    LEFT JOIN purchase_returns pr ON pr.id = prl.return_id
-    LEFT JOIN journal_entries jp ON jp.id = pr.journal_entry_id
-    LEFT JOIN stock_adjustment_lines sal ON sal.id = a.adjustment_line_id
-    LEFT JOIN stock_adjustments sa ON sa.id = sal.adjustment_id
-    LEFT JOIN journal_entries ja ON ja.id = sa.journal_entry_id
-    LEFT JOIN opening_balance_lines obl ON obl.id = a.opening_line_id
-    LEFT JOIN opening_balances ob ON ob.id = obl.opening_id
-    LEFT JOIN journal_entries jo ON jo.id = obl.journal_entry_id
-    WHERE a.layer_id = NEW.cost_layer_id AND a.correction_id IS NULL
-      AND coalesce(je.entry_date, jr.entry_date, jp.entry_date, ja.entry_date, jo.entry_date,
-                   sr.return_date, pr.return_date, sa.adjust_date, ob.opening_date) <= NEW.posting_date
-  ) OR EXISTS (SELECT 1 FROM cost_layers k WHERE k.id = NEW.cost_layer_id AND k.writedown_remaining <> 0);
-  SELECT RAISE(ABORT, 'سطر الشراء مرتبط بتصحيح فعّال آخر')
-  WHERE EXISTS (SELECT 1 FROM active_quantity_corrections c WHERE c.purchase_line_id = NEW.purchase_line_id);
-  SELECT RAISE(ABORT, 'تاريخ الترحيل سابق لتاريخ الاستلام')
-  WHERE NEW.posting_date < (SELECT received_date FROM purchase_invoices WHERE id = NEW.purchase_invoice_id);
-  SELECT RAISE(ABORT, 'تاريخ الترحيل يسبق آخر عكس مرتبط بالسطر')
-  WHERE NEW.posting_date < coalesce((SELECT max(r.posting_date) FROM quantity_corrections r
-                                     WHERE r.kind = 'reversal' AND r.purchase_line_id = NEW.purchase_line_id), '');
-END;
 
 -- Same relaxation on the lot's physical qty_on_hand, which an increase correction also moves; qty_received
 -- stays the immutable received fact (stock_lots_fixed still guards it), only its ceiling on qty_on_hand lifts.
@@ -146,17 +98,69 @@ WHEN OLD.dot IS NULL OR NEW.dot IS NULL OR OLD.dot IS NEW.dot
                    AND lot_id = OLD.id AND old_dot = OLD.dot AND new_dot = NEW.dot)
 BEGIN SELECT RAISE(ABORT, 'دفعة مرحّلة: رمز DOT لا يتغير إلا بتصحيح مسجَّل لإطار'); END;
 
--- Dropping cost_layers' old "qty_remaining <= qty_received" CHECK above (replaced by ">= 0" alone) removed
--- every DB-level ceiling on it; this puts a real one back, without reinstating the old blanket limit the
--- increase correction needs to cross: the excess over qty_received may never be more than what an active,
--- audited purchase_layer correction on this specific layer has added (the "documented correction"). A ">"
--- comparison, not "<>", so ordinary consumption afterward (qty_remaining falling back toward qty_received)
--- is never blocked by this trigger; only growth past what the audited corrections justify is.
+-- The immutable receipt ceiling is adjusted only by an active, documented purchase correction.
+CREATE TRIGGER cost_layers_qty_insert_bounded BEFORE INSERT ON cost_layers
+WHEN NEW.qty_remaining > NEW.qty_received
+BEGIN SELECT RAISE(ABORT, 'رصيد طبقة التكلفة يتجاوز الكمية المستلمة'); END;
 CREATE TRIGGER cost_layers_qty_remaining_bounded BEFORE UPDATE OF qty_remaining ON cost_layers
-WHEN NEW.qty_remaining > OLD.qty_received
+WHEN NEW.qty_remaining > NEW.qty_received + coalesce(
+    (SELECT sum(CASE direction WHEN 'increase' THEN qty ELSE -qty END) FROM active_quantity_corrections
+     WHERE doc_type='purchase' AND cost_layer_id=NEW.id), 0)
+BEGIN SELECT RAISE(ABORT, 'رصيد طبقة التكلفة يتجاوز ما تبرره التصحيحات الموثقة'); END;
+
+CREATE TRIGGER stock_lots_qty_insert_bounded BEFORE INSERT ON stock_lots
+WHEN NEW.qty_on_hand > NEW.qty_received
+BEGIN SELECT RAISE(ABORT, 'رصيد الدفعة يتجاوز الكمية المستلمة'); END;
+CREATE TRIGGER stock_lots_qty_on_hand_bounded BEFORE UPDATE OF qty_on_hand ON stock_lots
+WHEN NEW.qty_on_hand > NEW.qty_received + coalesce(
+    (SELECT sum(CASE direction WHEN 'increase' THEN qty ELSE -qty END) FROM active_quantity_corrections
+     WHERE doc_type='purchase' AND purchase_line_id=NEW.purchase_line_id), 0)
+BEGIN SELECT RAISE(ABORT, 'رصيد الدفعة يتجاوز ما تبرره التصحيحات الموثقة'); END;
+
+CREATE TRIGGER quantity_corrections_purchase_layer BEFORE INSERT ON quantity_corrections
+WHEN NEW.path = 'purchase_layer'
 BEGIN
-  SELECT RAISE(ABORT, 'رصيد الدفعة يتجاوز ما تبرره التصحيحات الموثقة')
-  WHERE NEW.qty_remaining > OLD.qty_received + coalesce(
-    (SELECT CASE direction WHEN 'increase' THEN qty ELSE -qty END FROM active_quantity_corrections
-     WHERE doc_type = 'purchase' AND cost_layer_id = OLD.id), 0);
+  SELECT RAISE(ABORT, 'صنف الشراء لا يطابق الفاتورة أو الصنف')
+  WHERE NOT EXISTS (SELECT 1 FROM purchase_lines l WHERE l.id=NEW.purchase_line_id
+                    AND l.invoice_id=NEW.purchase_invoice_id AND l.item_id=NEW.item_id);
+  SELECT RAISE(ABORT, 'طبقة التكلفة لا تطابق صنف الشراء')
+  WHERE NOT EXISTS (SELECT 1 FROM cost_layers k WHERE k.id=NEW.cost_layer_id
+                    AND k.purchase_line_id=NEW.purchase_line_id);
+  SELECT RAISE(ABORT, 'توجد حركة أو تقييم على الدفعة؛ لا تصحيح آمن لتكلفتها')
+  WHERE EXISTS (SELECT 1 FROM cost_allocations a LEFT JOIN quantity_corrections q ON q.id=a.correction_id
+                WHERE a.layer_id=NEW.cost_layer_id
+                AND NOT coalesce(q.path='purchase_layer' AND q.purchase_line_id=NEW.purchase_line_id, 0))
+     OR EXISTS (SELECT 1 FROM stock_movements m JOIN stock_lots t ON t.id=m.lot_id
+                LEFT JOIN quantity_corrections q ON q.id=m.correction_id
+                WHERE t.purchase_line_id=NEW.purchase_line_id AND m.kind <> 'receipt'
+                AND NOT coalesce(q.path='purchase_layer' AND q.purchase_line_id=NEW.purchase_line_id, 0))
+     OR EXISTS (SELECT 1 FROM inventory_writedown_lines l JOIN inventory_writedowns n ON n.id=l.writedown_id
+                WHERE l.layer_id=NEW.cost_layer_id AND n.status='posted');
+  SELECT RAISE(ABORT, 'رصيد الدفعة يتجاوز الكمية المصححة')
+  WHERE EXISTS (SELECT 1 FROM cost_layers k WHERE k.id=NEW.cost_layer_id AND k.qty_remaining >
+      k.qty_received + CASE WHEN NEW.kind='reversal' THEN 0 WHEN NEW.direction='increase' THEN NEW.qty ELSE -NEW.qty END)
+     OR EXISTS (SELECT 1 FROM stock_lots t WHERE t.purchase_line_id=NEW.purchase_line_id AND t.qty_on_hand >
+      t.qty_received + CASE WHEN NEW.kind='reversal' THEN 0 WHEN NEW.direction='increase' THEN NEW.qty ELSE -NEW.qty END);
+  SELECT RAISE(ABORT, 'صنف الشراء مرتبط بتصحيح فعّال آخر')
+  WHERE NEW.kind='correction'
+    AND EXISTS (SELECT 1 FROM active_quantity_corrections q WHERE q.purchase_line_id=NEW.purchase_line_id);
+  SELECT RAISE(ABORT, 'تاريخ الترحيل سابق لتاريخ الاستلام')
+  WHERE NEW.posting_date < (SELECT received_date FROM purchase_invoices WHERE id=NEW.purchase_invoice_id);
+END;
+
+CREATE TRIGGER quantity_corrections_chronology BEFORE INSERT ON quantity_corrections
+BEGIN
+  SELECT RAISE(ABORT, 'تاريخ الترحيل يسبق آخر عكس أو تصحيح مرتبط بالصنف')
+  WHERE NOT (NEW.kind='reversal' AND NEW.posting_date <
+    (SELECT posting_date FROM quantity_corrections WHERE id=NEW.reverses_id))
+    AND EXISTS (SELECT 1 FROM quantity_corrections q WHERE q.posting_date > NEW.posting_date
+    AND (q.sale_line_id=NEW.sale_line_id OR q.purchase_line_id=NEW.purchase_line_id
+         OR q.adjustment_line_id=NEW.adjustment_line_id));
+  SELECT RAISE(ABORT, 'الكمية بعد التصحيح أو العكس يجب ألا تقل عن وحدة واحدة')
+  WHERE NEW.doc_type='sale' AND ((NEW.kind='reversal')=(NEW.direction='increase'))
+    AND (SELECT effective_qty FROM sale_line_quantities WHERE sale_line_id=NEW.sale_line_id) <= NEW.qty;
+  SELECT RAISE(ABORT, 'اعكس أولًا تصحيح النقص اللاحق المرتبط بهذا الصنف')
+  WHERE NEW.kind='reversal' AND NEW.path='direct' AND NEW.direction='decrease'
+    AND EXISTS (SELECT 1 FROM active_quantity_corrections q WHERE q.path='direct' AND q.direction='decrease'
+                AND q.sale_line_id=NEW.sale_line_id AND q.id>NEW.reverses_id);
 END;

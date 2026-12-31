@@ -128,7 +128,7 @@ class SalesPage(ListPage):
             self.summary_section("تصحيحات الكمية", "alert")
             self.summary_table(
                 ["المستند", "الصنف", "الكمية", "التاريخ", "الحالة"],
-                [(ltr(c[1]), ltr(str(c[3])), ltr(str(c[4])), ltr(c[8]),
+                [(ltr(c[1]), ltr(str(c[3])), ltr(f"{quantity_corrections.history_delta(c):+d}"), ltr(c[8]),
                   "عكس" if c[2] == "reversal" else ("معكوس" if c[10] else "فعّال")) for c in inv.corrections])
         if inv.returned:
             self.summary_section("المرتجعات", "alert")

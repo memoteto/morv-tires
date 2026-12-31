@@ -72,8 +72,9 @@ class PurchaseQuantityCorrectionDialog(Modal):
         posted = next((ln for ln in self.invoice.lines if ln.purchase_line_id == line_id), None)
         self.qty.blockSignals(True)
         if posted is not None:
-            self.qty.setValue(posted.qty)
-            self._show(self.current, ltr(str(posted.qty)))
+            current, _cost = corrections.purchase_quantity_cost(self.session.con, line_id)
+            self.qty.setValue(current)
+            self._show(self.current, ltr(str(current)))
         self.qty.blockSignals(False)
         self.refresh()
 
@@ -93,6 +94,9 @@ class PurchaseQuantityCorrectionDialog(Modal):
         if posted is None:
             self.notice.show_message("لا أصناف مخزّنة قابلة للتصحيح في هذه الفاتورة")
             return
+        current, cost = corrections.purchase_quantity_cost(self.session.con, self.line_id())
+        self._show(self.current, ltr(str(current)))
+        self._show(self.unit_cost, ltr(fmt(cost)))
         new_qty = self.qty.value()
         if not keep_day:
             need = _needs_posting_day(self.invoice.received_date)
@@ -158,7 +162,8 @@ class PurchaseQuantityReversalDialog(Modal):
         self.pick = QComboBox()
         for c in invoice.corrections:
             if c[2] == "correction" and not c[10]:
-                self.pick.addItem(f"{ltr(c[1])} · صنف {ltr(str(c[3]))} · {ltr('+' + str(c[4]))}", c[0])
+                delta = ltr(f"{corrections.history_delta(c):+d}")
+                self.pick.addItem(f"{ltr(c[1])} · صنف {ltr(str(c[3]))} · {delta}", c[0])
         self.body.addWidget(field("التصحيح", self.pick))
         self.remaining = muted("", plain=True)
         self.body.addWidget(self.remaining)

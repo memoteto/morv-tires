@@ -33,7 +33,9 @@ _FALLBACK = {"return_line_id": "sr.return_date", "purchase_return_line_id": "pr.
 def _paths(con, a: str) -> tuple[str, str]:
     """The joins and event-date expression for the stock paths this database's schema has."""
     names = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-    live = [p for p in _PATHS if set(p[1]) <= names]
+    table = "cost_allocations" if a == "a" else "stock_movements"
+    columns = {r[0] for r in con.execute("SELECT name FROM pragma_table_info(?)", (table,))}
+    live = [p for p in _PATHS if set(p[1]) <= names and p[0] in columns]
     ledger_dates = [t for p in live for t in p[3]]
     fallbacks = [_FALLBACK[p[0]] for p in live if p[0] in _FALLBACK]
     return " ".join(p[2].format(a=a) for p in live), f"coalesce({', '.join(ledger_dates + fallbacks)})"
@@ -106,17 +108,30 @@ def free_on(con, item_id: int, day: str, *, lots: bool = False) -> dict[int, int
     return {key: max(0, qty) for key, qty in free.items()}
 
 
-def layer_touched_on_or_before(con, layer_id: int, day: str) -> bool:
-    """True if a real stock movement against this layer - a consumption, return or writedown release, never
-    a purchase-layer correction's own bookkeeping entry - is dated on or before `day`. Narrows a purchase
-    correction's or reversal's "untouched" precondition to the dates that would actually make it retroactively
-    unsafe, rather than refusing for any touch ever, however long after the correction's own posting_date."""
+def purchase_layer_touched(con, purchase_line_id: int, layer_id: int) -> bool:
+    """Any posted dependency on the financial layer or physical lot, except its own quantity fixes."""
+    own = "q.path='purchase_layer' AND q.purchase_line_id=?"
+    if con.execute("SELECT 1 FROM cost_allocations a LEFT JOIN quantity_corrections q ON q.id=a.correction_id "
+                   f"WHERE a.layer_id=? AND NOT coalesce({own}, 0) LIMIT 1",
+                   (layer_id, purchase_line_id)).fetchone():
+        return True
+    return bool(con.execute(
+        "SELECT 1 FROM stock_movements m JOIN stock_lots t ON t.id=m.lot_id "
+        "LEFT JOIN quantity_corrections q ON q.id=m.correction_id "
+        f"WHERE t.purchase_line_id=? AND m.kind<>'receipt' AND NOT coalesce({own}, 0) LIMIT 1",
+        (purchase_line_id, purchase_line_id)).fetchone())
+
+
+def latest_layer_movement(con, layer_id: int) -> str | None:
     joins, event_date = _paths(con, "a")
-    row = con.execute(
-        f"SELECT 1 FROM cost_allocations a {joins} "
-        f"WHERE a.layer_id = ? AND a.correction_id IS NULL AND {event_date} <= ? LIMIT 1",
-        (layer_id, day)).fetchone()
-    return row is not None
+    return con.execute(f"SELECT max({event_date}) FROM cost_allocations a {joins} WHERE a.layer_id=?",
+                       (layer_id,)).fetchone()[0]
+
+
+def latest_lot_movement(con, lot_id: int) -> str | None:
+    joins, event_date = _paths(con, "m")
+    return con.execute(f"SELECT max({event_date}) FROM stock_movements m {joins} WHERE m.lot_id=?",
+                       (lot_id,)).fetchone()[0]
 
 
 def negative_history(con, through: str | None = None) -> list[tuple[int, str, int]]:

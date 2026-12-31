@@ -75,7 +75,13 @@ class PurchaseQuantityCorrectionUiTest(unittest.TestCase):
         self.assertEqual(dlg.result(), QDialog.DialogCode.Accepted)
         row = self.con.execute("SELECT direction, qty FROM quantity_corrections").fetchone()
         self.assertEqual(row, ("increase", 2))
-        self.assertEqual(self.invoice().lines[0].qty, 10)           # the posted line itself never changes
+        view = self.invoice().lines[0]
+        self.assertEqual(view.qty, 10)                            # the posted line itself never changes
+        self.assertEqual((view.corrected_qty, view.corrected_unit_cost), (12, 8333333))
+        dlg2 = own_widget(self, PurchaseQuantityCorrectionDialog(self.session, self.invoice()))
+        self.assertEqual(dlg2.qty.value(), 12)
+        self.assertEqual(dlg2.current.findChild(type(dlg.reason)).text().strip("⁦⁩"), "12")
+        self.assertFalse(dlg2.save_btn.isEnabled())
 
     def test_cost_total_stays_fixed_through_a_decrease(self):
         from morv.ui.purchase_quantity_correction_dialog import PurchaseQuantityCorrectionDialog
