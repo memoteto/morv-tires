@@ -174,16 +174,22 @@ class DirectSaleDecreaseTest(DirectBase):
 
 
 class PurchaseLayerCorrectionTest(DirectBase):
-    def test_increase_is_held_pending_an_owner_decision_on_how_to_represent_it(self):
-        # cost_layers.qty_remaining is checked never to exceed the immutable qty_received (since migration
-        # 0006): an increase cannot be a plain update of the same layer. Held pending a structural decision;
-        # decrease needs no such layer and is fully supported below.
+    def test_increases_an_untouched_layer_same_cost_total_and_reverses(self):
+        # qty_received/cost_total stay the immutable received facts; only the running qty_remaining grows,
+        # and only through this audited path (migration 0089 relaxed the upper-bound CHECK for exactly this).
         inv = purchasing.post_invoice(self.con, self.admin, request_key=self.key("buy"), supplier_id=self.sup,
                                       supplier_invoice_no="S-1", invoice_date=self.DAY,
                                       lines=[PurchaseLine(self.tire, 10, 1000000, "2024")])
         pl = self.con.execute("SELECT id FROM purchase_lines WHERE invoice_id=?", (inv.id,)).fetchone()[0]
-        with self.assertRaises(sqc.CorrectionError):
-            self.correct_purchase(pl, 11)
+        posted = self.correct_purchase(pl, 11)
+        self.assertEqual(self.effective_purchase_qty(pl), 11)
+        layer = self.layer_of(pl)
+        self.assertEqual(layer, (10, 11, 1000000 * 10, 1000000 * 10))
+        self.assertEqual(self.lot(pl), (10, 11, 1000000))
+        self.undo_purchase(posted)
+        self.assertEqual(self.effective_purchase_qty(pl), 10)
+        self.assertEqual(self.layer_of(pl), (10, 10, 1000000 * 10, 1000000 * 10))
+        self.assertEqual(self.lot(pl), (10, 10, 1000000))
 
     def test_decreases_an_untouched_layer(self):
         inv = purchasing.post_invoice(self.con, self.admin, request_key=self.key("buy"), supplier_id=self.sup,

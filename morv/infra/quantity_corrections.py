@@ -752,13 +752,6 @@ def preview_purchase(con: sqlite3.Connection, purchase_line_id: int, new_qty: in
         raise CorrectionError("الكمية بعد التصحيح عدد صحيح موجب")
     if new_qty == recorded:
         raise CorrectionError("لا تغيير في الكمية؛ لا داعي للتصحيح")
-    if new_qty > recorded:
-        # cost_layers.qty_remaining is checked never to exceed the immutable qty_received (enforced since
-        # migration 0006); representing "more units received, same total value" needs its own layer or
-        # reclassification, a structural choice outside this task's approval. Decrease needs no such layer and
-        # is fully supported below.
-        raise CorrectionError("زيادة كمية الشراء موقوفة حتى اعتماد آلية تمثيلها؛ طبقة التكلفة الحالية لا تتجاوز "
-                              "الكمية المستلمة أصلًا. النقص مدعوم بالكامل")
     layer = con.execute("SELECT id, qty_received, cost_total, qty_remaining, writedown_remaining FROM cost_layers "
                         "WHERE purchase_line_id=?", (purchase_line_id,)).fetchone()
     if not layer:
@@ -907,7 +900,7 @@ def reverse_purchase_correction(con: sqlite3.Connection, by, *, request_key: str
             "INSERT INTO quantity_corrections (id, number, request_key, payload_hash, kind, doc_type, path, "
             "direction, purchase_invoice_id, purchase_line_id, item_id, item_kind, cost_layer_id, qty, amount, "
             "reason, confirmed_same_doc, confirmed_wrong_link, correction_date, posting_date, reverses_id, user_id) "
-            "VALUES (?,?,?,?,'reversal','purchase','purchase_layer',?,?,?,?,?,?,?,?,?,1,1,?,?,?,?,?)",
+            "VALUES (?,?,?,?,'reversal','purchase','purchase_layer',?,?,?,?,?,?,?,?,?,1,1,?,?,?,?)",
             (new_id, number, key, digest, direction, invoice_id, purchase_line_id, item_id, item_kind, layer_id,
              qty, amount, reason, _today(), day, correction_id, by.id))
         audit(con, by, "purchase.qty_correct.direct.reverse", "purchase_quantity_correction", new_id,
