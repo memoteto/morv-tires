@@ -3,7 +3,7 @@ import sqlite3
 from collections import Counter
 
 from morv.core import item_kinds
-from morv.infra import inventory
+from morv.infra import inventory, quantity_corrections
 
 CHOICES = (("item", "حسب الصنف"), ("brand", "حسب الماركة"), ("kind", "حسب النوع"), ("size", "حسب المقاس"),
            ("customer", "حسب العميل"))
@@ -86,6 +86,24 @@ def collect(con: sqlite3.Connection, start: str, end: str, group: str) -> dict[t
         f.qty += qty
         f.sales += net
         f.discount += discount
+    if quantity_corrections.available(con):
+        # Added units and their cost both carry the correction's own date (a reversal subtracts on its date), so a
+        # later correction never changes a report for a period that was already read.
+        for raw, qty in con.execute(
+                f"SELECT {key_sale}, sum(CASE WHEN (c.kind = 'correction') = (c.direction = 'increase') "
+                f"THEN c.qty ELSE -c.qty END) FROM quantity_corrections c JOIN sale_lines sl ON sl.id = c.sale_line_id "
+                f"JOIN sales s ON s.id = sl.sale_id WHERE c.posting_date BETWEEN ? AND ? GROUP BY {key_sale}",
+                (start, end)):
+            slot(raw).qty += qty
+        # c.amount is the gross layer cost, before any writedown-allowance release; the actual P&L effect is the
+        # entry's own COGS-account line (debit minus credit), already net of that release and already signed.
+        for raw, cost in con.execute(
+                f"SELECT {key_sale}, sum(jl.debit - jl.credit) FROM quantity_corrections c "
+                "JOIN journal_lines jl ON jl.entry_id = c.journal_entry_id AND jl.account_code = c.cogs_account "
+                "JOIN sale_lines sl ON sl.id = c.sale_line_id JOIN sales s ON s.id = sl.sale_id "
+                f"WHERE c.posting_date BETWEEN ? AND ? GROUP BY {key_sale}",
+                (start, end)):
+            slot(raw).cost += cost
     released = (" - coalesce((SELECT sum(a.writedown_released) FROM cost_allocations a WHERE a.issue_id = si.id), 0)"
                 if inventory.has_release(con) else "")
     for raw, cost in con.execute(

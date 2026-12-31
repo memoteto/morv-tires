@@ -64,6 +64,57 @@ class WindowAutoBackupTest(test_ui_phase1._Base):
         self.assertEqual(len([b for b in backup.list_backups() if b.kind == "daily"]), 2)
         self.assertEqual(len(self._autos()), 1)
 
+    def test_completed_copy_refreshes_the_page_and_preserves_the_selected_file(self):
+        w = self._window()
+        w.open_backup()
+        tab = w.pages["settings"].backup_tab
+        self.assertGreater(len(tab.model.items), 0)
+        tab.view.setCurrentIndex(tab.model.index(0, 0))
+        selected = tab._selected().path
+        before = len(tab.model.items)
+        tab.usb_dir.setText("unsaved-folder")
+        self._operate(10)
+        w.auto_backup_timer.start()
+        w.auto_backup_tick()
+        self.assertTrue(w._auto_job.wait(30))
+        w._poll_auto_backup()
+        self.assertEqual(len(tab.model.items), before + 1)
+        self.assertEqual(tab.model.items[0].kind, backup.AUTO)
+        self.assertEqual(tab._selected().path, selected)
+        self.assertEqual(tab.usb_dir.text(), "unsaved-folder")
+        self.assertIn("آخر تلقائية", tab.stat_local[2].text())
+        w.auto_backup_timer.stop()
+        selected.unlink()
+        tab.refresh()
+        self.assertFalse(tab.view.currentIndex().isValid())
+        self.assertFalse(tab.view.selectionModel().selectedRows())
+
+    def test_reopening_backup_from_settings_refreshes_an_existing_page(self):
+        w = self._window()
+        w.open_backup()
+        page = w.pages["settings"]
+        tab = page.backup_tab
+        before = len(tab.model.items)
+        page.show_hub()
+        backup.create_backup(self.con, "manual")
+        self.assertTrue(page.open_page("backup"))
+        self.assertEqual(len(tab.model.items), before + 1)
+
+    def test_failed_copy_refreshes_the_open_backup_status(self):
+        w = self._window()
+        w.open_backup()
+        tab = w.pages["settings"].backup_tab
+        before = len(tab.model.items)
+        self._operate(10)
+        w.auto_backup_timer.start()
+        with mock.patch("morv.infra.backup_job.open_db", side_effect=OSError("cannot open")):
+            w.auto_backup_tick()
+            self.assertTrue(w._auto_job.wait(30))
+            w._poll_auto_backup()
+        self.assertEqual(len(tab.model.items), before)
+        self.assertIn("cannot open", tab.health.text())
+        w.auto_backup_timer.stop()
+
     def test_a_read_only_window_never_starts_one(self):
         from morv.ui import shell
         w = self._window()

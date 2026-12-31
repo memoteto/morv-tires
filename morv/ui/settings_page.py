@@ -242,6 +242,8 @@ class SettingsPage(PageFrame):
             self.destinations[key] = widget
             if key in ("shop", "printing") and self.shop_tab is not None and self.printing_tab is not None:
                 self.shop_tab.changed.connect(self.printing_tab.refresh_preview)
+        elif key == "backup":
+            self.destinations[key].refresh()
         self.current_key = key
         self.header.show()
         self.set_header(self.title_for(key), "", back=True)
@@ -874,7 +876,18 @@ class BackupTab(QWidget):
         con = self.session.con
         last_ok = settings.get(con, "backup.last_ok_at", "")
         self.stat_local[1].setText(ltr(last_ok[:16]) if last_ok else "لا نسخة بعد")
+        selected = self.view.currentIndex()
+        rows = self.view.selectionModel().selectedRows()
+        if rows:
+            selected = rows[0]
+        path = self.model.items[selected.row()].path if selected.isValid() else None
         self.model.reload()
+        if path is not None:
+            # A new copy can reorder the list or prune the selected copy; never select a different file by row.
+            for row, item in enumerate(self.model.items):
+                if item.path == path:
+                    self.view.setCurrentIndex(self.model.index(row, 0))
+                    break
         n = len(self.model.items)
         last_auto = backup.auto_last(con)
         self.stat_local[2].setText(f"عدد النسخ: {n} · تلقائيًا كل {backup_auto.OPS_LIMIT} عمليات أو "

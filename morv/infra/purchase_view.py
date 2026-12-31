@@ -1,8 +1,8 @@
 """Read-only views of posted purchase invoices."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from morv.core.text import norm_ar
-from morv.infra import items
+from morv.infra import items, quantity_corrections
 
 
 @dataclass(frozen=True)
@@ -19,6 +19,9 @@ class InvoiceLine:
     freight_share: int
     net_total: int
     tax_amount: int = 0
+    purchase_line_id: int = 0
+    corrected_qty: int | None = None
+    corrected_unit_cost: int | None = None
 
 
 @dataclass(frozen=True)
@@ -41,6 +44,7 @@ class InvoiceView:
     prices_tax_inclusive: bool = False
     returned_book: int = 0       # value of the returned lines plus their deductible VAT share, reversals netted
     unallocated_difference: int = 0   # settlement gap of returns that span several invoices; never split
+    corrections: tuple = ()
 
     @property
     def settlement_difference(self) -> int:
@@ -120,12 +124,20 @@ def get_invoice(con, invoice_id: int) -> InvoiceView:
         raise KeyError(invoice_id)
     lines = [InvoiceLine(*r) for r in con.execute(
         f"SELECT l.line_no, {items.name_sql(con, 'purchase_lines', 'l')}, i.code, l.dot, l.qty, l.unit_cost, l.line_total, "
-        "l.line_discount, l.invoice_share, l.freight_share, l.net_total, l.tax_amount "
+        "l.line_discount, l.invoice_share, l.freight_share, l.net_total, l.tax_amount, l.id "
         "FROM purchase_lines l JOIN items i ON i.id = l.item_id WHERE l.invoice_id = ? ORDER BY l.line_no",
         (invoice_id,))]
+    if quantity_corrections.available(con):
+        adjusted = dict(con.execute("SELECT q.purchase_line_id, q.effective_qty FROM purchase_line_quantities q "
+                                    "JOIN purchase_lines l ON l.id=q.purchase_line_id "
+                                    "WHERE l.invoice_id=? AND q.added_qty<>0", (invoice_id,)))
+        lines = [replace(ln, corrected_qty=adjusted[ln.purchase_line_id],
+                         corrected_unit_cost=quantity_corrections.purchase_quantity_cost(con, ln.purchase_line_id)[1])
+                 if ln.purchase_line_id in adjusted else ln for ln in lines]
     returned, book, unallocated = returned_amounts(con, [invoice_id])[invoice_id]
     return InvoiceView(h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], h[8] or "",
-                       returned, h[9], h[10], h[11], lines, h[12], bool(h[13]), book, unallocated)
+                       returned, h[9], h[10], h[11], lines, h[12], bool(h[13]), book, unallocated,
+                       corrections=tuple(quantity_corrections.purchase_history(con, invoice_id)))
 
 
 def supplier_totals(con, supplier_id: int) -> tuple[int, int]:

@@ -127,12 +127,21 @@ def preview_net_costs(con, wanted, day: str) -> list:
 
 
 def require_not_valued_after(con, layer_id: int, day: str) -> None:
-    """A write-down measured its layer on its date; an earlier-dated issue is refused."""
+    """A write-down or quantity correction measured this layer on a date; an earlier issue is refused."""
     if has_table(con, "inventory_writedowns"):
         valued = inventory_writedowns.last_valuation(con, layer_id)
         if valued and valued > day:
             raise StockError(f"قُيّمت تكلفة مخزون هذا الصنف بتاريخ {ltr(valued)}؛ لا يُصرف منه بتاريخ سابق "
                              f"({ltr(day)}). سجّل العملية بتاريخ {ltr(valued)} أو بعده")
+    if has_table(con, "quantity_corrections"):
+        # Same guard, for a purchase-quantity correction: issuing before its posting_date would retroactively
+        # draw on a qty/unit-cost split that, as of that earlier date, did not yet exist.
+        corrected = con.execute(
+            "SELECT max(posting_date) FROM quantity_corrections "
+            "WHERE doc_type='purchase' AND cost_layer_id=?", (layer_id,)).fetchone()[0]
+        if corrected and corrected > day:
+            raise StockError(f"صُححت كمية هذه الدفعة بتاريخ {ltr(corrected)}؛ لا يُصرف منها بتاريخ سابق "
+                             f"({ltr(day)}). سجّل العملية بتاريخ {ltr(corrected)} أو بعده")
 
 
 def require_layer_free(con, item_id: int, layer_id: int, lot_id: int, qty: int, day: str) -> None:

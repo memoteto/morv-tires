@@ -2,6 +2,7 @@
 import os
 import sqlite3
 import threading
+from contextlib import closing
 from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
@@ -252,6 +253,36 @@ class RestoreTest(AutoBase):
                                               down_method="card", contract_date="2026-10-13")
         installments.collect_payment(con, admin, request_key="auto-pay-00001", contract_id=contract.id, amount=115000,
                                      method="cash", payment_date="2026-11-13")
+        from morv.infra import expense_reclassification, inventory, quantity_corrections, treasury
+        buy = purchasing.post_invoice(con, admin, request_key="auto-buy-0002", supplier_id=sup,
+                                      supplier_invoice_no="S-2", invoice_date="2026-11-14",
+                                      lines=[PurchaseLine(tire, 2, 100000, "2524")])
+        pl = con.execute("SELECT id FROM purchase_lines WHERE invoice_id=?", (buy.id,)).fetchone()[0]
+        p = quantity_corrections.preview_purchase(con, pl, 3, "2026-11-14")
+        quantity_corrections.post_purchase_correction(
+            con, admin, request_key="auto-pqc-0001", purchase_line_id=pl, new_qty=3, reason="تصحيح شراء",
+            expected_cost_total=p.cost_total, expected_recorded_qty=p.recorded_qty, posting_date=p.posting_date)
+        corrected_sale = sales.post_sale(
+            con, admin, request_key="auto-sale-0003", customer_id=None, lines=[SaleLineIn(tire, 1, 300000)],
+            payments=[Payment("cash", 300000, received=300000)], sale_date="2026-11-15")
+        sl = con.execute("SELECT id FROM sale_lines WHERE sale_id=?", (corrected_sale.id,)).fetchone()[0]
+        d = quantity_corrections.preview_direct(con, sl, 2, "2026-11-15")
+        quantity_corrections.post_direct_correction(
+            con, admin, request_key="auto-sqc-0001", sale_line_id=sl, target_qty=2, reason="تصحيح بيع",
+            expected_amount=d.amount, expected_direction=d.direction, expected_effective_before=d.effective_before,
+            expected_entry_lines=d.entry_lines, posting_date=d.posting_date)
+        moved = treasury.post_movement(con, admin, request_key="auto-exp-0001", kind="expense", amount=10000,
+                                       memo="نجارة", money_account="1110", other_account="5210",
+                                       movement_date="2026-11-15").id
+        e = expense_reclassification.preview(con, moved, "5250", "2026-11-15")
+        expense_reclassification.post_reclassification(
+            con, admin, request_key="auto-erc-0001", movement_id=moved, to_account="5250", reason="نجارة",
+            expected_from=e.from_account, expected_amount=e.amount, confirmed=True, posting_date=e.posting_date)
+        self.assertEqual(inventory.reconcile(con), [])
+        self.assertEqual(con.execute("SELECT effective_qty FROM sale_line_quantities WHERE sale_line_id=?",
+                                     (sl,)).fetchone()[0], 2)
+        self.assertEqual(con.execute("SELECT effective_qty FROM purchase_line_quantities WHERE purchase_line_id=?",
+                                     (pl,)).fetchone()[0], 3)
         # A shop that has worked for a while: the copy comes from the work-time rule, not from a manual call
         self.assertIn("نسخة تلقائية", self.run_at(400)[0])
         (made,) = autos()
@@ -269,11 +300,28 @@ class RestoreTest(AutoBase):
                 self.assertEqual(copy.execute(f"SELECT * FROM {table} {order}").fetchall(),
                                  con.execute(f"SELECT * FROM {table} {order}").fetchall(), table)
             for table in ("sales", "purchase_invoices", "installment_contracts", "stock_adjustments", "sale_returns",
-                          "stock_movements", "journal_entries"):
+                          "stock_movements", "journal_entries", "quantity_corrections", "expense_reclassifications"):
                 self.assertGreater(copy.execute(f"SELECT count(*) FROM {table}").fetchone()[0], 0, table)
             self.assertEqual(copy.execute("SELECT coalesce(sum(debit) - sum(credit), 0) FROM journal_lines").fetchone()[0], 0)
         finally:
             copy.close()
+
+        # Exercise the actual replacement path on a different, pre-correction dummy database.
+        baseline = next(b.path for b in backup.list_backups() if b.kind == "daily")
+        destination = self.dir / "separate" / "morv_tires.db"
+        destination.parent.mkdir()
+        vault.open_vault(baseline, destination, secret=PW)
+        self.assertIsNotNone(backup.restore_file(destination, made, secret=PW, by=admin))
+        self.assertTrue(backup.verify_db_file(destination)[0])
+        with closing(sqlite3.connect(destination)) as copy:
+            for table in ("sales", "sale_lines", "purchase_invoices", "purchase_lines", "quantity_corrections",
+                          "expense_reclassifications", "stock_movements", "stock_lots", "cost_layers",
+                          "cost_allocations", "journal_entries", "journal_lines", "treasury_movements",
+                          "installment_contracts"):
+                self.assertEqual(copy.execute(f"SELECT * FROM {table} ORDER BY 1").fetchall(),
+                                 con.execute(f"SELECT * FROM {table} ORDER BY 1").fetchall(), table)
+            self.assertEqual(copy.execute("PRAGMA foreign_key_check").fetchall(), [])
+            self.assertEqual(inventory.reconcile(copy), [])
 
 
 class LastCopyRecordTest(AutoBase):

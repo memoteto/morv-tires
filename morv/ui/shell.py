@@ -416,9 +416,7 @@ class MainWindow(QMainWindow):
 
     def open_backup(self) -> None:
         self.go_key("settings")
-        page = self.pages["settings"]
-        if page.open_page("backup"):
-            page.backup_tab.refresh()
+        self.pages["settings"].open_page("backup")
 
     def confirm_leave(self, *, restore: bool = False) -> bool:
         """One question for every unposted sale or purchase invoice; refused while one is posting."""
@@ -484,6 +482,9 @@ class MainWindow(QMainWindow):
             except Exception:                   # noqa: BLE001 - the indicator still shows it from memory
                 log.warning("تعذّر تسجيل فشل النسخة التلقائية في البيانات", exc_info=True)
         self.refresh_health()
+        page = self.pages.get("settings")
+        if isinstance(page, SettingsPage) and page.destinations.get("backup") is not None:
+            page.backup_tab.refresh()
 
     def stop_auto_backup(self, limit: float | None = None) -> bool:
         """Before a restore, logout or closing: no more ticks, and a running copy is stopped and waited for.

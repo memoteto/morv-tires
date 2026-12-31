@@ -175,7 +175,20 @@ def _check_installment_vat(settlement, tax_enabled):
         raise ReturnError("مرتجع التقسيط الضريبي بفوائد موقوف حتى اعتماد معاملة ضريبة الفوائد")
 
 
+def corrected_block(con, sale_id: int) -> str | None:
+    """Message when a live quantity correction makes the sale's recorded quantities unfit for a return."""
+    if not inventory.has_table(con, "quantity_corrections"):
+        return None
+    row = con.execute("SELECT c.number FROM active_quantity_corrections c WHERE c.sale_id=? ORDER BY c.id",
+                      (sale_id,)).fetchone()
+    return (f"كمية الفاتورة مصحَّحة بالمستند {row[0]}؛ المرتجع منها موقوف حتى اعتماد معالجة تكلفة الوحدة المصحَّحة"
+            if row else None)
+
+
 def _sale_line(con, sale_id: int, line_id: int) -> tuple:
+    blocked = corrected_block(con, sale_id)
+    if blocked:
+        raise ReturnError(blocked)
     row = con.execute(
         "SELECT l.id, l.line_no, l.item_id, l.qty, l.net_total, i.kind FROM sale_lines l "
         "JOIN items i ON i.id = l.item_id WHERE l.id=? AND l.sale_id=?", (line_id, sale_id)).fetchone()

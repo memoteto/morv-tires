@@ -1,7 +1,8 @@
 """Past stock quantity and cost rebuilt from events must tie to ledger 1410 on every day, per stock path."""
 from datetime import date, timedelta
 
-from morv.infra import opening_balances, purchase_returns, reports, sale_returns, stock_adjustments, stock_asof
+from morv.infra import (opening_balances, purchase_returns, quantity_corrections as sqc, reports, sale_returns,
+                        stock_adjustments, stock_asof)
 from morv.infra.opening_balances import OpeningLine
 from morv.infra.purchase_returns import ReturnLine
 from morv.infra.sale_returns import ReturnLineIn
@@ -125,6 +126,32 @@ class StockAsOfTest(base._Base):
         self.assertEqual([c for k, c in past.rows if k == "line"], [("TR-1", "صنف TR-1", "4", 440000, "لم يُبع", "4")])
         later = reports.slow_moving(self.con, "2026-11-30", "0")
         self.assertEqual([c for k, c in later.rows if k == "line"], [("TR-1", "صنف TR-1", "1", 120000, "2026-11-10", "20")])
+
+    def test_purchase_quantity_correction_moves_stock_on_its_own_posting_day(self):
+        # cost_total is fixed (no journal entry), so 1410 is untouched; the quantity must still date-gate on the
+        # correction's own posting_date, never on the lot's received_date or be invisible to history entirely.
+        purchasing.post_invoice(self.con, self.admin, request_key=self.key("buy"), supplier_id=1,
+                                supplier_invoice_no=self.key("S"), invoice_date="2026-11-25",
+                                lines=[PurchaseLine(self.tire, 10, 100000, "2224")])
+        pl = self.con.execute("SELECT id FROM purchase_lines ORDER BY id DESC LIMIT 1").fetchone()[0]
+        p = sqc.preview_purchase(self.con, pl, 11, posting_date="2026-11-27")
+        sqc.post_purchase_correction(self.con, self.admin, request_key=self.key("pqc"), purchase_line_id=pl,
+                                     new_qty=11, reason="تصحيح اختبار", expected_cost_total=p.cost_total,
+                                     expected_recorded_qty=p.recorded_qty, posting_date="2026-11-27")
+        self.assert_every_day_ties()                                           # cost never moves
+        self.assertEqual(stock_asof.per_item(self.con, "2026-11-26")[self.tire][0], 1 + 10)   # before correction
+        self.assertEqual(stock_asof.per_item(self.con, "2026-11-27")[self.tire][0], 1 + 11)   # on correction day
+
+    def test_sale_direct_correction_ties_to_the_ledger_on_its_own_posting_day(self):
+        line = self.sale_line()
+        target = sqc.effective_sale_qty(self.con, line) - 1
+        p = sqc.preview_direct(self.con, line, target, posting_date="2026-11-18")
+        sqc.post_direct_correction(self.con, self.admin, request_key=self.key("dqc"), sale_line_id=line,
+                                   target_qty=target, reason="تصحيح اختبار", expected_amount=p.amount,
+                                   expected_direction=p.direction,
+                                   expected_effective_before=p.effective_before, expected_entry_lines=p.entry_lines, posting_date="2026-11-18")
+        self.assert_every_day_ties()
+        self.assert_moves_on("2026-11-18")
 
     def test_oldest_dot_follows_the_lots_still_held_on_the_date(self):
         self.assertEqual(stock_asof.lot_facts(self.con, "2026-11-05")[0][self.tire], "2024")
