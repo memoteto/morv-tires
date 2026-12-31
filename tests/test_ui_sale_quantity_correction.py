@@ -41,28 +41,30 @@ class SaleQuantityCorrectionUiTest(PosFixture):
         page.show_preview_id(self.sale.id)
         return set(record_actions(page))
 
-    def test_action_appears_only_for_a_manager_and_only_with_a_linkable_shortage(self):
+    def test_action_appears_for_a_manager_without_needing_a_prior_adjustment(self):
         from morv.ui.session import Session
-        self.assertNotIn("تصحيح كمية بيع", self.actions(self.session))
-        self.shortage()
-        self.assertIn("تصحيح كمية بيع", self.actions(self.session))
+        self.assertIn("تصحيح كمية بيع", self.actions(self.session))   # no stock-count shortage needed first
         users.set_permission(self.con, self.session.user, self.cashier.id, "sales.correct_quantity", True)
         self.assertNotIn("تصحيح كمية بيع", self.actions(Session(self.con, self.cashier)))
 
-    def test_dialog_shows_the_preview_and_posts_with_reason_and_confirmation(self):
+    def test_dialog_defaults_to_a_direct_correction_with_no_change_until_the_quantity_is_edited(self):
         from morv.ui.sale_quantity_correction_dialog import SaleQuantityCorrectionDialog
-        self.shortage()
         dlg = own_widget(self, SaleQuantityCorrectionDialog(self.session, sale_view.get_sale(self.con, self.sale.id)))
         dlg.show()
+        self.assertEqual(dlg.qty.value(), 1)                        # prefilled with the current quantity
+        self.assertFalse(dlg.save_btn.isEnabled())                  # no change yet, nothing to confirm
+        dlg.qty.setValue(2)                                         # one more unit than currently sold
         self.assertTrue(dlg.save_btn.isEnabled())
-        self.assertIn("1,000.00", dlg.cost.findChild(type(dlg.reason)).text())
+        self.assertEqual(dlg.direction.findChild(type(dlg.reason)).text(), "زيادة")
+        self.assertTrue(dlg.impact.findChild(type(dlg.reason)).text())
         dlg.save()
         self.assertEqual(self.con.execute("SELECT count(*) FROM quantity_corrections").fetchone()[0], 0)
         dlg.reason.setText("الكمية الفعلية إطاران")
         dlg.save()
         self.assertEqual(self.con.execute("SELECT count(*) FROM quantity_corrections").fetchone()[0], 0)
         dlg.confirm.setChecked(True)
-        dlg.period_confirm.setChecked(True)
+        if not dlg.period_confirm.isHidden():
+            dlg.period_confirm.setChecked(True)
         with mock.patch("morv.ui.sale_quantity_correction_dialog.ask", return_value=True):
             dlg.save()
         self.assertEqual(dlg.result(), QDialog.DialogCode.Accepted)
@@ -70,24 +72,47 @@ class SaleQuantityCorrectionUiTest(PosFixture):
         self.assertEqual(sale_view.get_sale(self.con, self.sale.id).lines[0].effective_qty, 2)
         self.assertTrue(quantity_corrections.available(self.con))
 
-    def test_the_confirmation_resets_when_the_choice_changes_and_the_adjustment_is_shown(self):
+    def test_the_adjustment_link_is_offered_only_in_advanced_details_and_only_when_a_shortage_exists(self):
         from morv.ui.sale_quantity_correction_dialog import SaleQuantityCorrectionDialog
-        self.shortage()
         dlg = own_widget(self, SaleQuantityCorrectionDialog(self.session, sale_view.get_sale(self.con, self.sale.id)))
         dlg.show()
-        self.assertIn("جرد", dlg.adjustment_info.text())
+        self.assertFalse(dlg.adjustment_row.isVisible())            # no shortage yet, so no link shown at all
+        dlg.advanced.setChecked(True)
+        self.assertFalse(dlg.adjustment_row.isVisible())            # still none to link to
+        self.shortage()
+        dlg.load_candidates()
+        self.assertTrue(dlg.adjustment_row.isVisible())             # now offered, since advanced is open
+        self.assertFalse(dlg.linked())                              # but not used unless the manager picks it
+        dlg.adjustment.setCurrentIndex(1)                           # index 0 is "بدون ربط"
+        self.assertTrue(dlg.linked())
+        self.assertTrue(dlg.save_btn.isEnabled())
+        dlg.confirm.setChecked(True)
+        dlg.period_confirm.setChecked(True)
+        dlg.reason.setText("الكمية الفعلية إطاران")
+        with mock.patch("morv.ui.sale_quantity_correction_dialog.ask", return_value=True):
+            dlg.save()
+        self.assertEqual(sale_view.get_sale(self.con, self.sale.id).lines[0].effective_qty, 2)
+        row = self.con.execute("SELECT path FROM quantity_corrections").fetchone()
+        self.assertEqual(row[0], "adjustment_link")
+
+    def test_the_confirmation_resets_when_the_quantity_changes(self):
+        from morv.ui.sale_quantity_correction_dialog import SaleQuantityCorrectionDialog
+        dlg = own_widget(self, SaleQuantityCorrectionDialog(self.session, sale_view.get_sale(self.con, self.sale.id)))
+        dlg.show()
+        dlg.qty.setValue(2)
         dlg.confirm.setChecked(True)
         dlg.refresh()
         self.assertFalse(dlg.confirm.isChecked())
 
     def test_a_stale_save_rereads_the_preview_and_clears_the_confirmation(self):
         from morv.ui.sale_quantity_correction_dialog import SaleQuantityCorrectionDialog
-        self.shortage()
         dlg = own_widget(self, SaleQuantityCorrectionDialog(self.session, sale_view.get_sale(self.con, self.sale.id)))
         dlg.show()
+        dlg.qty.setValue(2)
         dlg.reason.setText("الكمية الفعلية إطاران")
         dlg.confirm.setChecked(True)
-        dlg.period_confirm.setChecked(True)
+        if not dlg.period_confirm.isHidden():
+            dlg.period_confirm.setChecked(True)
         stale = type(dlg._preview)(**{**vars(dlg._preview), "amount": dlg._preview.amount + 1})
         dlg._preview = stale
         with mock.patch("morv.ui.sale_quantity_correction_dialog.ask", return_value=True):
@@ -120,10 +145,10 @@ class SaleQuantityCorrectionUiTest(PosFixture):
 
     def test_a_period_effect_needs_its_own_confirmation_and_the_reversal_follows_the_remaining_quantity(self):
         from morv.ui.sale_quantity_correction_dialog import SaleQuantityCorrectionDialog, SaleQuantityReversalDialog
-        self.shortage()
         dlg = own_widget(self, SaleQuantityCorrectionDialog(self.session, sale_view.get_sale(self.con, self.sale.id)))
         dlg.show()
-        self.assertTrue(dlg._preview.period_differs)               # the fixture documents are in November 2026
+        dlg.qty.setValue(2)                                         # the fixture sale is in November 2026
+        self.assertTrue(dlg._preview.period_differs)
         self.assertFalse(dlg.period_confirm.isHidden())
         dlg.reason.setText("الكمية الفعلية إطاران")
         dlg.confirm.setChecked(True)
@@ -148,9 +173,9 @@ class SaleQuantityCorrectionUiTest(PosFixture):
 
     def test_no_period_confirmation_is_clipped_sideways(self):
         from morv.ui.sale_quantity_correction_dialog import SaleQuantityCorrectionDialog
-        self.shortage()
         dlg = own_widget(self, SaleQuantityCorrectionDialog(self.session, sale_view.get_sale(self.con, self.sale.id)))
         dlg.show()
+        dlg.qty.setValue(2)
         self.assertFalse(dlg.period_confirm.isHidden())
         self.assertLessEqual(dlg.scroll.widget().minimumSizeHint().width(), dlg.scroll.viewport().width())
         self.assertNotIn("2026-11 و2026-11", dlg.period_confirm.text())
@@ -180,10 +205,10 @@ class SaleQuantityCorrectionUiTest(PosFixture):
         self.assertTrue(d._needs_posting_day(earlier, this_month))   # one document in an earlier month is enough
         self.assertTrue(d._needs_posting_day(this_month, earlier))
         self.assertFalse(d._needs_posting_day(this_month, this_month))
-        self.shortage()                                             # the fixture sale is in November 2026
         dlg = own_widget(self, SaleQuantityCorrectionDialog(self.session, sale_view.get_sale(self.con, self.sale.id)))
         dlg.show()
-        self.assertEqual(dlg.posting_field.isVisible(), d._needs_posting_day("2026-11-11"))
+        dlg.qty.setValue(2)                                         # the fixture sale is in November 2026
+        self.assertEqual(dlg.posting_field.isVisible(), d._needs_posting_day("2026-11-10"))
         if dlg.posting_field.isVisible():
             self.assertEqual(dlg.posting_day(), date.today().isoformat())
             self.assertIn(date.today().isoformat(), dlg.entry.text())
