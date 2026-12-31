@@ -27,7 +27,7 @@ class TradeinReportTest(unittest.TestCase):
             None, "accessory", "AC-001", "دعاسة أرضية", brand="Generic", price_retail=10000,
             price_wholesale=9000, price_super=8000)).id
         purchasing.post_invoice(self.con, self.admin, request_key="buy-key-0001", supplier_id=sup,
-                                supplier_invoice_no="S-1", invoice_date="2026-11-01",
+                                supplier_invoice_no="S-1", invoice_date="2026-09-01",
                                 lines=[PurchaseLine(self.acc, 20, 6000)])
         self.n = 0
 
@@ -232,6 +232,45 @@ class TradeinReportTest(unittest.TestCase):
             "SELECT net_total FROM old_goods_sales WHERE id=?", (doc.id,)).fetchone()[0]
         split_net_sum = (r1.realized_old_profit + 2000) + (r2.realized_old_profit + 2000)  # back out the two nets
         self.assertEqual(split_net_sum, true_net_total)                 # exact, not merely close
+
+    def test_a_resale_document_mixing_an_out_of_range_invoice_still_splits_its_share_correctly(self):
+        """The resale document's OTHER line belongs to an invoice outside this report's own date range
+        ([2026-11-01, 2026-11-30]); it must still count as a basis for money.allocate's split, or the
+        in-range line would be handed the whole document's net_total instead of its own fair share."""
+        self.n += 1
+        outside = sales.post_sale(
+            self.con, self.admin, request_key=f"sale-key-{self.n:04d}", customer_id=None, sale_date="2026-10-01",
+            lines=[SaleLineIn(self.acc, 1, 7000)], payments=[Payment("cash", 5000, received=5000)],
+            trade_ins=[TradeIn("battery", "بطارية قديمة", 1, 2000)])
+        inside = self.sell(price=7000, value=2000)
+        self.n += 1
+        old_goods.sell(self.con, self.admin, request_key=f"resell-mixed-{self.n:04d}",
+                       lines=[(self.trade_in_id(outside.id), 1, 1000), (self.trade_in_id(inside.id), 1, 2000)],
+                       method="cash", sale_date="2026-11-15")
+        r = self.row(inside.id)                             # only the in-range invoice's row is reported at all
+        self.assertEqual(r.realized_old_profit, 2000 - 2000)  # its own 2,000-of-3,000 share, not the whole 3,000
+        self.assertEqual(r.remaining_value, 0)
+
+    def test_tax_exclusive_resale_price_is_not_treated_as_already_including_tax(self):
+        """An explicit tax-exclusive-price resale: old_goods.sell adds VAT on top instead of splitting it out
+        of the entered price, so net_total equals the entered price exactly - and the report must show that,
+        not the inclusive-price figure, for the same entered amount."""
+        tax_settings.save(self.con, self.admin, tax_settings.TaxSettings(enabled=True, rate_bp=1400), "تفعيل")
+        self.n += 1
+        sale = sales.post_sale(
+            self.con, self.admin, request_key=f"sale-key-{self.n:04d}", customer_id=None, sale_date="2026-11-10",
+            lines=[SaleLineIn(self.acc, 1, 7000)], payments=[Payment("cash", 5000, received=5000)],
+            trade_ins=[TradeIn("battery", "بطارية قديمة", 1, 2000)], prices_tax_inclusive=True)
+        self.n += 1
+        doc = old_goods.sell(self.con, self.admin, request_key=f"resell-excl-{self.n:04d}",
+                             lines=[(self.trade_in_id(sale.id), 1, 1800)], method="cash", sale_date="2026-11-15",
+                             prices_tax_inclusive=False)
+        net_total, total = self.con.execute(
+            "SELECT net_total, total FROM old_goods_sales WHERE id=?", (doc.id,)).fetchone()
+        self.assertEqual(net_total, 1800)                   # the entered price itself, untouched by VAT
+        self.assertEqual(total, 1800 + round(1800 * 0.14))  # VAT added on top, not split out of it
+        r = self.row(sale.id)
+        self.assertEqual(r.realized_old_profit, net_total - 2000)  # the report must use net_total, not total
 
     def test_a_hand_back_dated_before_a_prior_resale_reversal_is_refused(self):
         self.fund(10000)

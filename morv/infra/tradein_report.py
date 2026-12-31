@@ -93,27 +93,38 @@ def _old_goods_figures(con: sqlite3.Connection, sale_ids: tuple[int, ...],
         f"SELECT t.id FROM sale_trade_ins t JOIN sale_return_trade_ins r ON r.sale_id = t.sale_id "
         f"JOIN sale_returns sr ON sr.id = r.return_id WHERE t.sale_id IN ({marks}) AND r.handling='item' "
         "AND sr.return_date <= ?", (*sale_ids, end))}
-    # Resold lines not reversed as of `end`. A document's net total already accounts for its own tax-inclusive
-    # or tax-exclusive entry (old_goods.sell computes it once via sale_amounts); each line's share of that net
-    # is money.allocate's exact, remainder-distributed split of the document's lines by their own price, so the
-    # shares always sum to exactly the document's net_total - no per-line tax recomputation (no taxing twice)
-    # and no SQL-integer-division drift when a document holds more than one line.
-    sold = con.execute(
-        f"SELECT g.id, l.id, l.trade_in_id, l.qty, l.price, l.cost, g.net_total "
-        "FROM old_goods_sale_lines l JOIN old_goods_sales g ON g.id = l.sale_id "
-        "JOIN sale_trade_ins t ON t.id = l.trade_in_id "
-        f"WHERE t.sale_id IN ({marks}) AND g.sale_date <= ? AND NOT EXISTS ("
-        "SELECT 1 FROM old_goods_sale_reversals v WHERE v.sale_id = g.id AND v.reversal_date <= ?) "
-        "ORDER BY g.id, l.id", (*sale_ids, end, end)).fetchall()
     tid_sale = {tid: sid for tid, sid, _qty, _value in trade_ins}
     sold_cost: dict[int, int] = {}
-    for _doc_id, doc_lines in groupby(sold, key=lambda r: r[0]):
-        doc_lines = list(doc_lines)
-        net_total = doc_lines[0][6]
-        shares = money.allocate([r[4] for r in doc_lines], net_total)
-        for (_g, _l, tid, _qty, _price, cost, _net_total), net in zip(doc_lines, shares, strict=True):
-            sold_cost[tid] = sold_cost.get(tid, 0) + cost
-            realized[tid_sale[tid]] += net - cost
+    # Resale documents touching at least one of our invoices' trade-ins, not reversed as of `end`.
+    doc_ids = [r[0] for r in con.execute(
+        f"SELECT DISTINCT g.id FROM old_goods_sale_lines l JOIN old_goods_sales g ON g.id = l.sale_id "
+        "JOIN sale_trade_ins t ON t.id = l.trade_in_id "
+        f"WHERE t.sale_id IN ({marks}) AND g.sale_date <= ? AND NOT EXISTS ("
+        "SELECT 1 FROM old_goods_sale_reversals v WHERE v.sale_id = g.id AND v.reversal_date <= ?)",
+        (*sale_ids, end, end))]
+    if doc_ids:
+        doc_marks = ",".join("?" * len(doc_ids))
+        # Every line of each implicated document, whichever invoice its own trade-in came from - not only the
+        # lines whose invoice happens to fall in `sale_ids`. A document's net total already accounts once for
+        # its own tax-inclusive or tax-exclusive entry (old_goods.sell computes it via sale_amounts); each
+        # line's share of that net is money.allocate's exact, remainder-distributed split by the line's own
+        # price, so the shares always sum to exactly the document's net_total - no re-deducting tax and no
+        # drift. Dropping an out-of-range invoice's line before this split would hand its share to whichever
+        # line stayed visible, inflating that invoice's profit - so every line is pulled in first, and only
+        # the ones that belong to our own invoices are kept afterward.
+        all_lines = con.execute(
+            f"SELECT g.id, l.id, l.trade_in_id, l.price, l.cost, g.net_total "
+            "FROM old_goods_sale_lines l JOIN old_goods_sales g ON g.id = l.sale_id "
+            f"WHERE g.id IN ({doc_marks}) ORDER BY g.id, l.id", doc_ids).fetchall()
+        for _doc_id, doc_lines in groupby(all_lines, key=lambda r: r[0]):
+            doc_lines = list(doc_lines)
+            net_total = doc_lines[0][5]
+            shares = money.allocate([r[3] for r in doc_lines], net_total)
+            for (_g, _l, tid, _price, cost, _net_total), net in zip(doc_lines, shares, strict=True):
+                if tid not in tid_sale:            # belongs to an invoice outside this report's own set
+                    continue
+                sold_cost[tid] = sold_cost.get(tid, 0) + cost
+                realized[tid_sale[tid]] += net - cost
     for tid, sid, _qty, value in trade_ins:
         if tid in given_back:
             continue
