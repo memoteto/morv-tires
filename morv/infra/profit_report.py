@@ -3,7 +3,7 @@ import sqlite3
 from collections import Counter
 
 from morv.core import item_kinds
-from morv.infra import inventory, sale_quantity_corrections
+from morv.infra import inventory, quantity_corrections
 
 CHOICES = (("item", "حسب الصنف"), ("brand", "حسب الماركة"), ("kind", "حسب النوع"), ("size", "حسب المقاس"),
            ("customer", "حسب العميل"))
@@ -86,18 +86,18 @@ def collect(con: sqlite3.Connection, start: str, end: str, group: str) -> dict[t
         f.qty += qty
         f.sales += net
         f.discount += discount
-    if sale_quantity_corrections.available(con):
+    if quantity_corrections.available(con):
         # Added units and their cost both carry the correction's own date (a reversal subtracts on its date), so a
         # later correction never changes a report for a period that was already read.
         for raw, qty in con.execute(
                 f"SELECT {key_sale}, sum(CASE c.kind WHEN 'correction' THEN c.qty ELSE -c.qty END) "
-                f"FROM sale_quantity_corrections c JOIN sale_lines sl ON sl.id = c.sale_line_id "
+                f"FROM quantity_corrections c JOIN sale_lines sl ON sl.id = c.sale_line_id "
                 f"JOIN sales s ON s.id = sl.sale_id WHERE c.posting_date BETWEEN ? AND ? GROUP BY {key_sale}",
                 (start, end)):
             slot(raw).qty += qty
         for raw, cost in con.execute(
                 f"SELECT {key_sale}, sum(CASE c.kind WHEN 'correction' THEN c.amount ELSE -c.amount END) "
-                f"FROM sale_quantity_corrections c JOIN sale_lines sl ON sl.id = c.sale_line_id "
+                f"FROM quantity_corrections c JOIN sale_lines sl ON sl.id = c.sale_line_id "
                 f"JOIN sales s ON s.id = sl.sale_id WHERE c.posting_date BETWEEN ? AND ? GROUP BY {key_sale}",
                 (start, end)):
             slot(raw).cost += cost

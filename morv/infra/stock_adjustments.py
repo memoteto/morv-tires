@@ -373,8 +373,8 @@ def reverse_adjustment(con: sqlite3.Connection, by, *, request_key: str, adjustm
             raise StockAdjustError("هذه تسوية إصلاح معيب؛ لا تُعكس من تسويات الجرد")
         if con.execute("SELECT 1 FROM stock_adjustments WHERE reverses_id=?", (adjustment_id,)).fetchone():
             raise StockAdjustError("تسوية الجرد معكوسة سابقًا")
-        if inventory.has_table(con, "sale_quantity_corrections"):
-            used = con.execute("SELECT number FROM active_sale_quantity_corrections WHERE adjustment_id=? ORDER BY id",
+        if inventory.has_table(con, "quantity_corrections"):
+            used = con.execute("SELECT number FROM active_quantity_corrections WHERE adjustment_id=? ORDER BY id",
                                (adjustment_id,)).fetchone()
             if used:
                 raise StockAdjustError(f"التسوية مرتبطة بتصحيح كمية بيع فعّال {used[0]}؛ اعكس التصحيح أولًا")

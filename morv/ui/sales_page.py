@@ -6,7 +6,7 @@ from morv.core.money import fmt
 from morv.core.text import ltr
 from morv.core.whatsapp import WhatsAppError
 from morv.core import old_goods as old_rules
-from morv.infra import users, old_goods, sale_quantity_corrections, sale_returns, sale_view, warranties, whatsapp_returns
+from morv.infra import users, old_goods, quantity_corrections, sale_returns, sale_view, warranties, whatsapp_returns
 from morv.ui.listpage import ListPage
 from morv.ui.notifications import notify
 from morv.ui.sale_quantity_correction_dialog import SaleQuantityCorrectionDialog, SaleQuantityReversalDialog
@@ -150,7 +150,7 @@ class SalesPage(ListPage):
                           lambda: self.register_warranty(row_id), "fa6-shield-halved"))
         if self.can_correct_quantity():
             con = self.session.con
-            if any(sale_quantity_corrections.candidates(con, ln.sale_line_id) for ln in inv.lines):
+            if any(quantity_corrections.candidates(con, ln.sale_line_id) for ln in inv.lines):
                 specs.append(("sale.qty_correction.create", "تصحيح كمية بيع",
                               lambda: self.correct_quantity(row_id), "fa6-pen"))
             if any(c[2] == "correction" and not c[9] for c in inv.corrections):
@@ -251,7 +251,7 @@ class SalesPage(ListPage):
     def can_correct_quantity(self) -> bool:
         con = self.session.con
         return (self.session.can("sales.correct_quantity") and users.is_active_manager(con, self.session.user)
-                and sale_quantity_corrections.available(con))
+                and quantity_corrections.available(con))
 
     def correct_quantity(self, sale_id: int) -> None:
         dlg = SaleQuantityCorrectionDialog(self.session, sale_view.get_sale(self.session.con, sale_id), self)

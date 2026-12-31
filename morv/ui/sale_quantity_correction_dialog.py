@@ -6,7 +6,7 @@ from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLineEdit
 
 from morv.core.money import fmt
 from morv.core.text import ltr
-from morv.infra import sale_quantity_corrections as corrections
+from morv.infra import quantity_corrections as corrections
 from morv.ui.modal import Modal, ask
 from morv.ui.posting_day import (needs_posting_day as _needs_posting_day, period_confirm_text,
                                  set_posting_range as _set_posting_range)

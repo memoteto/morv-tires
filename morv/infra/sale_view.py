@@ -2,7 +2,7 @@
 import sqlite3
 from dataclasses import dataclass
 from morv.core.money import fmt
-from morv.infra import customer_receipts, items, old_goods, sale_quantity_corrections, warranties
+from morv.infra import customer_receipts, items, old_goods, quantity_corrections, warranties
 
 
 
@@ -153,7 +153,7 @@ def get_sale(con: sqlite3.Connection, sale_id: int) -> SaleView:
     if not h:
         raise LookupError("الفاتورة غير موجودة")
     added = ("(SELECT added_qty FROM sale_line_quantities q WHERE q.sale_line_id = l.id)"
-             if sale_quantity_corrections.available(con) else "0")
+             if quantity_corrections.available(con) else "0")
     lines = con.execute(
         f"SELECT l.line_no, {items.name_sql(con, 'sale_lines', 'l')}, l.qty, l.unit_price, l.line_discount, "
         "l.invoice_share, l.net_total, l.tax_treatment, l.tax_rate, l.tax_amount, l.prices_tax_inclusive, l.id, "
@@ -172,7 +172,7 @@ def get_sale(con: sqlite3.Connection, sale_id: int) -> SaleView:
                     customer_mobile=h[13], customer_address=h[14], customer_tax_id=h[15],
                     cashier_name=h[16], recorded_at=h[17], notes=h[18],
                     old_goods=tuple(old_goods.for_sale(con, sale_id)),
-                    corrections=tuple(sale_quantity_corrections.history(con, sale_id)))
+                    corrections=tuple(quantity_corrections.history(con, sale_id)))
 
 
 def returnable_lines(con: sqlite3.Connection, sale_id: int) -> list[ReturnableLine]:

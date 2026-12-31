@@ -19,7 +19,7 @@ from morv.core import dot as dot_rules
 from morv.infra import (installment_report, installment_view, inventory_report, profit_report, purchase_report, balance_sheet as balance_sheet_report, bank_report, cash_flow as cash_flow_report, customer_receipts,
                         deposit_report, distribution_report, income_statement, stock_asof, suspended_balances, users)
 from morv.infra.db.connection import read_snapshot
-from morv.infra import item_kind_sql, lot_dot, old_goods, sale_quantity_corrections
+from morv.infra import item_kind_sql, lot_dot, old_goods, quantity_corrections
 
 TEXT, CODE, MONEY, DATE = "text", "code", "money", "date"
 # The catalogue in reading order, grouped: a flat list of twenty mixed reports is not scannable,
@@ -797,10 +797,10 @@ def top_items(con, start: str, end: str) -> Table:
             "ON s.id = sl.sale_id JOIN items i ON i.id = sl.item_id WHERE s.sale_date BETWEEN ? AND ? "
             "GROUP BY i.id", (start, end)):
         items[item_id] = [code, name, qty, net]
-    if sale_quantity_corrections.available(con):
+    if quantity_corrections.available(con):
         for item_id, code, name, qty in con.execute(
                 "SELECT c.item_id, i.code, i.name, sum(CASE c.kind WHEN 'correction' THEN c.qty ELSE -c.qty END) "
-                "FROM sale_quantity_corrections c JOIN items i ON i.id = c.item_id "
+                "FROM quantity_corrections c JOIN items i ON i.id = c.item_id "
                 "WHERE c.posting_date BETWEEN ? AND ? GROUP BY c.item_id", (start, end)):
             items.setdefault(item_id, [code, name, 0, 0])[2] += qty
     for item_id, code, name, qty, value in con.execute(

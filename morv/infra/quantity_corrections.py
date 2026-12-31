@@ -11,6 +11,11 @@ from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission, is_active_manager
 
 PERMISSION = "sales.correct_quantity"
+PURCHASE_PERMISSION = "purchases.correct_quantity"
+# Battery and accessory are in the approved scope but not yet enabled here: warranties.net_qty() still reads
+# sale_lines.qty directly, so a corrected battery line would under-cap warranty registrations silently. Widen
+# this only together with that fix, proven by a test that a correction raises the number of units a battery
+# line may register a warranty for.
 SUPPORTED_KINDS = ("tire",)
 # What a busy or nested connection raises; the dialog shows it instead of leaving the button dead.
 STORAGE_ERRORS = (sqlite3.Error, RuntimeError)
@@ -53,6 +58,7 @@ class Preview:
     cogs_account: str
     adjustment_reason: str
     posting_date: str
+    item_kind: str
 
     @property
     def period_differs(self) -> bool:
@@ -78,7 +84,7 @@ class Posted:
 
 def available(con: sqlite3.Connection) -> bool:
     """False on schemas older than 0087, which tests still use to seed pre-upgrade data."""
-    return inventory.has_table(con, "sale_quantity_corrections")
+    return inventory.has_table(con, "quantity_corrections")
 
 
 def _require(con, by) -> None:
@@ -118,12 +124,12 @@ def _released(con, adjustment_line_id: int) -> int:
 
 
 def _used_qty(con, adjustment_line_id: int) -> int:
-    return con.execute("SELECT coalesce(sum(qty), 0) FROM active_sale_quantity_corrections WHERE adjustment_line_id=?",
+    return con.execute("SELECT coalesce(sum(qty), 0) FROM active_quantity_corrections WHERE adjustment_line_id=?",
                        (adjustment_line_id,)).fetchone()[0]
 
 
 def _used_amount_for_adjustment(con, adjustment_id: int) -> int:
-    return con.execute("SELECT coalesce(sum(amount), 0) FROM active_sale_quantity_corrections WHERE adjustment_id=?",
+    return con.execute("SELECT coalesce(sum(amount), 0) FROM active_quantity_corrections WHERE adjustment_id=?",
                        (adjustment_id,)).fetchone()[0]
 
 
@@ -146,7 +152,7 @@ def _posting_day(con, requested: str | None, *floors: str) -> str:
 
 def _last_reversal_day(con, sale_line_id: int, adjustment_line_id: int) -> str:
     """Posting day of the newest reversal on this sale line or this shortage line; '' when there is none."""
-    return con.execute("SELECT coalesce(max(posting_date), '') FROM sale_quantity_corrections WHERE kind='reversal' "
+    return con.execute("SELECT coalesce(max(posting_date), '') FROM quantity_corrections WHERE kind='reversal' "
                        "AND (sale_line_id=? OR adjustment_line_id=?)", (sale_line_id, adjustment_line_id)).fetchone()[0]
 
 
@@ -168,7 +174,7 @@ def candidates(con: sqlite3.Connection, sale_line_id: int) -> list[Candidate]:
                 "FROM stock_adjustment_lines a JOIN stock_adjustments h ON h.id = a.adjustment_id "
                 "WHERE a.item_id=? AND a.direction='loss' AND h.kind='adjustment' AND h.adjust_date >= ? "
                 "AND NOT EXISTS (SELECT 1 FROM stock_adjustments r WHERE r.reverses_id = h.id) "
-                "AND NOT EXISTS (SELECT 1 FROM active_sale_quantity_corrections c WHERE c.adjustment_line_id = a.id) "
+                "AND NOT EXISTS (SELECT 1 FROM active_quantity_corrections c WHERE c.adjustment_line_id = a.id) "
                 "ORDER BY h.adjust_date DESC, a.id DESC", (item_id, sale_date)).fetchall()]
 
 
@@ -213,7 +219,7 @@ def preview(con: sqlite3.Connection, sale_line_id: int, adjustment_line_id: int,
                             (sale_line_id,)).fetchone()[0]
     reason = con.execute("SELECT reason FROM stock_adjustments WHERE id=?", (adj_id,)).fetchone()[0]
     return Preview(sale_id, number, sale_date, line_no, item_id, name, recorded, corrected, qty, net_total, adj_id,
-                   adjustment_line_id, adj_number, adj_date, amount, released, cogs, reason, day)
+                   adjustment_line_id, adj_number, adj_date, amount, released, cogs, reason, day, kind)
 
 
 def post_correction(con: sqlite3.Connection, by, *, request_key: str, sale_line_id: int, adjustment_line_id: int,
@@ -235,7 +241,7 @@ def post_correction(con: sqlite3.Connection, by, *, request_key: str, sale_line_
     digest = _digest("correction", sale_line_id, adjustment_line_id, reason, reference, posting_date)
     with transaction(con):
         _require(con, by)
-        old = con.execute("SELECT id, number, amount, payload_hash FROM sale_quantity_corrections "
+        old = con.execute("SELECT id, number, amount, payload_hash FROM quantity_corrections "
                           "WHERE request_key=?", (key,)).fetchone()
         if old:
             if old[3] != digest:
@@ -248,7 +254,7 @@ def post_correction(con: sqlite3.Connection, by, *, request_key: str, sale_line_
         day = p.posting_date
         posting_day.require_period_choice(posting_date, day, (p.sale_date, p.adjustment_date), period_effect_confirmed,
                                           CorrectionError)
-        new_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM sale_quantity_corrections").fetchone()[0]
+        new_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM quantity_corrections").fetchone()[0]
         number = f"SQC-{new_id:06d}"
         try:
             entry_id = ledger.post_entry(con, by, day, "sale_quantity_correction", new_id,
@@ -256,12 +262,12 @@ def post_correction(con: sqlite3.Connection, by, *, request_key: str, sale_line_
         except ledger.LedgerError as e:
             raise CorrectionError(str(e)) from e
         con.execute(
-            "INSERT INTO sale_quantity_corrections (id, number, request_key, payload_hash, kind, sale_id, sale_line_id, "
-            "item_id, adjustment_id, adjustment_line_id, qty, amount, cogs_account, reason, reference, "
-            "confirmed_same_sale, correction_date, posting_date, journal_entry_id, user_id) "
-            "VALUES (?,?,?,?,'correction',?,?,?,?,?,?,?,?,?,?,1,?,?,?,?)",
-            (new_id, number, key, digest, p.sale_id, sale_line_id, p.item_id, p.adjustment_id, adjustment_line_id, p.qty,
-             p.amount, p.cogs_account, reason, reference, _today(), day, entry_id, by.id))
+            "INSERT INTO quantity_corrections (id, number, request_key, payload_hash, kind, doc_type, path, "
+            "direction, sale_id, sale_line_id, item_id, item_kind, adjustment_id, adjustment_line_id, qty, amount, "
+            "cogs_account, reason, reference, confirmed_same_doc, correction_date, posting_date, journal_entry_id, "
+            "user_id) VALUES (?,?,?,?,'correction','sale','adjustment_link','increase',?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?)",
+            (new_id, number, key, digest, p.sale_id, sale_line_id, p.item_id, p.item_kind, p.adjustment_id,
+             adjustment_line_id, p.qty, p.amount, p.cogs_account, reason, reference, _today(), day, entry_id, by.id))
         audit(con, by, "sale.qty_correct", "sale_quantity_correction", new_id,
               f"{number} · {p.sale_number} سطر {p.line_no} · +{p.qty} · {fmt(p.amount)} · {p.adjustment_number}")
     return Posted(new_id, number, p.amount, False)
@@ -296,12 +302,12 @@ def reversal_preview(con: sqlite3.Connection, correction_id: int, posting_date: 
     src = con.execute(
         "SELECT c.number, c.kind, c.sale_id, c.sale_line_id, c.adjustment_id, c.qty, c.amount, c.posting_date, "
         "l.line_no, q.recorded_qty, q.effective_qty, s.number, s.sale_date, h.adjust_date "
-        "FROM sale_quantity_corrections c JOIN sale_lines l ON l.id = c.sale_line_id "
+        "FROM quantity_corrections c JOIN sale_lines l ON l.id = c.sale_line_id "
         "JOIN sale_line_quantities q ON q.sale_line_id = c.sale_line_id JOIN sales s ON s.id = c.sale_id "
         "JOIN stock_adjustments h ON h.id = c.adjustment_id WHERE c.id=?", (correction_id,)).fetchone()
     if not src or src[1] != "correction":
         raise CorrectionError("تصحيح الكمية غير موجود")
-    if con.execute("SELECT 1 FROM sale_quantity_corrections WHERE reverses_id=?", (correction_id,)).fetchone():
+    if con.execute("SELECT 1 FROM quantity_corrections WHERE reverses_id=?", (correction_id,)).fetchone():
         raise CorrectionError("التصحيح معكوس سابقًا")
     if con.execute("SELECT 1 FROM sale_return_lines WHERE sale_line_id=?", (src[3],)).fetchone():
         raise CorrectionError("سطر البيع عليه مرتجع؛ لا يُعكس التصحيح")
@@ -331,7 +337,7 @@ def reverse_correction(con: sqlite3.Connection, by, *, request_key: str, correct
     digest = _digest("reversal", correction_id, reason, posting_date)
     with transaction(con):
         _require(con, by)
-        old = con.execute("SELECT id, number, amount, payload_hash FROM sale_quantity_corrections "
+        old = con.execute("SELECT id, number, amount, payload_hash FROM quantity_corrections "
                           "WHERE request_key=?", (key,)).fetchone()
         if old:
             if old[3] != digest:
@@ -345,9 +351,9 @@ def reverse_correction(con: sqlite3.Connection, by, *, request_key: str, correct
                                           period_effect_confirmed, CorrectionError)
         src = con.execute(
             "SELECT id, number, kind, sale_id, sale_line_id, item_id, adjustment_id, adjustment_line_id, qty, amount, "
-            "cogs_account FROM sale_quantity_corrections WHERE id=?", (correction_id,)).fetchone()
+            "cogs_account, item_kind FROM quantity_corrections WHERE id=?", (correction_id,)).fetchone()
         day = p.posting_date
-        new_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM sale_quantity_corrections").fetchone()[0]
+        new_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM quantity_corrections").fetchone()[0]
         number = f"SQR-{new_id:06d}"
         try:
             entry_id = ledger.post_entry(con, by, day, "sale_quantity_correction", new_id,
@@ -356,12 +362,13 @@ def reverse_correction(con: sqlite3.Connection, by, *, request_key: str, correct
         except ledger.LedgerError as e:
             raise CorrectionError(str(e)) from e
         con.execute(
-            "INSERT INTO sale_quantity_corrections (id, number, request_key, payload_hash, kind, sale_id, sale_line_id, "
-            "item_id, adjustment_id, adjustment_line_id, qty, amount, cogs_account, reason, confirmed_same_sale, "
-            "confirmed_wrong_link, correction_date, posting_date, reverses_id, journal_entry_id, user_id) "
-            "VALUES (?,?,?,?,'reversal',?,?,?,?,?,?,?,?,?,1,1,?,?,?,?,?)",
-            (new_id, number, key, digest, src[3], src[4], src[5], src[6], src[7], src[8], src[9], src[10], reason, _today(),
-             day, correction_id, entry_id, by.id))
+            "INSERT INTO quantity_corrections (id, number, request_key, payload_hash, kind, doc_type, path, "
+            "direction, sale_id, sale_line_id, item_id, item_kind, adjustment_id, adjustment_line_id, qty, amount, "
+            "cogs_account, reason, confirmed_same_doc, confirmed_wrong_link, correction_date, posting_date, "
+            "reverses_id, journal_entry_id, user_id) "
+            "VALUES (?,?,?,?,'reversal','sale','adjustment_link','increase',?,?,?,?,?,?,?,?,?,?,1,1,?,?,?,?,?)",
+            (new_id, number, key, digest, src[3], src[4], src[5], src[11], src[6], src[7], src[8], src[9], src[10],
+             reason, _today(), day, correction_id, entry_id, by.id))
         audit(con, by, "sale.qty_correct.reverse", "sale_quantity_correction", new_id, f"{number} عكس {src[1]}")
     return Posted(new_id, number, src[9], False)
 
@@ -372,6 +379,6 @@ def history(con: sqlite3.Connection, sale_id: int) -> list[tuple]:
         return []
     return con.execute(
         "SELECT c.id, c.number, c.kind, l.line_no, c.qty, c.amount, h.number, c.posting_date, c.reason, "
-        "EXISTS(SELECT 1 FROM sale_quantity_corrections r WHERE r.reverses_id = c.id) FROM sale_quantity_corrections c "
+        "EXISTS(SELECT 1 FROM quantity_corrections r WHERE r.reverses_id = c.id) FROM quantity_corrections c "
         "JOIN sale_lines l ON l.id = c.sale_line_id JOIN stock_adjustments h ON h.id = c.adjustment_id "
         "WHERE c.sale_id=? ORDER BY c.id", (sale_id,)).fetchall()
