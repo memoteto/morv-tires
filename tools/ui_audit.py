@@ -719,11 +719,11 @@ def _capture_quantity_corrections(win, session, app, out, tag, report, screen_h)
 
     def sale_reversal():
         line_id = sale_view.get_sale(con, sale.id).lines[0].sale_line_id
-        p = quantity_corrections.preview_direct(con, line_id, "increase", 1)
+        p = quantity_corrections.preview_direct(con, line_id, 2)
         quantity_corrections.post_direct_correction(
             con, session.user, request_key=f"audit-qc-sale-correct-{tag}", sale_line_id=line_id,
-            direction="increase", qty=1, reason="تدقيق بصري", expected_amount=p.amount,
-            expected_effective_before=p.effective_before, posting_date=p.posting_date,
+            target_qty=2, reason="تدقيق بصري", expected_amount=p.amount,
+            expected_direction=p.direction, posting_date=p.posting_date,
             period_effect_confirmed=True)
         return SaleQuantityReversalDialog(session, sale_view.get_sale(con, sale.id), win)
 
