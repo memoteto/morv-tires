@@ -85,8 +85,16 @@ def inputs_signature(con) -> str:
     setting saved, in another session is noticed instead of being planned on with old figures.
     """
     seen = (tuple(con.execute("SELECT id, min_qty FROM items ORDER BY id")), reorder_settings.general(con),
-            tuple(sorted(reorder_settings.overrides(con).items())))
+            tuple(sorted(reorder_settings.overrides(con).items())), _corrections_mark(con))
     return hashlib.sha256(repr(seen).encode()).hexdigest()
+
+
+def _corrections_mark(con) -> tuple[int, int]:
+    """(count, newest id) of quantity corrections and reversals; they change the demand a plan reads."""
+    from morv.infra import quantity_corrections
+    if not quantity_corrections.available(con):
+        return (0, 0)
+    return tuple(con.execute("SELECT count(*), coalesce(max(id), 0) FROM quantity_corrections").fetchone())
 
 
 def settings_signature(con) -> str:

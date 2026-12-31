@@ -34,6 +34,8 @@ PERMISSIONS = {
     "sales.discount": "منح خصم على الفاتورة (بحد أقصى نسبة)",
     "sales.below_cost": "البيع بأقل من التكلفة",
     "sales.trade_in": "استلام القديم وتقييمه وبيعه",
+    "sales.correct_quantity": "تصحيح كمية بيع مرحّلة (للمدير فقط)",
+    "purchases.correct_quantity": "تصحيح كمية شراء مرحّلة (للمدير فقط)",
     "installments.manage": "اعتماد عقود التقسيط",
     "receipts.post": "سندات قبض العملاء وعكسها",
     "treasury.view": "الاطلاع على الخزينة وحركة الأموال",
