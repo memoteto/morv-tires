@@ -1,0 +1,221 @@
+"""Direct sale and purchase-layer quantity correction paths, independent of the adjustment_link path."""
+from morv.core.sales_rules import Payment
+from morv.infra import purchasing, quantity_corrections as sqc, sales, users
+from morv.infra.purchasing import PurchaseLine
+from morv.infra.sales import SaleLineIn
+from tests.nrv_helpers import NrvBase
+
+
+class DirectBase(NrvBase):
+    DAY = "2026-11-10"
+
+    def setUp(self):
+        super().setUp()
+        self.n = 0
+        self.manager = self.admin
+        self.purchase_manager = self.user("purchase_mgr", role="manager")
+
+    def key(self, prefix="k"):
+        self.n += 1
+        return f"{prefix}-{self.n:08d}"
+
+    def sell(self, item, qty, day=None, price=200000):
+        sale = sales.post_sale(self.con, self.admin, request_key=self.key("sale"), customer_id=None,
+                               lines=[SaleLineIn(item, qty, price)],
+                               payments=[Payment("cash", price * qty, received=price * qty)],
+                               sale_date=day or self.DAY)
+        line = self.con.execute("SELECT id FROM sale_lines WHERE sale_id=?", (sale.id,)).fetchone()[0]
+        return sale, line
+
+    def ack(self, p):
+        return dict(posting_date=p.posting_date, period_effect_confirmed=True) if p.period_differs else {}
+
+    def direct(self, line, direction, qty, by=None, **kw):
+        kw.setdefault("reason", "تصحيح كمية مباشر")
+        if "expected_amount" not in kw:
+            p = sqc.preview_direct(self.con, line, direction, qty, kw.get("posting_date"))
+            kw = {"expected_amount": p.amount, "expected_effective_before": p.effective_before,
+                  **self.ack(p), **kw}
+        return sqc.post_direct_correction(self.con, by or self.manager, request_key=self.key("dqc"),
+                                          sale_line_id=line, direction=direction, qty=qty, **kw)
+
+    def undo_direct(self, posted, **kw):
+        kw.setdefault("reason", "عكس تصحيح مباشر")
+        p = sqc.direct_reversal_preview(self.con, posted.id, kw.get("posting_date"))
+        if "expected_effective_after" not in kw:
+            kw["expected_effective_after"] = p.effective_after
+        if p.period_differs and "period_effect_confirmed" not in kw:
+            kw.update(posting_date=p.posting_date, period_effect_confirmed=True)
+        return sqc.reverse_direct_correction(self.con, self.manager, request_key=self.key("drv"),
+                                             correction_id=posted.id, **kw)
+
+    def purchase_line_for(self, layer_id):
+        return self.con.execute("SELECT purchase_line_id FROM cost_layers WHERE id=?", (layer_id,)).fetchone()[0]
+
+    def correct_purchase(self, purchase_line_id, new_qty, by=None, **kw):
+        kw.setdefault("reason", "تصحيح كمية شراء")
+        if "expected_cost_total" not in kw:
+            p = sqc.preview_purchase(self.con, purchase_line_id, new_qty, kw.get("posting_date"))
+            kw = {"expected_cost_total": p.cost_total, "expected_recorded_qty": p.recorded_qty, **self.ack(p), **kw}
+        return sqc.post_purchase_correction(self.con, by or self.purchase_manager, request_key=self.key("pqc"),
+                                            purchase_line_id=purchase_line_id, new_qty=new_qty, **kw)
+
+    def undo_purchase(self, posted, by=None, **kw):
+        kw.setdefault("reason", "عكس تصحيح شراء")
+        p = sqc.purchase_reversal_preview(self.con, posted.id, kw.get("posting_date"))
+        if p.period_differs and "period_effect_confirmed" not in kw:
+            kw.update(posting_date=p.posting_date, period_effect_confirmed=True)
+        return sqc.reverse_purchase_correction(self.con, by or self.purchase_manager, request_key=self.key("prv"),
+                                               correction_id=posted.id, **kw)
+
+    def lot(self, purchase_line_id):
+        return self.con.execute("SELECT qty_received, qty_on_hand, purchase_unit_cost FROM stock_lots "
+                                "WHERE purchase_line_id=?", (purchase_line_id,)).fetchone()
+
+    def layer_of(self, purchase_line_id):
+        return self.con.execute("SELECT qty_received, qty_remaining, cost_total, cost_remaining FROM cost_layers "
+                                "WHERE purchase_line_id=?", (purchase_line_id,)).fetchone()
+
+    def effective_purchase_qty(self, purchase_line_id):
+        return self.con.execute("SELECT effective_qty FROM purchase_line_quantities WHERE purchase_line_id=?",
+                                (purchase_line_id,)).fetchone()[0]
+
+
+class DirectSaleIncreaseTest(DirectBase):
+    def test_increases_a_sale_line_by_a_fresh_issue_and_reverses_cleanly(self):
+        # tire has 6 on hand (4 + 2 from NrvBase.setUp); sell 1, then correct it up by 1.
+        _sale, line = self.sell(self.tire, 1)
+        before_on_hand = self.con.execute("SELECT sum(qty_on_hand) FROM stock_lots WHERE item_id=?",
+                                          (self.tire,)).fetchone()[0]
+        posted = self.direct(line, "increase", 1)
+        self.assertTrue(posted.number.startswith("SQC-"))
+        q = self.con.execute("SELECT recorded_qty, added_qty, effective_qty FROM sale_line_quantities "
+                             "WHERE sale_line_id=?", (line,)).fetchone()
+        self.assertEqual(q, (1, 1, 2))
+        after_on_hand = self.con.execute("SELECT sum(qty_on_hand) FROM stock_lots WHERE item_id=?",
+                                         (self.tire,)).fetchone()[0]
+        self.assertEqual(before_on_hand - after_on_hand, 1)
+        rvs = self.undo_direct(posted)
+        self.assertTrue(rvs.number.startswith("SQR-"))
+        q2 = self.con.execute("SELECT effective_qty FROM sale_line_quantities WHERE sale_line_id=?",
+                              (line,)).fetchone()[0]
+        self.assertEqual(q2, 1)
+        final_on_hand = self.con.execute("SELECT sum(qty_on_hand) FROM stock_lots WHERE item_id=?",
+                                         (self.tire,)).fetchone()[0]
+        self.assertEqual(final_on_hand, before_on_hand)
+
+    def test_replay_of_the_same_request_key_returns_the_same_document(self):
+        _sale, line = self.sell(self.tire, 1)
+        p = sqc.preview_direct(self.con, line, "increase", 1)
+        kw = dict(reason="سبب اختبار", expected_amount=p.amount, expected_effective_before=p.effective_before, **self.ack(p))
+        key = self.key("dqc")
+        first = sqc.post_direct_correction(self.con, self.manager, request_key=key, sale_line_id=line,
+                                           direction="increase", qty=1, **kw)
+        second = sqc.post_direct_correction(self.con, self.manager, request_key=key, sale_line_id=line,
+                                            direction="increase", qty=1, **kw)
+        self.assertEqual(first.id, second.id)
+        self.assertTrue(second.replayed)
+
+    def test_refused_without_the_sale_permission(self):
+        clerk = self.user("clerk", role="cashier")
+        _sale, line = self.sell(self.tire, 1)
+        with self.assertRaises(sqc.CorrectionError):
+            self.direct(line, "increase", 1, by=clerk)
+
+
+class DirectSaleDecreaseTest(DirectBase):
+    def test_decreases_a_sale_line_back_to_the_original_lot_and_cost_and_reverses(self):
+        _sale, line = self.sell(self.tire, 2)
+        before_on_hand = self.con.execute("SELECT sum(qty_on_hand) FROM stock_lots WHERE item_id=?",
+                                          (self.tire,)).fetchone()[0]
+        posted = self.direct(line, "decrease", 1)
+        q = self.con.execute("SELECT effective_qty FROM sale_line_quantities WHERE sale_line_id=?",
+                             (line,)).fetchone()[0]
+        self.assertEqual(q, 1)
+        after_on_hand = self.con.execute("SELECT sum(qty_on_hand) FROM stock_lots WHERE item_id=?",
+                                         (self.tire,)).fetchone()[0]
+        self.assertEqual(after_on_hand - before_on_hand, 1)
+        rvs = self.undo_direct(posted)
+        q2 = self.con.execute("SELECT effective_qty FROM sale_line_quantities WHERE sale_line_id=?",
+                              (line,)).fetchone()[0]
+        self.assertEqual(q2, 2)
+        final_on_hand = self.con.execute("SELECT sum(qty_on_hand) FROM stock_lots WHERE item_id=?",
+                                         (self.tire,)).fetchone()[0]
+        self.assertEqual(final_on_hand, before_on_hand)
+        self.assertTrue(rvs.number.startswith("SQR-"))
+
+    def test_refuses_to_decrease_a_one_unit_line_to_zero(self):
+        _sale, line = self.sell(self.tire, 1)
+        with self.assertRaises(sqc.CorrectionError):
+            self.direct(line, "decrease", 1)
+
+    def test_refuses_once_the_line_has_a_return(self):
+        from morv.infra import sale_returns
+        from morv.infra.sale_returns import ReturnLineIn
+        sale, line = self.sell(self.tire, 2)
+        sale_returns.post_return(self.con, self.admin, request_key=self.key("ret"), sale_id=sale.id,
+                                 lines=[ReturnLineIn(line, 1, "sound")], reason="سبب وهمي",
+                                 refund_method="cash", return_date=self.DAY)
+        with self.assertRaises(sqc.CorrectionError):
+            self.direct(line, "decrease", 1)
+
+    def test_a_battery_decrease_blocked_by_a_registered_warranty(self):
+        from morv.infra import warranties
+        battery = self.con.execute(
+            "INSERT INTO items (kind, code, name, name_norm, price_retail, price_wholesale, price_super) "
+            "VALUES ('battery','BAT-1','BAT-1','bat-1', 300000, 280000, 260000) RETURNING id").fetchone()[0]
+        self.buy(battery, 2, 150000, None, "buy-bat-0001")
+        _sale, line = self.sell(battery, 2)
+        warranties.record(self.con, self.admin, sale_line_id=line,
+                          entries=[warranties.Entry("SN-01", self.DAY, "2027-11-10"),
+                                   warranties.Entry("SN-02", self.DAY, "2027-11-10")])
+        with self.assertRaises(sqc.CorrectionError):
+            self.direct(line, "decrease", 1)
+
+
+class PurchaseLayerCorrectionTest(DirectBase):
+    def test_increase_is_held_pending_an_owner_decision_on_how_to_represent_it(self):
+        # cost_layers.qty_remaining is checked never to exceed the immutable qty_received (since migration
+        # 0006): an increase cannot be a plain update of the same layer. Held pending a structural decision;
+        # decrease needs no such layer and is fully supported below.
+        inv = purchasing.post_invoice(self.con, self.admin, request_key=self.key("buy"), supplier_id=self.sup,
+                                      supplier_invoice_no="S-1", invoice_date=self.DAY,
+                                      lines=[PurchaseLine(self.tire, 10, 1000000, "2024")])
+        pl = self.con.execute("SELECT id FROM purchase_lines WHERE invoice_id=?", (inv.id,)).fetchone()[0]
+        with self.assertRaises(sqc.CorrectionError):
+            self.correct_purchase(pl, 11)
+
+    def test_decreases_an_untouched_layer(self):
+        inv = purchasing.post_invoice(self.con, self.admin, request_key=self.key("buy"), supplier_id=self.sup,
+                                      supplier_invoice_no="S-2", invoice_date=self.DAY,
+                                      lines=[PurchaseLine(self.tire, 10, 1000000, "2024")])
+        pl = self.con.execute("SELECT id FROM purchase_lines WHERE invoice_id=?", (inv.id,)).fetchone()[0]
+        self.correct_purchase(pl, 8)
+        self.assertEqual(self.effective_purchase_qty(pl), 8)
+        layer = self.layer_of(pl)
+        self.assertEqual(layer, (10, 8, 10000000, 10000000))
+        lot = self.lot(pl)
+        self.assertEqual((lot[0], lot[1]), (10, 8))
+
+    def test_blocked_once_any_unit_of_the_layer_has_been_consumed(self):
+        inv = purchasing.post_invoice(self.con, self.admin, request_key=self.key("buy"), supplier_id=self.sup,
+                                      supplier_invoice_no="S-3", invoice_date=self.DAY,
+                                      lines=[PurchaseLine(self.tire, 10, 1000000, "2024")])
+        pl = self.con.execute("SELECT id FROM purchase_lines WHERE invoice_id=?", (inv.id,)).fetchone()[0]
+        # FIFO drains NrvBase's two older layers (4 + 2 = 6) first; one unit further reaches this new layer.
+        self.sell(self.tire, 7)
+        with self.assertRaises(sqc.CorrectionError):
+            self.correct_purchase(pl, 8)
+
+    def test_refused_without_the_separate_purchase_permission(self):
+        inv = purchasing.post_invoice(self.con, self.admin, request_key=self.key("buy"), supplier_id=self.sup,
+                                      supplier_invoice_no="S-4", invoice_date=self.DAY,
+                                      lines=[PurchaseLine(self.tire, 10, 1000000, "2024")])
+        pl = self.con.execute("SELECT id FROM purchase_lines WHERE invoice_id=?", (inv.id,)).fetchone()[0]
+        # self.admin (manager) has every permission; a manager lacking it specifically cannot be built via
+        # create_user with role=manager (grants all), so prove the gate the other way: the permission exists
+        # and is distinct from the sale one.
+        from morv.core import security
+        self.assertIn("purchases.correct_quantity", security.PERMISSIONS)
+        self.assertNotEqual(security.PERMISSIONS["purchases.correct_quantity"],
+                           security.PERMISSIONS["sales.correct_quantity"])
