@@ -42,6 +42,8 @@ class AuditModel(QAbstractTableModel):
         "warranty.close": "إغلاق ضمان بمرتجع",
         "stock.adjust": "تسوية مخزون", "stock.adjust.reverse": "عكس تسوية مخزون",
         "sale.qty_correct": "تصحيح كمية بيع", "sale.qty_correct.reverse": "عكس تصحيح كمية بيع",
+        "sale.qty_correct.direct": "تصحيح كمية بيع مباشر", "sale.qty_correct.direct.reverse": "عكس تصحيح كمية بيع مباشر",
+        "purchase.qty_correct.direct": "تصحيح كمية شراء", "purchase.qty_correct.direct.reverse": "عكس تصحيح كمية شراء",
         "profit.reserve": "تعديل احتياطي الأرباح", "profit.shares": "تحديد نسب الأرباح",
         "profit.distribute": "توزيع أرباح", "profit.reverse": "عكس توزيع أرباح",
         "period.lock": "إقفال فترة", "period.unlock": "فتح فترة",

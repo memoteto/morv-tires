@@ -77,6 +77,7 @@ INSERT INTO stock_movements_new (id, item_id, lot_id, kind, qty, purchase_line_i
          adjustment_line_id, opening_line_id, picked_non_oldest, override_reason, user_id, at FROM stock_movements;
 DROP TABLE stock_movements;
 ALTER TABLE stock_movements_new RENAME TO stock_movements;
+CREATE INDEX stock_movements_item ON stock_movements(item_id);
 CREATE INDEX stock_movements_lot ON stock_movements(lot_id);
 CREATE INDEX stock_movements_issue ON stock_movements(issue_id);
 CREATE INDEX stock_movements_return ON stock_movements(return_line_id);
