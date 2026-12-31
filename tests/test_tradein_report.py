@@ -88,13 +88,13 @@ class TradeinReportTest(unittest.TestCase):
         self.assertEqual(r.deal_profit, 1000 + (1800 - 2000))
         self.assertIsNone(r.compensation_needed)           # nothing left in stock: no figure is shown at all
 
-    def test_compensation_is_the_gap_to_zero_only_while_stock_remains(self):
+    def test_compensation_is_the_breakeven_sale_price_only_while_stock_remains(self):
         sale = self.sell(price=5500, value=2000)           # new item alone already a 500 loss (cost 6,000)
         r = self.row(sale.id)
         self.assertEqual(r.new_profit, -500)
         self.assertEqual(r.remaining_value, 2000)
-        self.assertEqual(r.compensation_needed, 500)        # exactly enough revenue, beyond book value, to reach 0
-        self.resell(self.trade_in_id(sale.id), 2500)        # sells for 500 over its book value: breakeven reached
+        self.assertEqual(r.compensation_needed, 2000 + 500)  # book value plus the open loss: the price to break even
+        self.resell(self.trade_in_id(sale.id), 2500)        # sells for exactly that price: breakeven reached
         r = self.row(sale.id)
         self.assertEqual(r.remaining_value, 0)
         self.assertEqual(r.deal_profit, 0)
@@ -208,12 +208,10 @@ class TradeinReportTest(unittest.TestCase):
         self.assertEqual(r.remaining_value, 0)
         self.assertEqual(r.realized_old_profit, 1800 - 2000)
 
-    def test_a_multi_line_old_goods_resale_document_keeps_rounding_within_one_piaster_per_line(self):
-        """Documents a real limit: the per-line net/tax split is a document-level ratio, not a true per-line
-        split, so error can grow by about one piaster per extra line in the same old-goods resale document -
-        it is not capped at "one or two piasters" regardless of line count, as design_decisions.md used to
-        overclaim. Still a single old_goods_sales document, which the only current caller never builds with
-        more than one line, but the underlying API accepts it, so this scenario is reachable."""
+    def test_a_multi_line_old_goods_resale_document_splits_net_total_exactly(self):
+        """money.allocate distributes the document's net_total across its lines by price with zero drift,
+        however many lines or however they differ in price - unlike the per-line SQL integer division this
+        report used before, whose error could grow by about a piaster per extra line in one document."""
         tax_settings.save(self.con, self.admin, tax_settings.TaxSettings(enabled=True, rate_bp=1400), "تفعيل")
         self.n += 1
         sale1 = sales.post_sale(
@@ -233,7 +231,27 @@ class TradeinReportTest(unittest.TestCase):
         true_net_total = self.con.execute(
             "SELECT net_total FROM old_goods_sales WHERE id=?", (doc.id,)).fetchone()[0]
         split_net_sum = (r1.realized_old_profit + 2000) + (r2.realized_old_profit + 2000)  # back out the two nets
-        self.assertLessEqual(abs(split_net_sum - true_net_total), 2)   # drift stays near a piaster per line here
+        self.assertEqual(split_net_sum, true_net_total)                 # exact, not merely close
+
+    def test_a_hand_back_dated_before_a_prior_resale_reversal_is_refused(self):
+        self.fund(10000)
+        sale = self.sell(price=7000, value=2000)
+        trade_in = self.trade_in_id(sale.id)
+        resold = self.resell(trade_in, 1800, day="2026-11-15")
+        old_goods.reverse_sale(self.con, self.admin, request_key="rev-hb-0001", sale_id=resold.id, reason="غلط")
+        with self.assertRaises(sale_returns.ReturnError):
+            sale_returns.post_return(
+                self.con, self.admin, request_key="ret-hb-0001", sale_id=sale.id,
+                lines=[ReturnLineIn(self.line_id(sale.id), 1, "sound")], reason="إرجاع",
+                return_date="2026-11-13",                 # before the reversal, dated "today" by reverse_sale
+                old_goods_handling="item")
+        today = date.today().isoformat()
+        sale_returns.post_return(                          # on or after the reversal's own date: allowed
+            self.con, self.admin, request_key="ret-hb-0002", sale_id=sale.id,
+            lines=[ReturnLineIn(self.line_id(sale.id), 1, "sound")], reason="إرجاع",
+            return_date=max(today, "2026-11-30"), old_goods_handling="item")
+        r = self.row(sale.id, end=max(today, "2026-11-30"))
+        self.assertEqual(r.remaining_value, 0)               # handed back physically, as of its own return date
 
     def test_report_is_denied_to_a_user_without_cost_visibility(self):
         clerk = users.create_user(self.con, self.admin, "clerk1", "موظف", "Clerk12345", "cashier")

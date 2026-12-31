@@ -95,7 +95,7 @@ def _hash(day, method, reference, lines, inclusive) -> str:
     return hashlib.sha256(json.dumps(body, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
-def _latest_reversal_day(con, trade_in_id: int) -> str | None:
+def latest_reversal_day(con, trade_in_id: int) -> str | None:
     """Date of the newest reversed resale of one received line; None if never reversed."""
     return con.execute("SELECT max(v.reversal_date) FROM old_goods_sale_reversals v JOIN old_goods_sale_lines l "
                        "ON l.sale_id = v.sale_id WHERE l.trade_in_id=?", (trade_in_id,)).fetchone()[0]
@@ -137,7 +137,7 @@ def sell(con: sqlite3.Connection, by, *, request_key: str, lines: list[tuple[int
                 raise OldGoodsError("قديم غير متاح في المخزون (بِيع أو رُدّ للعميل)")
             if day < held[item_id].sale_date:
                 raise OldGoodsError("تاريخ البيع قبل تاريخ استلام القديم")
-            undone = _latest_reversal_day(con, item_id)
+            undone = latest_reversal_day(con, item_id)
             if undone is not None and day < undone:
                 raise OldGoodsError(f"تاريخ البيع يسبق تاريخ عكس بيع سابق لهذا القديم ({undone})")
             if type(q) is not int or q <= 0 or q > held[item_id].qty:

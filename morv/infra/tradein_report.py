@@ -1,7 +1,9 @@
 """Per-invoice profitability of trade-in sales: the new item's own margin beside the old item's fate."""
 import sqlite3
 from dataclasses import dataclass
+from itertools import groupby
 
+from morv.core import money
 from morv.infra import inventory, quantity_corrections
 
 
@@ -91,20 +93,27 @@ def _old_goods_figures(con: sqlite3.Connection, sale_ids: tuple[int, ...],
         f"SELECT t.id FROM sale_trade_ins t JOIN sale_return_trade_ins r ON r.sale_id = t.sale_id "
         f"JOIN sale_returns sr ON sr.id = r.return_id WHERE t.sale_id IN ({marks}) AND r.handling='item' "
         "AND sr.return_date <= ?", (*sale_ids, end))}
-    # Resold lines not reversed as of `end`; net of tax by the document's own net/gross ratio (VAT is a single
-    # flat rate per document, so this reproduces the exact per-line split without needing the inclusive flag).
+    # Resold lines not reversed as of `end`. A document's net total already accounts for its own tax-inclusive
+    # or tax-exclusive entry (old_goods.sell computes it once via sale_amounts); each line's share of that net
+    # is money.allocate's exact, remainder-distributed split of the document's lines by their own price, so the
+    # shares always sum to exactly the document's net_total - no per-line tax recomputation (no taxing twice)
+    # and no SQL-integer-division drift when a document holds more than one line.
     sold = con.execute(
-        f"SELECT l.trade_in_id, l.qty, l.price * g.net_total / g.total, l.cost "
+        f"SELECT g.id, l.id, l.trade_in_id, l.qty, l.price, l.cost, g.net_total "
         "FROM old_goods_sale_lines l JOIN old_goods_sales g ON g.id = l.sale_id "
         "JOIN sale_trade_ins t ON t.id = l.trade_in_id "
         f"WHERE t.sale_id IN ({marks}) AND g.sale_date <= ? AND NOT EXISTS ("
-        "SELECT 1 FROM old_goods_sale_reversals v WHERE v.sale_id = g.id AND v.reversal_date <= ?)",
-        (*sale_ids, end, end)).fetchall()
+        "SELECT 1 FROM old_goods_sale_reversals v WHERE v.sale_id = g.id AND v.reversal_date <= ?) "
+        "ORDER BY g.id, l.id", (*sale_ids, end, end)).fetchall()
     tid_sale = {tid: sid for tid, sid, _qty, _value in trade_ins}
     sold_cost: dict[int, int] = {}
-    for tid, _qty, net, cost in sold:
-        sold_cost[tid] = sold_cost.get(tid, 0) + cost
-        realized[tid_sale[tid]] += net - cost
+    for _doc_id, doc_lines in groupby(sold, key=lambda r: r[0]):
+        doc_lines = list(doc_lines)
+        net_total = doc_lines[0][6]
+        shares = money.allocate([r[4] for r in doc_lines], net_total)
+        for (_g, _l, tid, _qty, _price, cost, _net_total), net in zip(doc_lines, shares, strict=True):
+            sold_cost[tid] = sold_cost.get(tid, 0) + cost
+            realized[tid_sale[tid]] += net - cost
     for tid, sid, _qty, value in trade_ins:
         if tid in given_back:
             continue
@@ -133,8 +142,10 @@ def collect(con: sqlite3.Connection, start: str, end: str) -> list[DealRow]:
         revenue, new_cost = new_figures[sid]
         received, remaining, realized = old_figures[sid]
         new_profit = revenue - new_cost
-        deficit = -(new_profit + realized)
-        compensation = deficit if remaining > 0 and deficit > 0 else None
+        deficit = -(new_profit + realized)                           # the deal's realized loss, if any
+        # What the remaining old item would have to sell for to bring the whole deal back to zero: its own
+        # book value plus the loss still open - never shown once there is no loss, or nothing left to sell.
+        compensation = remaining + deficit if remaining > 0 and deficit > 0 else None
         rows.append(DealRow(sid, number, sale_date, customer, revenue, new_cost, received, cash[sid], remaining,
                             realized, compensation))
     return rows
