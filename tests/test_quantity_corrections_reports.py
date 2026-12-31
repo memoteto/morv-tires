@@ -63,3 +63,33 @@ class ReportsReflectDirectionTest(NrvBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ProfitReportWritedownCorrectionTest(NrvBase):
+    """A decrease correction on a written-down layer must report its real, writedown-net COGS effect."""
+
+    def test_reported_cost_ties_to_the_cogs_account_journal_balance(self):
+        from morv.infra import inventory_writedowns
+
+        day = "2026-11-15"
+        # self.layers[0]: 4 units @120000 (DOT 2024, oldest, consumed first by FIFO).
+        doc = inventory_writedowns.prepare(
+            self.con, self.admin, request_key="wd-key-01", valuation_date=day, reason="تقييم اختبار",
+            basis="عرض سعر اختبار", lines=[inventory_writedowns.LineIn(self.layers[0], 95000, 5000)])
+        inventory_writedowns.approve(self.con, self.admin, writedown_id=doc.id)
+        sale, line = self.sell(2, "rep-wd-sale-01", day=day)           # consumes 2 of the written-down units
+        released_on_sale = self.con.execute(
+            "SELECT sum(writedown_released) FROM cost_allocations WHERE issue_id = "
+            "(SELECT id FROM stock_issues WHERE source_type='sale' AND source_id=?)", (sale.id,)).fetchone()[0]
+        self.assertGreater(released_on_sale, 0)                        # the scenario actually exercises a writedown
+        p = sqc.preview_direct(self.con, line, "decrease", 1, posting_date=day)
+        sqc.post_direct_correction(self.con, self.admin, request_key="rep-wd-dec-01", sale_line_id=line,
+                                   direction="decrease", qty=1, reason="تصحيح اختبار", expected_amount=p.amount,
+                                   expected_effective_before=p.effective_before, posting_date=day)
+        cogs_account = self.con.execute("SELECT cogs_account FROM quantity_corrections ORDER BY id DESC LIMIT 1") \
+            .fetchone()[0]
+        ledger_balance = self.con.execute(
+            "SELECT sum(jl.debit - jl.credit) FROM journal_lines jl JOIN journal_entries je ON je.id = jl.entry_id "
+            "WHERE jl.account_code=? AND je.entry_date BETWEEN ? AND ?", (cogs_account, day, day)).fetchone()[0]
+        reported = profit_report.collect(self.con, day, day, "item")[("TR-1", "TR-1")].cost
+        self.assertEqual(reported, ledger_balance)
