@@ -177,9 +177,9 @@ def _check_installment_vat(settlement, tax_enabled):
 
 def corrected_block(con, sale_id: int) -> str | None:
     """Message when a live quantity correction makes the sale's recorded quantities unfit for a return."""
-    if not inventory.has_table(con, "sale_quantity_corrections"):
+    if not inventory.has_table(con, "quantity_corrections"):
         return None
-    row = con.execute("SELECT c.number FROM active_sale_quantity_corrections c WHERE c.sale_id=? ORDER BY c.id",
+    row = con.execute("SELECT c.number FROM active_quantity_corrections c WHERE c.sale_id=? ORDER BY c.id",
                       (sale_id,)).fetchone()
     return (f"كمية الفاتورة مصحَّحة بالمستند {row[0]}؛ المرتجع منها موقوف حتى اعتماد معالجة تكلفة الوحدة المصحَّحة"
             if row else None)

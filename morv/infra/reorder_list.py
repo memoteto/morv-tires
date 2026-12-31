@@ -91,10 +91,10 @@ def inputs_signature(con) -> str:
 
 def _corrections_mark(con) -> tuple[int, int]:
     """(count, newest id) of quantity corrections and reversals; they change the demand a plan reads."""
-    from morv.infra import sale_quantity_corrections
-    if not sale_quantity_corrections.available(con):
+    from morv.infra import quantity_corrections
+    if not quantity_corrections.available(con):
         return (0, 0)
-    return tuple(con.execute("SELECT count(*), coalesce(max(id), 0) FROM sale_quantity_corrections").fetchone())
+    return tuple(con.execute("SELECT count(*), coalesce(max(id), 0) FROM quantity_corrections").fetchone())
 
 
 def settings_signature(con) -> str:

@@ -56,7 +56,10 @@ class NrvAccountsMigrationTest(unittest.TestCase):
                                "qty_received, cost_total, qty_remaining, cost_remaining"}
         for table in ("cost_allocations", "sale_return_lines"):
             cols[table] = ", ".join(r[1] for r in self.con.execute(f"PRAGMA table_info({table})")
-                                    if r[1] != "writedown_released")
+                                    if r[1] not in ("writedown_released", "correction_id"))
+        # correction_id: migration 0088, left out the same way; it has its own test coverage
+        cols["stock_movements"] = ", ".join(r[1] for r in self.con.execute("PRAGMA table_info(stock_movements)")
+                                            if r[1] != "correction_id")
         for table in ("sale_lines", "purchase_lines", "purchase_return_lines"):    # item_name: migration 0081
             cols[table] = ", ".join(r[1] for r in self.con.execute(f"PRAGMA table_info({table})")
                                     if r[1] != "item_name")

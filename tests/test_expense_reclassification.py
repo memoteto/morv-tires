@@ -280,7 +280,7 @@ class PostingDayTest(ReclassBase):
     def test_the_engine_and_the_database_allow_the_same_expense_accounts(self):
         import re
         from pathlib import Path
-        sql = next(Path("morv/infra/db/migrations").glob("0088_*.sql")).read_text(encoding="utf-8")
+        sql = next(Path("morv/infra/db/migrations").glob("0090_expense_reclassifications.sql")).read_text(encoding="utf-8")
         found = set(re.findall(r"'(52\d\d)'", sql))
         self.assertEqual(found, set(treasury.EXPENSE_ACCOUNTS))
 
@@ -352,13 +352,13 @@ class ReportsAndTrialBalanceTest(ReclassBase):
 
 
 class MigrationAndRestoreTest(ReclassBase):
-    def test_a_populated_0087_database_upgrades_without_touching_posted_rows_and_restores(self):
+    def test_a_populated_0089_database_upgrades_without_touching_posted_rows_and_restores(self):
         import tempfile
         from pathlib import Path
         from morv.infra import users
         from morv.infra.db.connection import open_db
         from morv.infra.db.migrator import current_version, load_migrations, migrate
-        temp = tempfile.TemporaryDirectory(prefix="morv_mig88_")
+        temp = tempfile.TemporaryDirectory(prefix="morv_mig90_")
         self.addCleanup(temp.cleanup)
         con = open_db(Path(temp.name) / "old.db", create=True)
         self.addCleanup(con.close)
@@ -369,7 +369,7 @@ class MigrationAndRestoreTest(ReclassBase):
         admin = users.create_user(con, None, "mg_admin", "مدير", "Admin12345", "manager")
         with transaction(con):
             ledger.post_entry(con, admin, "2026-11-01", "test", 1, "رصيد", [("1110", 900000, 0), ("3200", 0, 900000)])
-        moved = treasury.post_movement(con, admin, request_key="mg88-exp-0001", kind="expense", amount=AMOUNT,
+        moved = treasury.post_movement(con, admin, request_key="mg90-exp-0001", kind="expense", amount=AMOUNT,
                                        memo="نجارة", money_account="1110", other_account="5210",
                                        movement_date="2026-12-28").id
         tables = ("treasury_movements", "journal_entries", "journal_lines", "audit_log")
@@ -379,7 +379,7 @@ class MigrationAndRestoreTest(ReclassBase):
         self.assertEqual({t: tuple(con.execute(f"SELECT * FROM {t} ORDER BY id")) for t in tables}, before)
         self.assertTrue(erc.available(con))
         p = erc.preview(con, moved, "5250")
-        posted = erc.post_reclassification(con, admin, request_key="mg88-erc-0001", movement_id=moved,
+        posted = erc.post_reclassification(con, admin, request_key="mg90-erc-0001", movement_id=moved,
                                            to_account="5250", reason="نجارة", expected_from=p.from_account,
                                            expected_amount=p.amount, confirmed=True)
         copy = open_db(Path(temp.name) / "restored.db", create=True)

@@ -21,6 +21,9 @@ _PATHS = (
      "LEFT JOIN opening_balance_lines obl ON obl.id = {a}.opening_line_id "
      "LEFT JOIN opening_balances ob ON ob.id = obl.opening_id LEFT JOIN journal_entries jo ON jo.id = obl.journal_entry_id",
      ("jo.entry_date",)),
+    # A correction's own posting_date, never a journal entry: a purchase correction posts no financial entry.
+    ("correction_id", ("quantity_corrections",), "LEFT JOIN quantity_corrections qc ON qc.id = {a}.correction_id",
+     ("qc.posting_date",)),
 )
 # The document dates are the fallback when an event has no ledger entry (a reversal counts on its own day).
 _FALLBACK = {"return_line_id": "sr.return_date", "purchase_return_line_id": "pr.return_date",
@@ -30,7 +33,9 @@ _FALLBACK = {"return_line_id": "sr.return_date", "purchase_return_line_id": "pr.
 def _paths(con, a: str) -> tuple[str, str]:
     """The joins and event-date expression for the stock paths this database's schema has."""
     names = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-    live = [p for p in _PATHS if set(p[1]) <= names]
+    table = "cost_allocations" if a == "a" else "stock_movements"
+    columns = {r[0] for r in con.execute("SELECT name FROM pragma_table_info(?)", (table,))}
+    live = [p for p in _PATHS if set(p[1]) <= names and p[0] in columns]
     ledger_dates = [t for p in live for t in p[3]]
     fallbacks = [_FALLBACK[p[0]] for p in live if p[0] in _FALLBACK]
     return " ".join(p[2].format(a=a) for p in live), f"coalesce({', '.join(ledger_dates + fallbacks)})"
@@ -101,6 +106,32 @@ def free_on(con, item_id: int, day: str, *, lots: bool = False) -> dict[int, int
         held[key] = held.get(key, 0) + qty
         free[key] = held[key] if d <= day else min(free.get(key, 0), held[key])
     return {key: max(0, qty) for key, qty in free.items()}
+
+
+def purchase_layer_touched(con, purchase_line_id: int, layer_id: int) -> bool:
+    """Any posted dependency on the financial layer or physical lot, except its own quantity fixes."""
+    own = "q.path='purchase_layer' AND q.purchase_line_id=?"
+    if con.execute("SELECT 1 FROM cost_allocations a LEFT JOIN quantity_corrections q ON q.id=a.correction_id "
+                   f"WHERE a.layer_id=? AND NOT coalesce({own}, 0) LIMIT 1",
+                   (layer_id, purchase_line_id)).fetchone():
+        return True
+    return bool(con.execute(
+        "SELECT 1 FROM stock_movements m JOIN stock_lots t ON t.id=m.lot_id "
+        "LEFT JOIN quantity_corrections q ON q.id=m.correction_id "
+        f"WHERE t.purchase_line_id=? AND m.kind<>'receipt' AND NOT coalesce({own}, 0) LIMIT 1",
+        (purchase_line_id, purchase_line_id)).fetchone())
+
+
+def latest_layer_movement(con, layer_id: int) -> str | None:
+    joins, event_date = _paths(con, "a")
+    return con.execute(f"SELECT max({event_date}) FROM cost_allocations a {joins} WHERE a.layer_id=?",
+                       (layer_id,)).fetchone()[0]
+
+
+def latest_lot_movement(con, lot_id: int) -> str | None:
+    joins, event_date = _paths(con, "m")
+    return con.execute(f"SELECT max({event_date}) FROM stock_movements m {joins} WHERE m.lot_id=?",
+                       (lot_id,)).fetchone()[0]
 
 
 def negative_history(con, through: str | None = None) -> list[tuple[int, str, int]]:
@@ -202,12 +233,13 @@ def flow(con, start: str, end: str) -> Flow:
 
 def _add_corrected_demand(con, start: str, end: str, out: Flow) -> None:
     """Units a sale correction added are customer demand on the correction's date; no stock moves for them."""
-    from morv.infra import sale_quantity_corrections
-    if not sale_quantity_corrections.available(con):
+    from morv.infra import quantity_corrections
+    if not quantity_corrections.available(con):
         return
     for item_id, day, qty in con.execute(
-            "SELECT item_id, posting_date, sum(CASE kind WHEN 'correction' THEN qty ELSE -qty END) "
-            "FROM sale_quantity_corrections WHERE posting_date BETWEEN ? AND ? GROUP BY item_id, posting_date",
+            "SELECT item_id, posting_date, sum(CASE WHEN (kind = 'correction') = (direction = 'increase') "
+            "THEN qty ELSE -qty END) FROM quantity_corrections "
+            "WHERE doc_type = 'sale' AND posting_date BETWEEN ? AND ? GROUP BY item_id, posting_date",
             (start, end)):
         out.sold[item_id] = out.sold.get(item_id, 0) + qty
         out.demand.setdefault(item_id, {})[day] = out.demand.get(item_id, {}).get(day, 0) + qty

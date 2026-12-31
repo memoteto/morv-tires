@@ -1,4 +1,4 @@
--- 0088: a posted treasury expense recorded under a wrong expense account is moved to the right one by a separate
+-- 0090: a posted treasury expense recorded under a wrong expense account is moved to the right one by a separate
 -- document linked to the original movement. One entry (Dr new account / Cr old account) and nothing else:
 -- no payment, no cash or bank line, no change to the original movement. Documents and reversals are immutable.
 CREATE TABLE expense_reclassifications (
