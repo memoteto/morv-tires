@@ -60,9 +60,33 @@ BEGIN
   SELECT RAISE(ABORT, 'طبقة التكلفة لا تطابق سطر الشراء')
   WHERE NOT EXISTS (SELECT 1 FROM cost_layers k WHERE k.id = NEW.cost_layer_id
                     AND k.purchase_line_id = NEW.purchase_line_id);
-  SELECT RAISE(ABORT, 'الدفعة استُهلك جزء منها أو انخفضت قيمتها؛ لا تصحيح آمن لتكلفتها')
-  WHERE EXISTS (SELECT 1 FROM cost_layers k WHERE k.id = NEW.cost_layer_id
-                AND (k.qty_remaining <> k.qty_received OR k.writedown_remaining <> 0));
+  -- Narrowed (owner-directed, migration 0089) from "ever touched at all" to "touched on or before this very
+  -- posting_date": a layer consumed or returned to strictly AFTER it is not retroactively affected by this
+  -- correction and stays safe to correct; mirrors stock_asof.layer_touched_on_or_before, which the Python
+  -- preview already checks before reaching this insert. A writedown still blocks unconditionally (any row in
+  -- cost_layers.writedown_remaining), since its own cost-per-unit calc depends on the qty/cost split as it
+  -- stood when applied, which an earlier-dated correction could invalidate either way around.
+  SELECT RAISE(ABORT, 'توجد حركة على الدفعة بتاريخ يساوي أو يسبق تاريخ الترحيل، أو انخفضت قيمتها؛ لا تصحيح آمن لتكلفتها')
+  WHERE EXISTS (
+    SELECT 1 FROM cost_allocations a
+    LEFT JOIN stock_issues si ON si.id = a.issue_id
+    LEFT JOIN journal_entries je ON je.id = si.journal_entry_id
+    LEFT JOIN sale_return_lines rl ON rl.id = a.return_line_id
+    LEFT JOIN sale_returns sr ON sr.id = rl.return_id
+    LEFT JOIN journal_entries jr ON jr.id = sr.journal_entry_id
+    LEFT JOIN purchase_return_lines prl ON prl.id = a.purchase_return_line_id
+    LEFT JOIN purchase_returns pr ON pr.id = prl.return_id
+    LEFT JOIN journal_entries jp ON jp.id = pr.journal_entry_id
+    LEFT JOIN stock_adjustment_lines sal ON sal.id = a.adjustment_line_id
+    LEFT JOIN stock_adjustments sa ON sa.id = sal.adjustment_id
+    LEFT JOIN journal_entries ja ON ja.id = sa.journal_entry_id
+    LEFT JOIN opening_balance_lines obl ON obl.id = a.opening_line_id
+    LEFT JOIN opening_balances ob ON ob.id = obl.opening_id
+    LEFT JOIN journal_entries jo ON jo.id = obl.journal_entry_id
+    WHERE a.layer_id = NEW.cost_layer_id AND a.correction_id IS NULL
+      AND coalesce(je.entry_date, jr.entry_date, jp.entry_date, ja.entry_date, jo.entry_date,
+                   sr.return_date, pr.return_date, sa.adjust_date, ob.opening_date) <= NEW.posting_date
+  ) OR EXISTS (SELECT 1 FROM cost_layers k WHERE k.id = NEW.cost_layer_id AND k.writedown_remaining <> 0);
   SELECT RAISE(ABORT, 'سطر الشراء مرتبط بتصحيح فعّال آخر')
   WHERE EXISTS (SELECT 1 FROM active_quantity_corrections c WHERE c.purchase_line_id = NEW.purchase_line_id);
   SELECT RAISE(ABORT, 'تاريخ الترحيل سابق لتاريخ الاستلام')
@@ -121,3 +145,18 @@ WHEN OLD.dot IS NULL OR NEW.dot IS NULL OR OLD.dot IS NEW.dot
                  WHERE id = (SELECT max(id) FROM stock_lot_dot_corrections)
                    AND lot_id = OLD.id AND old_dot = OLD.dot AND new_dot = NEW.dot)
 BEGIN SELECT RAISE(ABORT, 'دفعة مرحّلة: رمز DOT لا يتغير إلا بتصحيح مسجَّل لإطار'); END;
+
+-- Dropping cost_layers' old "qty_remaining <= qty_received" CHECK above (replaced by ">= 0" alone) removed
+-- every DB-level ceiling on it; this puts a real one back, without reinstating the old blanket limit the
+-- increase correction needs to cross: the excess over qty_received may never be more than what an active,
+-- audited purchase_layer correction on this specific layer has added (the "documented correction"). A ">"
+-- comparison, not "<>", so ordinary consumption afterward (qty_remaining falling back toward qty_received)
+-- is never blocked by this trigger; only growth past what the audited corrections justify is.
+CREATE TRIGGER cost_layers_qty_remaining_bounded BEFORE UPDATE OF qty_remaining ON cost_layers
+WHEN NEW.qty_remaining > OLD.qty_received
+BEGIN
+  SELECT RAISE(ABORT, 'رصيد الدفعة يتجاوز ما تبرره التصحيحات الموثقة')
+  WHERE NEW.qty_remaining > OLD.qty_received + coalesce(
+    (SELECT CASE direction WHEN 'increase' THEN qty ELSE -qty END FROM active_quantity_corrections
+     WHERE doc_type = 'purchase' AND cost_layer_id = OLD.id), 0);
+END;

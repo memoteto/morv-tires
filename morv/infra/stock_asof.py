@@ -106,6 +106,19 @@ def free_on(con, item_id: int, day: str, *, lots: bool = False) -> dict[int, int
     return {key: max(0, qty) for key, qty in free.items()}
 
 
+def layer_touched_on_or_before(con, layer_id: int, day: str) -> bool:
+    """True if a real stock movement against this layer - a consumption, return or writedown release, never
+    a purchase-layer correction's own bookkeeping entry - is dated on or before `day`. Narrows a purchase
+    correction's or reversal's "untouched" precondition to the dates that would actually make it retroactively
+    unsafe, rather than refusing for any touch ever, however long after the correction's own posting_date."""
+    joins, event_date = _paths(con, "a")
+    row = con.execute(
+        f"SELECT 1 FROM cost_allocations a {joins} "
+        f"WHERE a.layer_id = ? AND a.correction_id IS NULL AND {event_date} <= ? LIMIT 1",
+        (layer_id, day)).fetchone()
+    return row is not None
+
+
 def negative_history(con, through: str | None = None) -> list[tuple[int, str, int]]:
     """Per item, the first date its quantity went below zero (on or before `through`), and the shortfall."""
     first: dict[int, tuple[int, str, int]] = {}

@@ -109,6 +109,9 @@ class PurchaseQuantityCorrectionUiTest(unittest.TestCase):
         rev = own_widget(self, PurchaseQuantityReversalDialog(self.session, self.invoice()))
         rev.show()
         self.assertIn("زيادة", rev.remaining.text())
+        unit_cost_text = rev.unit_cost.findChild(type(rev.reason)).text()
+        self.assertIn("83,333.33", unit_cost_text)                  # current: 100,000,000 / 12 piasters
+        self.assertIn("100,000.00", unit_cost_text)                 # restored: 100,000,000 / 10 piasters
         rev.save()
         self.assertEqual(self.con.execute(
             "SELECT count(*) FROM quantity_corrections WHERE kind='reversal'").fetchone()[0], 0)

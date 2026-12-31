@@ -144,10 +144,11 @@ class StockAsOfTest(base._Base):
 
     def test_sale_direct_correction_ties_to_the_ledger_on_its_own_posting_day(self):
         line = self.sale_line()
-        p = sqc.preview_direct(self.con, line, "decrease", 1, posting_date="2026-11-18")
+        target = sqc.effective_sale_qty(self.con, line) - 1
+        p = sqc.preview_direct(self.con, line, target, posting_date="2026-11-18")
         sqc.post_direct_correction(self.con, self.admin, request_key=self.key("dqc"), sale_line_id=line,
-                                   direction="decrease", qty=1, reason="تصحيح اختبار", expected_amount=p.amount,
-                                   expected_effective_before=p.effective_before, posting_date="2026-11-18")
+                                   target_qty=target, reason="تصحيح اختبار", expected_amount=p.amount,
+                                   expected_direction=p.direction, posting_date="2026-11-18")
         self.assert_every_day_ties()
         self.assert_moves_on("2026-11-18")
 

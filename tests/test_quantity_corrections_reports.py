@@ -13,11 +13,12 @@ class ReportsReflectDirectionTest(NrvBase):
         self.sale, self.line = self.sell(2, "rep-sale-01", day=self.sale_day)
 
     def correct(self, direction, qty, day):
-        p = sqc.preview_direct(self.con, self.line, direction, qty, posting_date=day)
+        current = sqc.effective_sale_qty(self.con, self.line)
+        target = current + qty if direction == "increase" else current - qty
+        p = sqc.preview_direct(self.con, self.line, target, posting_date=day)
         return sqc.post_direct_correction(
-            self.con, self.admin, request_key=f"rep-{direction}-{day}", sale_line_id=self.line, direction=direction,
-            qty=qty, reason="تصحيح اختبار", expected_amount=p.amount, expected_effective_before=p.effective_before,
-            posting_date=day)
+            self.con, self.admin, request_key=f"rep-{direction}-{day}", sale_line_id=self.line, target_qty=target,
+            reason="تصحيح اختبار", expected_amount=p.amount, expected_direction=p.direction, posting_date=day)
 
     def test_increase_adds_decrease_subtracts_in_profit_report(self):
         base = profit_report.collect(self.con, self.sale_day, self.sale_day, "item").get(("TR-1", "TR-1"))
@@ -82,10 +83,11 @@ class ProfitReportWritedownCorrectionTest(NrvBase):
             "SELECT sum(writedown_released) FROM cost_allocations WHERE issue_id = "
             "(SELECT id FROM stock_issues WHERE source_type='sale' AND source_id=?)", (sale.id,)).fetchone()[0]
         self.assertGreater(released_on_sale, 0)                        # the scenario actually exercises a writedown
-        p = sqc.preview_direct(self.con, line, "decrease", 1, posting_date=day)
+        target = sqc.effective_sale_qty(self.con, line) - 1
+        p = sqc.preview_direct(self.con, line, target, posting_date=day)
         sqc.post_direct_correction(self.con, self.admin, request_key="rep-wd-dec-01", sale_line_id=line,
-                                   direction="decrease", qty=1, reason="تصحيح اختبار", expected_amount=p.amount,
-                                   expected_effective_before=p.effective_before, posting_date=day)
+                                   target_qty=target, reason="تصحيح اختبار", expected_amount=p.amount,
+                                   expected_direction=p.direction, posting_date=day)
         cogs_account = self.con.execute("SELECT cogs_account FROM quantity_corrections ORDER BY id DESC LIMIT 1") \
             .fetchone()[0]
         ledger_balance = self.con.execute(

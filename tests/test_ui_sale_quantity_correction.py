@@ -72,6 +72,36 @@ class SaleQuantityCorrectionUiTest(PosFixture):
         self.assertEqual(sale_view.get_sale(self.con, self.sale.id).lines[0].effective_qty, 2)
         self.assertTrue(quantity_corrections.available(self.con))
 
+    def test_dot_pick_is_offered_only_for_a_direct_increase_and_posts_against_the_chosen_lot(self):
+        from morv.ui.sale_quantity_correction_dialog import SaleQuantityCorrectionDialog
+        sup = self.con.execute("SELECT id FROM suppliers").fetchone()[0]
+        purchasing.post_invoice(self.con, self.session.user, request_key="ui-buy-0002", supplier_id=sup,
+                                supplier_invoice_no="S-2", invoice_date="2026-11-01",
+                                lines=[purchasing.PurchaseLine(self.item, 2, 110000, "2124")])
+        newer_lot = self.con.execute("SELECT id FROM stock_lots WHERE item_id=? AND dot='2124'",
+                                     (self.item,)).fetchone()[0]
+        users.set_permission(self.con, self.session.user, self.session.user.id, "stock.pick_lot", True)
+        dlg = own_widget(self, SaleQuantityCorrectionDialog(self.session, sale_view.get_sale(self.con, self.sale.id)))
+        dlg.show()
+        dlg.advanced.setChecked(True)
+        self.assertFalse(dlg.dot_widget.isVisible())                # qty unchanged yet: no direction to pick for
+        dlg.qty.setValue(2)                                         # now an increase
+        self.assertTrue(dlg.dot_widget.isVisible())
+        with mock.patch("morv.ui.sale_quantity_correction_dialog.dot_pick_dialog.pick_lot",
+                        return_value=(newer_lot, "دفعة أقرب لتاريخ الانتهاء")):
+            dlg._pick_dot()
+        self.assertIn("2124", dlg.dot_label.text())
+        dlg.reason.setText("الكمية الفعلية إطاران")
+        dlg.confirm.setChecked(True)
+        if not dlg.period_confirm.isHidden():
+            dlg.period_confirm.setChecked(True)
+        with mock.patch("morv.ui.sale_quantity_correction_dialog.ask", return_value=True):
+            dlg.save()
+        self.assertEqual(dlg.result(), QDialog.DialogCode.Accepted)
+        move = self.con.execute("SELECT lot_id, picked_non_oldest FROM stock_movements WHERE kind='issue' "
+                                "ORDER BY id DESC LIMIT 1").fetchone()
+        self.assertEqual(move, (newer_lot, 1))
+
     def test_the_adjustment_link_is_offered_only_in_advanced_details_and_only_when_a_shortage_exists(self):
         from morv.ui.sale_quantity_correction_dialog import SaleQuantityCorrectionDialog
         dlg = own_widget(self, SaleQuantityCorrectionDialog(self.session, sale_view.get_sale(self.con, self.sale.id)))

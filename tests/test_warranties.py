@@ -428,10 +428,10 @@ class WarrantiesTest(unittest.TestCase):
         sale, line = self.sell(qty=2)
         self.assertEqual(warranties.net_qty(self.con, line), 2)
         self.assertEqual([bl.qty for bl in warranties.battery_lines(self.con, sale.id)], [2])
-        p = sqc.preview_direct(self.con, line, "increase", 1, posting_date="2026-11-10")
+        p = sqc.preview_direct(self.con, line, 3, posting_date="2026-11-10")
         posted = sqc.post_direct_correction(
-            self.con, self.admin, request_key="corr-key-01", sale_line_id=line, direction="increase", qty=1,
-            reason="تصحيح اختبار", expected_amount=p.amount, expected_effective_before=p.effective_before,
+            self.con, self.admin, request_key="corr-key-01", sale_line_id=line, target_qty=3,
+            reason="تصحيح اختبار", expected_amount=p.amount, expected_direction=p.direction,
             posting_date="2026-11-10")
         self.assertEqual(warranties.net_qty(self.con, line), 3)
         self.assertEqual([bl.qty for bl in warranties.battery_lines(self.con, sale.id)], [3])

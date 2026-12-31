@@ -146,6 +146,9 @@ class PurchaseQuantityCorrectionDialog(Modal):
 
 
 class PurchaseQuantityReversalDialog(Modal):
+    def _show(self, widget, text: str) -> None:
+        widget.findChild(QLineEdit).setText(text)
+
     def __init__(self, session, invoice, parent=None):
         super().__init__("عكس تصحيح كمية شراء", parent, size="medium")
         self.session, self.invoice = session, invoice
@@ -159,6 +162,8 @@ class PurchaseQuantityReversalDialog(Modal):
         self.body.addWidget(field("التصحيح", self.pick))
         self.remaining = muted("", plain=True)
         self.body.addWidget(self.remaining)
+        self.unit_cost = ro_field("تكلفة الوحدة قبل/بعد العكس", "", True)
+        self.body.addWidget(self.unit_cost)
         self.posting = DateEdit()
         self.posting_field = field("تاريخ ترحيل العكس (داخل فترة مفتوحة)", self.posting)
         self.posting_field.setVisible(False)
@@ -188,6 +193,7 @@ class PurchaseQuantityReversalDialog(Modal):
         correction_id = self.pick.currentData()
         if correction_id is None:
             self.remaining.setText("")
+            self._show(self.unit_cost, "")
             self.notice.show_message("لا تصحيح فعّال لعكسه")
             return
         try:
@@ -199,12 +205,14 @@ class PurchaseQuantityReversalDialog(Modal):
             p = corrections.purchase_reversal_preview(self.session.con, correction_id, self.posting_day())
         except corrections.CorrectionError as e:
             self.remaining.setText("")
+            self._show(self.unit_cost, "")
             self.notice.show_message(str(e))
             return
         self.notice.show_message("", "success")
         self._preview = p
         self.remaining.setText(f"الاتجاه الأصلي: {'زيادة' if p.direction == 'increase' else 'نقص'} "
                                f"{ltr(str(p.qty))}.")
+        self._show(self.unit_cost, f"{ltr(fmt(p.current_unit_cost))} ← {ltr(fmt(p.restored_unit_cost))}")
         self.period_confirm.setVisible(p.period_differs)
         if p.period_differs:
             self.period_confirm.setText(period_confirm_text(p.posting_date, p.original_posting_date,

@@ -2,11 +2,12 @@
 import uuid
 from dataclasses import replace
 
-from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLineEdit, QSpinBox
+from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLineEdit, QSpinBox, QWidget
 
 from morv.core.money import fmt
 from morv.core.text import ltr
-from morv.infra import quantity_corrections as corrections
+from morv.infra import inventory, lot_prices, quantity_corrections as corrections
+from morv.ui import dot_pick_dialog
 from morv.ui.modal import Modal, ask
 from morv.ui.posting_day import (needs_posting_day as _needs_posting_day, period_confirm_text,
                                  set_posting_range as _set_posting_range)
@@ -42,6 +43,21 @@ class SaleQuantityCorrectionDialog(Modal):
         self.adjustment_row = field("ربط بتسوية جرد سابقة (اختياري؛ بدلًا من تصحيح مباشر)", self.adjustment)
         self.adjustment_row.setVisible(False)
         self.body.addWidget(self.adjustment_row)
+        # Shown only for a direct increase: picks a non-oldest DOT lot when needed, tied to this dialog's own
+        # request_key the same way an ordinary sale row is (post_direct_correction folds it into the digest).
+        self._pick_lot_id: int | None = None
+        self._pick_reason: str | None = None
+        self._dot_code: str | None = None
+        self.dot_label = muted("الدفعة: تلقائي (الأقدم)", plain=True)
+        self.dot_btn = dot_pick_dialog.opener_button("اختيار دفعة DOT")
+        self.dot_btn.clicked.connect(self._pick_dot)
+        self.dot_widget = QWidget()
+        dot_row = QHBoxLayout(self.dot_widget)
+        dot_row.setContentsMargins(0, 0, 0, 0)
+        dot_row.addWidget(self.dot_label, 2)
+        dot_row.addWidget(self.dot_btn, 1)
+        self.dot_widget.setVisible(False)
+        self.body.addWidget(self.dot_widget)
         self.show_entry = QCheckBox("عرض القيد المحاسبي")
         self.show_entry.setVisible(False)
         self.entry = muted("", plain=True)
@@ -93,11 +109,13 @@ class SaleQuantityCorrectionDialog(Modal):
 
     def load_candidates(self) -> None:
         line_id = self.line_id()
-        posted = next((ln for ln in self.sale.lines if ln.sale_line_id == line_id), None)
+        self._pick_lot_id, self._pick_reason, self._dot_code = None, None, None  # not carried across lines
+        self._show_dot_label()
         self.qty.blockSignals(True)
-        if posted is not None:
-            self.qty.setValue(posted.effective_qty)
-            self._show(self.current, ltr(str(posted.effective_qty)))
+        if line_id:
+            current = corrections.effective_sale_qty(self.session.con, line_id)
+            self.qty.setValue(current)
+            self._show(self.current, ltr(str(current)))
         self.qty.blockSignals(False)
         self.adjustment.blockSignals(True)
         self.adjustment.clear()
@@ -133,40 +151,63 @@ class SaleQuantityCorrectionDialog(Modal):
         if self.linked():
             self._refresh_linked(keep_day)
         else:
-            self._refresh_direct(posted, keep_day)
+            self._refresh_direct(keep_day)
 
-    def _refresh_direct(self, posted, keep_day: bool) -> None:
-        new_qty = self.qty.value()
-        if new_qty == posted.effective_qty:
-            self.notice.show_message("لا تغيير في الكمية؛ لا داعي للتصحيح")
-            return
-        direction = "increase" if new_qty > posted.effective_qty else "decrease"
-        delta = abs(new_qty - posted.effective_qty)
+    def _refresh_direct(self, keep_day: bool) -> None:
+        """target_qty is the manager's whole corrected quantity; preview_direct derives direction and the
+        delta from a fresh read of the line's current state, so a concurrent change is never compounded."""
+        target_qty = self.qty.value()
         if not keep_day:
             need = _needs_posting_day(self.sale.sale_date)
             self.posting_field.setVisible(need)
             if need:
                 _set_posting_range(self.posting, self.sale.sale_date)
         try:
-            p = corrections.preview_direct(self.session.con, self.line_id(), direction, delta, self.posting_day())
+            p = corrections.preview_direct(self.session.con, self.line_id(), target_qty, self.posting_day())
+            # The pick covers the whole delta, known only once the fresh preview above resolves it; a second,
+            # pick-aware preview both validates the pick and carries its cost (unaffected) into what is shown.
+            if p.direction == "increase" and self._pick_lot_id is not None:
+                p = corrections.preview_direct(self.session.con, self.line_id(), target_qty, self.posting_day(),
+                                               {self._pick_lot_id: p.qty})
         except corrections.CorrectionError as e:
             self.notice.show_message(str(e))
             return
         self.notice.show_message("", "success")
         self._preview = p
-        self._show(self.direction, "زيادة" if direction == "increase" else "نقص")
+        self.dot_widget.setVisible(self.advanced.isChecked() and p.direction == "increase")
+        self._show(self.direction, "زيادة" if p.direction == "increase" else "نقص")
         self._show(self.impact, ltr(fmt(p.amount)))
-        account_from, account_to = (("1140", p.cogs_account) if direction == "increase"
+        account_from, account_to = (("1140", p.cogs_account) if p.direction == "increase"
                                     else (p.cogs_account, "1140"))
         self.entry.setText(f"من حساب {ltr(account_from)} إلى حساب {ltr(account_to)} بمبلغ {ltr(fmt(p.amount))}، "
                            f"بتاريخ ترحيل {ltr(p.posting_date)}.")
         self.period_confirm.setVisible(p.period_differs)
         if p.period_differs:
             self.period_confirm.setText(period_confirm_text(p.posting_date, p.sale_date))
-        self.confirm.setText(f"أؤكد أن الكمية الصحيحة لهذا الصنف {ltr(str(new_qty))}")
+        self.confirm.setText(f"أؤكد أن الكمية الصحيحة لهذا الصنف {ltr(str(p.effective_after))}")
         self.save_btn.setEnabled(True)
 
+    def _show_dot_label(self) -> None:
+        self.dot_label.setText("الدفعة: تلقائي (الأقدم)" if self._pick_lot_id is None
+                               else f"الدفعة: DOT {ltr(self._dot_code or '—')}")
+
+    def _pick_dot(self) -> None:
+        item_id = corrections.sale_line_item(self.session.con, self.line_id())
+        lots = inventory.available_lots(self.session.con, item_id)
+        free = {lot[0]: lot[4] for lot in lots}
+        auto = next((lot[0] for lot in lots if lot[4] > 0), None)
+        chosen = dot_pick_dialog.pick_lot(
+            self.session, item_id, free, self._pick_lot_id, auto,
+            lambda lot: lot_prices.tier_price(self.session.con, item_id, lot, "retail"), self._pick_reason, self)
+        if chosen is None:
+            return
+        self._pick_lot_id, self._pick_reason = chosen
+        self._dot_code = next((lot[2] for lot in lots if lot[0] == self._pick_lot_id), None)
+        self._show_dot_label()
+        self.refresh(keep_day=True)
+
     def _refresh_linked(self, keep_day: bool) -> None:
+        self.dot_widget.setVisible(False)       # adjustment_link is always an increase but never a lot pick
         adj_date = self._dates.get(self.adjustment.currentData())
         if adj_date and not keep_day:
             floor = max(self.sale.sale_date, adj_date)
@@ -228,11 +269,14 @@ class SaleQuantityCorrectionDialog(Modal):
                     expected_qty=p.qty, expected_effective_before=p.recorded_qty + p.corrected_before,
                     posting_date=self.posting_day(), period_effect_confirmed=self.period_confirm.isChecked())
             else:
+                picks = ({self._pick_lot_id: p.qty} if p.direction == "increase" and self._pick_lot_id is not None
+                        else None)
                 corrections.post_direct_correction(
                     self.session.con, self.session.user, request_key=self.request_key, sale_line_id=self.line_id(),
-                    direction=p.direction, qty=p.qty, reason=self.reason.text(), reference=self.reference.text(),
-                    expected_amount=p.amount, expected_effective_before=p.effective_before,
-                    posting_date=self.posting_day(), period_effect_confirmed=self.period_confirm.isChecked())
+                    target_qty=p.effective_after, reason=self.reason.text(), reference=self.reference.text(),
+                    expected_amount=p.amount, expected_direction=p.direction, picks=picks,
+                    pick_reason=self._pick_reason, posting_date=self.posting_day(),
+                    period_effect_confirmed=self.period_confirm.isChecked())
         except (corrections.CorrectionError, *corrections.STORAGE_ERRORS) as e:
             self.refresh(keep_day=True)
             self.notice.show_message(str(e))

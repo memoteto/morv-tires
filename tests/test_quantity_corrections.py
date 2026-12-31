@@ -323,6 +323,21 @@ class CorrectionRefusalTest(CorrectionBase):
                                      refund_method="cash", return_date="2026-11-14")
         self.assertIsNotNone(sale_returns.corrected_block(self.con, other.id))
 
+    def test_reversing_an_adjustment_link_correction_is_refused_if_it_would_drop_to_zero(self):
+        # recorded=1 -> +1 (adjustment_link, effective=2) -> a later direct decrease of 1 brings it back to 1.
+        # Reversing the adjustment_link correction now would take the line to 1-1 = 0.
+        posted = self.correct()
+        self.assertEqual(sqc.effective_sale_qty(self.con, self.line), 2)
+        target = sqc.effective_sale_qty(self.con, self.line) - 1
+        dp = sqc.preview_direct(self.con, self.line, target, posting_date="2026-11-12")
+        sqc.post_direct_correction(self.con, self.manager, request_key=self.key("dqc"), sale_line_id=self.line,
+                                   target_qty=target, reason="تصحيح كمية مباشر", expected_amount=dp.amount,
+                                   expected_direction=dp.direction, posting_date="2026-11-12",
+                                   period_effect_confirmed=True)
+        self.assertEqual(sqc.effective_sale_qty(self.con, self.line), 1)
+        with self.assertRaises(sqc.CorrectionError):
+            self.undo(posted)
+
     def test_a_reversal_restores_the_recorded_quantity_so_a_return_can_never_exceed_it(self):
         """The manager's word is not the protection: after a reversal the books and quantity are the recorded ones."""
         self.buy(self.big, 1, UNIT, "2124", "buy-rv-0001", day="2026-11-02")

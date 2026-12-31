@@ -10,7 +10,7 @@ from datetime import date
 
 from morv.core import costing, inventory_nrv
 from morv.core.money import fmt
-from morv.infra import inventory, inventory_writedowns, ledger, posting_day
+from morv.infra import inventory, inventory_writedowns, ledger, posting_day, stock_asof
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission, is_active_manager
 
@@ -312,6 +312,8 @@ def reversal_preview(con: sqlite3.Connection, correction_id: int, posting_date: 
         raise CorrectionError("الصنف المباع عليه مرتجع؛ لا يُعكس التصحيح")
     # adjustment_link corrections are always 'increase'; reversing removes units, same guard as a direct decrease,
     # against the actual open warranty count, never net_qty.
+    if src[10] - src[5] < 1:
+        raise CorrectionError("الكمية بعد العكس يجب ألا تقل عن وحدة واحدة")
     item_kind = con.execute("SELECT i.kind FROM sale_lines l JOIN items i ON i.id=l.item_id WHERE l.id=?",
                             (src[3],)).fetchone()[0]
     if item_kind == "battery" and _open_warranties(con, src[3]) > src[10] - src[5]:
@@ -376,6 +378,19 @@ def reverse_correction(con: sqlite3.Connection, by, *, request_key: str, correct
              reason, _today(), day, correction_id, entry_id, by.id))
         audit(con, by, "sale.qty_correct.reverse", "sale_quantity_correction", new_id, f"{number} عكس {src[1]}")
     return Posted(new_id, number, src[9], False)
+
+
+def sale_line_item(con: sqlite3.Connection, sale_line_id: int) -> int | None:
+    """The line's item_id, for a UI that needs it (a DOT pick) without its own SQL."""
+    row = con.execute("SELECT item_id FROM sale_lines WHERE id=?", (sale_line_id,)).fetchone()
+    return row[0] if row else None
+
+
+def effective_sale_qty(con: sqlite3.Connection, sale_line_id: int) -> int:
+    """A fresh read of the line's current effective quantity, for a UI to show without caching it itself."""
+    row = con.execute("SELECT effective_qty FROM sale_line_quantities WHERE sale_line_id=?",
+                      (sale_line_id,)).fetchone()
+    return row[0] if row else 0
 
 
 def sale_line_kinds(con: sqlite3.Connection, sale_id: int) -> dict[int, str]:
@@ -475,18 +490,21 @@ def _original_issue(con, sale_id: int, sale_line_id: int) -> int:
     return row[0]
 
 
-def preview_direct(con: sqlite3.Connection, sale_line_id: int, direction: str, qty: int,
+def preview_direct(con: sqlite3.Connection, sale_line_id: int, target_qty: int,
                    posting_date: str | None = None, picks: dict | None = None) -> DirectPreview:
     """What a direct correction would book, read-only; refuses what the post refuses, locks included.
+
+    target_qty is the manager's whole corrected quantity for the line, never a delta: direction and the
+    delta are always derived here from a fresh read of the line's current effective quantity, the same
+    pattern preview_purchase already uses, so a concurrent change never silently compounds onto a delta
+    computed earlier from stale data — the line always ends at exactly target_qty, or the call is refused.
 
     picks chooses a non-oldest DOT lot for an increase, through the same mechanism and permission an
     ordinary sale issue uses; the cost itself still follows the usual FIFO cost-layer order, unaffected by
     which physical lot is picked.
     """
-    if direction not in ("increase", "decrease"):
-        raise CorrectionError("اتجاه التصحيح غير معروف")
-    if type(qty) is not int or qty <= 0:
-        raise CorrectionError("الكمية عدد صحيح موجب")
+    if type(target_qty) is not int or target_qty < 1:
+        raise CorrectionError("الكمية الصحيحة يجب ألا تقل عن وحدة واحدة")
     _, sale_id, line_no, item_id, recorded, _net_total, number, sale_date, kind, name = _line(con, sale_line_id)
     cogs = inventory.COGS_ACCOUNTS.get(kind)
     if not cogs:
@@ -498,6 +516,11 @@ def preview_direct(con: sqlite3.Connection, sale_line_id: int, direction: str, q
         raise CorrectionError("الصنف بيع من مخزون معيب؛ التصحيح غير مدعوم له")
     corrected = con.execute("SELECT added_qty FROM sale_line_quantities WHERE sale_line_id=?",
                             (sale_line_id,)).fetchone()[0]
+    effective_before = recorded + corrected
+    if target_qty == effective_before:
+        raise CorrectionError("لا تغيير في الكمية؛ لا داعي للتصحيح")
+    direction = "increase" if target_qty > effective_before else "decrease"
+    qty = abs(target_qty - effective_before)
     _check_locks(con, sale_date)
     day = _posting_day(con, posting_date, sale_date)
     issue_id = _original_issue(con, sale_id, sale_line_id)
@@ -512,8 +535,6 @@ def preview_direct(con: sqlite3.Connection, sale_line_id: int, direction: str, q
         return DirectPreview(sale_id, number, sale_date, line_no, item_id, name, kind, cogs, recorded, corrected,
                              direction, qty, amount, 0, issue_id, day)
     done = _already_direct_decreased(con, sale_line_id)
-    if recorded + corrected - qty < 1:
-        raise CorrectionError("الكمية بعد التصحيح يجب ألا تقل عن وحدة واحدة")
     if done + qty > recorded:
         raise CorrectionError(f"المتاح للنقص من هذا الصرف {recorded - done} فقط")
     layers, lots = _issue_slices(con, issue_id)
@@ -522,17 +543,21 @@ def preview_direct(con: sqlite3.Connection, sale_line_id: int, direction: str, q
     released = sum(r for _, _, _, r in layer_take)
     # The actual open warranty count, never net_qty (units still with the customer): a customer who never
     # registered a warranty on units they still hold must not be blocked as if one existed.
-    if kind == "battery" and _open_warranties(con, sale_line_id) > recorded + corrected - qty:
+    if kind == "battery" and _open_warranties(con, sale_line_id) > target_qty:
         raise CorrectionError("نقص الكمية يتعارض مع ضمان مسجّل على وحدات هذا الصنف؛ أغلق الضمان الزائد أولًا")
     return DirectPreview(sale_id, number, sale_date, line_no, item_id, name, kind, cogs, recorded, corrected,
                          direction, qty, amount, released, issue_id, day)
 
 
-def post_direct_correction(con: sqlite3.Connection, by, *, request_key: str, sale_line_id: int, direction: str,
-                           qty: int, reason: str, expected_amount: int, expected_effective_before: int,
+def post_direct_correction(con: sqlite3.Connection, by, *, request_key: str, sale_line_id: int, target_qty: int,
+                           reason: str, expected_amount: int, expected_direction: str,
                            reference: str | None = None, posting_date: str | None = None,
                            period_effect_confirmed: bool = False, picks: dict | None = None,
                            pick_reason: str | None = None) -> Posted:
+    """target_qty is the manager's whole corrected quantity, resolved against the line's live state inside
+    this one transaction, so a concurrent change is always reflected exactly once, never compounded; see
+    preview_direct. expected_direction and expected_amount still guard against posting a materially
+    different movement (a flipped direction, or a different FIFO cost) than what the manager last saw."""
     _require(con, by)
     key = (request_key or "").strip()
     if len(key) < 8:
@@ -543,7 +568,8 @@ def post_direct_correction(con: sqlite3.Connection, by, *, request_key: str, sal
     reference = (reference or "").strip() or None
     if reference and len(reference) > 200:
         raise CorrectionError("المرجع أطول من المسموح")
-    digest = _digest("direct", sale_line_id, direction, qty, reason, reference, posting_date)
+    digest = _digest("direct", sale_line_id, target_qty, reason, reference, posting_date,
+                     tuple(sorted((picks or {}).items())))
     with transaction(con):
         _require(con, by)
         old = con.execute("SELECT id, number, amount, payload_hash FROM quantity_corrections WHERE request_key=?",
@@ -552,13 +578,14 @@ def post_direct_correction(con: sqlite3.Connection, by, *, request_key: str, sal
             if old[3] != digest:
                 raise CorrectionError("مفتاح الطلب سبق استخدامه لتصحيح بمحتوى مختلف")
             return Posted(old[0], old[1], old[2], True)
-        p = preview_direct(con, sale_line_id, direction, qty, posting_date, picks)
-        if (expected_amount, expected_effective_before) != (p.amount, p.effective_before):
+        p = preview_direct(con, sale_line_id, target_qty, posting_date, picks)
+        if (expected_amount, expected_direction) != (p.amount, p.direction):
             raise CorrectionError("تغيّرت بيانات الصنف أو التكلفة؛ راجع المعاينة ثم أكّد من جديد")
         day = p.posting_date
         posting_day.require_period_choice(posting_date, day, (p.sale_date,), period_effect_confirmed, CorrectionError)
         new_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM quantity_corrections").fetchone()[0]
         number = f"SQC-{new_id:06d}"
+        direction, qty = p.direction, p.qty
         if direction == "increase":
             try:
                 result = inventory.issue_in_tx(con, by, p.item_id, qty, source_type="quantity_correction",
@@ -655,6 +682,8 @@ def direct_reversal_preview(con: sqlite3.Connection, correction_id: int,
     # Reversing an increase removes units from the line the same way a decrease does; guard it the same way,
     # against the actual open warranty count, never net_qty.
     if src[4] == "increase":
+        if src[10] - src[5] < 1:
+            raise CorrectionError("الكمية بعد العكس يجب ألا تقل عن وحدة واحدة")
         item_kind = con.execute("SELECT i.kind FROM sale_lines l JOIN items i ON i.id=l.item_id WHERE l.id=?",
                                 (src[3],)).fetchone()[0]
         if item_kind == "battery" and _open_warranties(con, src[3]) > src[10] - src[5]:
@@ -797,18 +826,24 @@ def preview_purchase(con: sqlite3.Connection, purchase_line_id: int, new_qty: in
         raise CorrectionError("الكمية بعد التصحيح عدد صحيح موجب")
     if new_qty == recorded:
         raise CorrectionError("لا تغيير في الكمية؛ لا داعي للتصحيح")
-    layer = con.execute("SELECT id, qty_received, cost_total, qty_remaining, writedown_remaining FROM cost_layers "
-                        "WHERE purchase_line_id=?", (purchase_line_id,)).fetchone()
+    layer = con.execute("SELECT id, cost_total, writedown_remaining FROM cost_layers WHERE purchase_line_id=?",
+                        (purchase_line_id,)).fetchone()
     if not layer:
         raise CorrectionError("لا طبقة تكلفة لهذا الصنف")
-    layer_id, qty_received, cost_total, qty_remaining, writedown_remaining = layer
-    if qty_remaining != qty_received or writedown_remaining:
-        raise CorrectionError("استُهلك جزء من الدفعة أو انخفضت قيمتها؛ لا يُصحَّح صنف شراء بعد استعماله")
+    layer_id, cost_total, writedown_remaining = layer
     if con.execute("SELECT 1 FROM active_quantity_corrections WHERE doc_type='purchase' AND cost_layer_id=?",
                    (layer_id,)).fetchone():
         raise CorrectionError("صنف الشراء مرتبط بتصحيح فعّال آخر")
     _check_locks(con, received_date)
     day = _posting_day(con, posting_date, received_date)
+    # Narrowed to the dates that would actually make the correction retroactively unsafe: a layer consumed or
+    # returned to strictly after this posting_date is not blocked, only one touched on or before it is. A
+    # writedown still blocks unconditionally: the valuation's own cost-per-unit calc depends on the qty/cost
+    # split as it stood when applied, which an earlier-dated correction could invalidate either way around
+    # (inventory_writedowns._check_history has no symmetric check against quantity_corrections to guard that).
+    if stock_asof.layer_touched_on_or_before(con, layer_id, day) or writedown_remaining:
+        raise CorrectionError("استُهلك جزء من الدفعة بتاريخ يساوي أو يسبق تاريخ الترحيل، أو انخفضت قيمتها؛ "
+                              "لا يُصحَّح صنف شراء بعد ذلك")
     direction = "increase" if new_qty > recorded else "decrease"
     new_unit_cost = costing.slice_cost(cost_total, new_qty, 1)
     return PurchasePreview(invoice_id, inv_number, received_date, line_no, item_id, name, kind, layer_id, recorded,
@@ -860,8 +895,11 @@ def post_purchase_correction(con: sqlite3.Connection, by, *, request_key: str, p
         # corrected count and unit cost live in purchase_line_quantities / this document, never by rewriting
         # what was received. cost_total stays fixed (no financial entry), so the allocation/movement pair carries
         # the qty delta at zero cost — a reconcile()-visible record of the change, not a silent balance edit.
+        # A relative delta, never p.new_qty set absolutely: the layer may already carry real consumption dated
+        # after this correction's own posting_date (item 3's narrowing allows that), which an absolute set
+        # would silently erase or resurrect. Mirrors the stock_lots update just below, already relative.
         delta = p.qty if p.direction == "increase" else -p.qty
-        con.execute("UPDATE cost_layers SET qty_remaining=? WHERE id=?", (p.new_qty, p.cost_layer_id))
+        con.execute("UPDATE cost_layers SET qty_remaining = qty_remaining + ? WHERE id=?", (delta, p.cost_layer_id))
         con.execute("INSERT INTO cost_allocations (correction_id, layer_id, qty, cost) VALUES (?,?,?,0)",
                    (new_id, p.cost_layer_id, -delta))
         lot_id = con.execute("SELECT id FROM stock_lots WHERE purchase_line_id=?", (purchase_line_id,)).fetchone()[0]
@@ -886,6 +924,8 @@ class PurchaseReversalPreview:
     original_posting_date: str
     posting_date: str
     received_date: str
+    current_unit_cost: int           # the layer's unit cost as the correction left it, before this reversal
+    restored_unit_cost: int          # what reversing restores it to (over the purchase line's own recorded qty)
 
     @property
     def period_differs(self) -> bool:
@@ -896,21 +936,29 @@ def purchase_reversal_preview(con: sqlite3.Connection, correction_id: int,
                               posting_date: str | None = None) -> PurchaseReversalPreview:
     src = con.execute(
         "SELECT c.number, c.kind, c.direction, c.qty, c.cost_layer_id, c.purchase_line_id, c.posting_date, "
-        "inv.number, inv.received_date, l.line_no FROM quantity_corrections c "
+        "inv.number, inv.received_date, l.line_no, k.cost_total, k.qty_remaining, l.qty FROM quantity_corrections c "
         "JOIN purchase_lines l ON l.id = c.purchase_line_id JOIN purchase_invoices inv ON inv.id = l.invoice_id "
+        "JOIN cost_layers k ON k.id = c.cost_layer_id "
         "WHERE c.id=? AND c.path='purchase_layer'", (correction_id,)).fetchone()
     if not src or src[1] != "correction":
         raise CorrectionError("تصحيح كمية الشراء غير موجود")
     if con.execute("SELECT 1 FROM quantity_corrections WHERE reverses_id=?", (correction_id,)).fetchone():
         raise CorrectionError("التصحيح معكوس سابقًا")
-    # qty_remaining is expected to differ from qty_received here (that is this very correction's own effect);
-    # what must still hold is that nothing has since been consumed or written down from the layer.
-    layer = con.execute("SELECT cost_total, cost_remaining, writedown_remaining FROM cost_layers WHERE id=?",
-                        (src[4],)).fetchone()
-    if layer[0] != layer[1] or layer[2]:
-        raise CorrectionError("استُهلك جزء من الدفعة بعد التصحيح؛ لا يُعكس تصحيح شراء بعد استعمالها")
     day = _posting_day(con, posting_date, src[8], src[6])
-    return PurchaseReversalPreview(correction_id, src[0], src[7], src[9], src[2], src[3], src[4], src[6], day, src[8])
+    # Narrowed, same as the correction side: a real movement dated strictly after the reversal's own
+    # posting_date does not block it (qty_remaining already differing from qty_received here is this very
+    # correction's own effect, not a block on its own); a writedown still blocks unconditionally, for the same
+    # reason preview_purchase does not narrow it by date either.
+    writedown_remaining = con.execute("SELECT writedown_remaining FROM cost_layers WHERE id=?",
+                                      (src[4],)).fetchone()[0]
+    if stock_asof.layer_touched_on_or_before(con, src[4], day) or writedown_remaining:
+        raise CorrectionError("استُهلك جزء من الدفعة بتاريخ يساوي أو يسبق تاريخ ترحيل العكس، أو انخفضت قيمتها؛ "
+                              "لا يُعكس تصحيح شراء بعد ذلك")
+    cost_total, current_qty, recorded_qty = src[10], src[11], src[12]
+    current_unit_cost = costing.slice_cost(cost_total, current_qty, 1)
+    restored_unit_cost = costing.slice_cost(cost_total, recorded_qty, 1)
+    return PurchaseReversalPreview(correction_id, src[0], src[7], src[9], src[2], src[3], src[4], src[6], day, src[8],
+                                   current_unit_cost, restored_unit_cost)
 
 
 def reverse_purchase_correction(con: sqlite3.Connection, by, *, request_key: str, correction_id: int, reason: str,
@@ -938,7 +986,6 @@ def reverse_purchase_correction(con: sqlite3.Connection, by, *, request_key: str
         src = con.execute("SELECT purchase_invoice_id, purchase_line_id, item_id, item_kind, cost_layer_id, qty, "
                           "amount, direction FROM quantity_corrections WHERE id=?", (correction_id,)).fetchone()
         invoice_id, purchase_line_id, item_id, item_kind, layer_id, qty, amount, direction = src
-        original_qty = con.execute("SELECT qty_received FROM cost_layers WHERE id=?", (layer_id,)).fetchone()[0]
         day = p.posting_date
         new_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM quantity_corrections").fetchone()[0]
         number = f"PQR-{new_id:06d}"
@@ -951,8 +998,11 @@ def reverse_purchase_correction(con: sqlite3.Connection, by, *, request_key: str
             (new_id, number, key, digest, direction, invoice_id, purchase_line_id, item_id, item_kind, layer_id,
              qty, amount, reason, _today(), day, correction_id, by.id))
         # Reads the correction's own allocation/movement rows back and inverts them exactly, the same documented
-        # pattern as a direct sale-side reversal; restores the layer and lot to their immutable received figures.
-        con.execute("UPDATE cost_layers SET qty_remaining=? WHERE id=?", (original_qty, layer_id))
+        # pattern as a direct sale-side reversal. A relative delta, never qty_received set absolutely: real
+        # consumption may already sit on the layer, dated after this reversal's own posting_date (item 3's
+        # narrowing allows that), which an absolute reset to qty_received would silently resurrect or erase.
+        orig_delta = qty if direction == "increase" else -qty
+        con.execute("UPDATE cost_layers SET qty_remaining = qty_remaining - ? WHERE id=?", (orig_delta, layer_id))
         for alloc_layer_id, alloc_qty, alloc_cost in con.execute(
                 "SELECT layer_id, qty, cost FROM cost_allocations WHERE correction_id=?", (correction_id,)):
             con.execute("INSERT INTO cost_allocations (correction_id, layer_id, qty, cost) VALUES (?,?,?,?)",
