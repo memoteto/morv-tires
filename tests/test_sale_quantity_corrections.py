@@ -451,15 +451,18 @@ class CorrectionAdjustmentShapesTest(CorrectionBase):
         live = self.con.execute("SELECT sum(amount) FROM active_sale_quantity_corrections").fetchone()[0]
         self.assertEqual(live, first.amount)
 
-    def test_a_reversal_inside_a_locked_period_stops_until_an_approved_treatment(self):
+    def test_a_reversal_is_never_trapped_by_a_later_lock_and_never_lands_inside_it(self):
         posted = self.correct()
         book = cash_closing.book_snapshot(self.con)[1]
         cash_closing.close_day(self.con, self.admin, request_key=self.key("cls"), closing_date="2026-12-29",
                                counted=book, expected_book=book)
         period_lock.lock_period(self.con, self.admin, request_key=self.key("lock"), through_date="2026-12-29")
-        with self.assertRaisesRegex(sqc.CorrectionError, "معالجة محاسبية معتمدة"):
-            self.undo(posted)
-        self.assertEqual(self.con.execute("SELECT count(*) FROM sale_quantity_corrections").fetchone()[0], 1)
+        with self.assertRaises(sqc.CorrectionError):                       # a day inside the closed period
+            self.undo(posted, posting_date="2026-12-29")
+        undone = self.undo(posted)                                         # the open day after it is fine
+        self.assertGreater(self.con.execute("SELECT posting_date FROM sale_quantity_corrections WHERE id=?",
+                                            (undone.id,)).fetchone()[0], "2026-12-29")
+        self.assertEqual(self.con.execute("SELECT count(*) FROM sale_quantity_corrections").fetchone()[0], 2)
 
     def test_a_shortage_dated_before_the_sale_is_refused(self):
         self.buy(self.big, 1, UNIT, "2124", "buy-early-0001", day="2026-11-02")
@@ -790,6 +793,16 @@ class CorrectionPostingDayTest(CorrectionBase):
                                        posting_date="2027-01-06")
         self.assertEqual(self.con.execute("SELECT count(*) FROM sale_quantity_corrections").fetchone()[0], 1)
 
+    def test_top_items_counts_corrected_units_of_an_item_with_no_sale_in_the_window(self):
+        from morv.infra import inventory_report, reports
+        with self.on(self.JAN):
+            self.correct(posting_date="2027-01-05")
+            rows = reports.top_items(self.con, "2027-01-01", "2027-01-31")
+        grand = next(values for kind, values in rows.rows if kind == "grand")
+        self.assertEqual(grand[3], "1")                                    # the unit appears although nothing sold in January
+        net = inventory_report.net_sold(self.con, "2027-01-01", "2027-01-31")
+        self.assertEqual(net.get(self.big), 1)
+
     def test_a_posting_day_must_be_a_canonical_calendar_date(self):
         with self.on(self.JAN):
             for bad in ("20261230", "2026-W52-3", "2026-12-3", "٢٠٢٦-١٢-٣٠"):
@@ -817,7 +830,7 @@ class CorrectionPostingDayTest(CorrectionBase):
         with self.on("2027-01-06"):
             self.assertEqual(sqc.reversal_preview(self.con, second.id, "2027-01-06").effective_after, 1)
 
-    def test_a_closed_previous_period_stops_the_correction_and_the_reversal_with_a_clear_message(self):
+    def test_a_closed_previous_period_stops_a_new_correction_but_not_the_reversal_of_an_existing_one(self):
         with self.on(self.JAN):
             posted = self.correct()
         book = cash_closing.book_snapshot(self.con)[1]
@@ -825,9 +838,10 @@ class CorrectionPostingDayTest(CorrectionBase):
                                counted=book, expected_book=book)
         period_lock.lock_period(self.con, self.admin, request_key=self.key("lock"), through_date="2026-12-29")
         with self.on("2027-01-06"):
-            with self.assertRaisesRegex(sqc.CorrectionError, "لا تُنقل التكلفة تلقائيًا"):
-                self.undo(posted)
-        self.assertEqual(self.con.execute("SELECT count(*) FROM sale_quantity_corrections").fetchone()[0], 1)
+            undone = self.undo(posted)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM sale_quantity_corrections").fetchone()[0], 2)
+        self.assertEqual(self.con.execute("SELECT posting_date FROM sale_quantity_corrections WHERE id=?",
+                                          (undone.id,)).fetchone()[0], "2027-01-06")
 
     def test_the_same_invoice_is_refused_when_its_period_is_closed_before_the_correction(self):
         book = cash_closing.book_snapshot(self.con)[1]
