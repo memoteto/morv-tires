@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 from morv.core.text import norm_ar
+from morv.infra import inventory
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission
 
@@ -182,9 +183,12 @@ def record_sale(con: sqlite3.Connection, by, *, sale_id: int, per_line: dict[int
 
 
 def net_qty(con: sqlite3.Connection, sale_line_id: int) -> int:
-    """Units of a sale line still with the customer: sold minus every posted return of that line."""
+    """Units of a sale line still with the customer: sold (as corrected) minus every posted return of that line."""
+    # Pre-0087 schemas (seeded by older tests) have no quantity_corrections table; l.qty is then the only figure.
+    sold = ("(SELECT effective_qty FROM sale_line_quantities WHERE sale_line_id = l.id)"
+            if inventory.has_table(con, "quantity_corrections") else "l.qty")
     return con.execute(
-        "SELECT l.qty - coalesce((SELECT sum(r.qty) FROM sale_return_lines r WHERE r.sale_line_id = l.id), 0) "
+        f"SELECT {sold} - coalesce((SELECT sum(r.qty) FROM sale_return_lines r WHERE r.sale_line_id = l.id), 0) "
         "FROM sale_lines l WHERE l.id=?", (sale_line_id,)).fetchone()[0]
 
 

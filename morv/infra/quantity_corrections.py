@@ -12,11 +12,8 @@ from morv.infra.users import audit, has_permission, is_active_manager
 
 PERMISSION = "sales.correct_quantity"
 PURCHASE_PERMISSION = "purchases.correct_quantity"
-# Battery and accessory are in the approved scope but not yet enabled here: warranties.net_qty() still reads
-# sale_lines.qty directly, so a corrected battery line would under-cap warranty registrations silently. Widen
-# this only together with that fix, proven by a test that a correction raises the number of units a battery
-# line may register a warranty for.
-SUPPORTED_KINDS = ("tire",)
+# Tires, batteries and accessories; services carry no stock cost and have no path here at all.
+SUPPORTED_KINDS = ("tire", "battery", "accessory")
 # What a busy or nested connection raises; the dialog shows it instead of leaving the button dead.
 STORAGE_ERRORS = (sqlite3.Error, RuntimeError)
 SHORTAGE_ACCOUNT = "5270"
@@ -185,8 +182,6 @@ def preview(con: sqlite3.Connection, sale_line_id: int, adjustment_line_id: int,
     cogs = inventory.COGS_ACCOUNTS.get(kind)
     if not cogs:
         raise CorrectionError("الصنف غير مخزّن؛ لا تكلفة لتصنيفها")
-    if kind not in SUPPORTED_KINDS:
-        raise CorrectionError("تصحيح الكمية متاح للإطارات فقط في هذه النسخة")
     if con.execute("SELECT 1 FROM sale_return_lines WHERE sale_line_id=?", (sale_line_id,)).fetchone():
         raise CorrectionError("سطر الفاتورة عليه مرتجع؛ لا يُصحَّح بعده")
     if inventory.has_column(con, "defective_disposal_lines", "sale_line_id") and con.execute(

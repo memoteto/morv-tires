@@ -4,7 +4,7 @@ from unittest import mock
 
 from morv.core.sales_rules import Payment
 from morv.infra import (cash_closing, income_statement, inventory, inventory_report, period_lock, profit_report, quantity_corrections as sqc, sale_returns, sale_view, sales, settings,
-                        stock_adjustments)
+                        stock_adjustments, warranties)
 from morv.infra.sale_returns import ReturnError, ReturnLineIn
 from morv.infra.sales import SaleLineIn
 from morv.infra.stock_adjustments import AdjustLine, StockAdjustError
@@ -511,11 +511,17 @@ class CorrectionAdjustmentShapesTest(CorrectionBase):
         self.correct()
         self.assertEqual(sqc.candidates(self.con, self.line), [])
 
-    def test_only_tires_are_supported_so_battery_warranty_units_never_drift(self):
+    def test_a_battery_correction_raises_the_warranty_registration_cap_instead_of_drifting(self):
         self.con.execute("UPDATE items SET kind='battery' WHERE id=?", (self.big,))
-        self.assertEqual(sqc.candidates(self.con, self.line), [])
-        with self.assertRaisesRegex(sqc.CorrectionError, "للإطارات فقط"):
-            self.correct()
+        self.assertEqual(warranties.net_qty(self.con, self.line), 1)
+        two = [warranties.Entry("SN-0001", self.SALE_DAY, "2027-11-10"),
+              warranties.Entry("SN-0002", self.SALE_DAY, "2027-11-10")]
+        with self.assertRaises(warranties.WarrantyError):
+            warranties.record(self.con, self.admin, sale_line_id=self.line, entries=two)
+        self.correct()
+        self.assertEqual(warranties.net_qty(self.con, self.line), 2)
+        ids = warranties.record(self.con, self.admin, sale_line_id=self.line, entries=two)
+        self.assertEqual(len(ids), 2)
 
 
 
