@@ -194,3 +194,30 @@ class SaleQuantityCorrectionUiTest(PosFixture):
             dlg.save()
         posted = self.con.execute("SELECT posting_date FROM quantity_corrections").fetchone()[0]
         self.assertEqual(posted, date.today().isoformat())
+
+    def test_preview_shows_posting_date_and_active_status_not_reason_misread_as_reversed(self):
+        # c[7] is the linked adjustment's own number (often None), c[8] is posting_date, c[10] is the
+        # reversed flag; the preview table must read those columns, not c[7]/c[9] (reason, always truthy).
+        from morv.ui.sales_page import SalesPage
+        self.shortage()
+        quantity_corrections.post_correction(
+            self.con, self.session.user, request_key="ui-sqc-status-01", sale_line_id=self._line(), reason="سبب",
+            adjustment_line_id=self.con.execute("SELECT id FROM stock_adjustment_lines").fetchone()[0],
+            confirmed_same_sale=True, expected_amount=100000, expected_qty=1, expected_effective_before=1,
+            posting_date="2026-12-30", period_effect_confirmed=True)
+        page = own_widget(self, SalesPage(self.session))
+        page.show()
+        captured = {}
+        original = page.summary_table
+
+        def spy(headers, rows, **kw):
+            if headers and headers[0] == "المستند":
+                captured["rows"] = rows
+            return original(headers, rows, **kw)
+
+        with mock.patch.object(page, "summary_table", side_effect=spy):
+            page.show_preview_id(self.sale.id)
+        self.assertEqual(len(captured.get("rows", [])), 1)
+        _doc, _line_no, _qty, date_shown, status = captured["rows"][0]
+        self.assertIn("2026-12-30", date_shown)
+        self.assertEqual(status, "فعّال")

@@ -128,8 +128,8 @@ class SalesPage(ListPage):
             self.summary_section("تصحيحات الكمية", "alert")
             self.summary_table(
                 ["المستند", "السطر", "الكمية", "التاريخ", "الحالة"],
-                [(ltr(c[1]), ltr(str(c[3])), ltr(str(c[4])), ltr(c[7]),
-                  "عكس" if c[2] == "reversal" else ("معكوس" if c[9] else "فعّال")) for c in inv.corrections])
+                [(ltr(c[1]), ltr(str(c[3])), ltr(str(c[4])), ltr(c[8]),
+                  "عكس" if c[2] == "reversal" else ("معكوس" if c[10] else "فعّال")) for c in inv.corrections])
         if inv.returned:
             self.summary_section("المرتجعات", "alert")
             self.summary_table(
@@ -153,7 +153,7 @@ class SalesPage(ListPage):
             if any(quantity_corrections.candidates(con, ln.sale_line_id) for ln in inv.lines):
                 specs.append(("sale.qty_correction.create", "تصحيح كمية بيع",
                               lambda: self.correct_quantity(row_id), "fa6-pen"))
-            if any(c[2] == "correction" and not c[9] for c in inv.corrections):
+            if any(c[2] == "correction" and not c[10] for c in inv.corrections):   # c[10]: already reversed
                 specs.append(("sale.qty_correction.reverse", "عكس تصحيح الكمية",
                               lambda: self.reverse_quantity_correction(row_id), "fa6-clock-rotate-left"))
         if inv.returns and self.session.can_read("sales.return"):
