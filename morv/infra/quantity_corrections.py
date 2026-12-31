@@ -378,6 +378,19 @@ def reverse_correction(con: sqlite3.Connection, by, *, request_key: str, correct
     return Posted(new_id, number, src[9], False)
 
 
+def sale_line_kinds(con: sqlite3.Connection, sale_id: int) -> dict[int, str]:
+    """Maps each of a sale's line ids to its item's kind, so a UI can filter without its own SQL."""
+    return dict(con.execute(
+        "SELECT l.id, i.kind FROM sale_lines l JOIN items i ON i.id = l.item_id WHERE l.sale_id=?", (sale_id,)))
+
+
+def purchase_line_kinds(con: sqlite3.Connection, invoice_id: int) -> dict[int, str]:
+    """Maps each of an invoice's line ids to its item's kind, so a UI can filter without its own SQL."""
+    return dict(con.execute(
+        "SELECT l.id, i.kind FROM purchase_lines l JOIN items i ON i.id = l.item_id WHERE l.invoice_id=?",
+        (invoice_id,)))
+
+
 def history(con: sqlite3.Connection, sale_id: int) -> list[tuple]:
     """(number, kind, line_no, qty, amount, path, adjustment number or None, date, reason, reversed)."""
     if not available(con):
@@ -957,7 +970,7 @@ def reverse_purchase_correction(con: sqlite3.Connection, by, *, request_key: str
 
 
 def purchase_history(con: sqlite3.Connection, invoice_id: int) -> list[tuple]:
-    """(id, number, kind, line_no, qty, amount, path, None, posting_date, reason, reversed) — same shape as history()."""
+    """Same row shape as history(); adjustment number is always None for a purchase correction."""
     if not available(con):
         return []
     return con.execute(

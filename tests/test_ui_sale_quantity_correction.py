@@ -83,7 +83,7 @@ class SaleQuantityCorrectionUiTest(PosFixture):
         dlg.load_candidates()
         self.assertTrue(dlg.adjustment_row.isVisible())             # now offered, since advanced is open
         self.assertFalse(dlg.linked())                              # but not used unless the manager picks it
-        dlg.adjustment.setCurrentIndex(1)                           # index 0 is "بدون ربط"
+        dlg.adjustment.setCurrentIndex(1)                           # index 0 is the no-link placeholder
         self.assertTrue(dlg.linked())
         self.assertTrue(dlg.save_btn.isEnabled())
         dlg.confirm.setChecked(True)

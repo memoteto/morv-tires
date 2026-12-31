@@ -149,9 +149,7 @@ class SalesPage(ListPage):
             specs.append(("sale.warranty.record", "تسجيل الضمان",
                           lambda: self.register_warranty(row_id), "fa6-shield-halved"))
         if self.can_correct_quantity():
-            con = self.session.con
-            kinds = dict(con.execute(
-                "SELECT l.id, i.kind FROM sale_lines l JOIN items i ON i.id = l.item_id WHERE l.sale_id=?", (row_id,)))
+            kinds = quantity_corrections.sale_line_kinds(self.session.con, row_id)
             if any(kinds.get(ln.sale_line_id) in quantity_corrections.SUPPORTED_KINDS for ln in inv.lines):
                 specs.append(("sale.qty_correction.create", "تصحيح كمية بيع",
                               lambda: self.correct_quantity(row_id), "fa6-pen"))

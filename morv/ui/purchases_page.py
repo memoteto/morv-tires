@@ -259,10 +259,7 @@ class PurchasesListPage(ListPage):
             specs.append(("purchase.return.history", "مرتجعات الفاتورة",
                           lambda: self.preview_returns(row_id), "fa6-clock"))
         if self._can_correct_quantity():
-            con = self.session.con
-            kinds = dict(con.execute(
-                "SELECT l.id, i.kind FROM purchase_lines l JOIN items i ON i.id = l.item_id WHERE l.invoice_id=?",
-                (row_id,)))
+            kinds = quantity_corrections.purchase_line_kinds(self.session.con, row_id)
             if any(kinds.get(ln.purchase_line_id) in quantity_corrections.SUPPORTED_KINDS for ln in inv.lines):
                 specs.append(("purchase.qty_correction.create", "تصحيح كمية شراء",
                               lambda: self._correct_quantity(row_id), "fa6-pen"))

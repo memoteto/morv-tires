@@ -22,8 +22,7 @@ class SaleQuantityCorrectionDialog(Modal):
         self._dates = {}
         self.body.addWidget(muted(f"فاتورة {ltr(sale.number)} · {ltr(sale.sale_date)}", plain=True))
         self.line = QComboBox()
-        kinds = dict(session.con.execute(
-            "SELECT l.id, i.kind FROM sale_lines l JOIN items i ON i.id = l.item_id WHERE l.sale_id=?", (sale.id,)))
+        kinds = corrections.sale_line_kinds(session.con, sale.id)
         for ln in sale.lines:
             if kinds.get(ln.sale_line_id) in corrections.SUPPORTED_KINDS:
                 self.line.addItem(f"{ln.line_no}. {ln.item_name}", ln.sale_line_id)

@@ -20,9 +20,7 @@ class PurchaseQuantityCorrectionDialog(Modal):
         self._preview = None
         self.body.addWidget(muted(f"فاتورة {ltr(invoice.number)} · {ltr(invoice.received_date)}", plain=True))
         self.line = QComboBox()
-        kinds = dict(session.con.execute(
-            "SELECT l.id, i.kind FROM purchase_lines l JOIN items i ON i.id = l.item_id WHERE l.invoice_id=?",
-            (invoice.id,)))
+        kinds = corrections.purchase_line_kinds(session.con, invoice.id)
         for ln in invoice.lines:
             if kinds.get(ln.purchase_line_id) in corrections.SUPPORTED_KINDS:
                 self.line.addItem(f"{ln.line_no}. {ln.item_name}", ln.purchase_line_id)
