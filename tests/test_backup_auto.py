@@ -566,3 +566,31 @@ class BackgroundLifecycleTest(AutoBase):
         self.assertTrue(second.wait(30))
         self.assertTrue(second.stop(1))
         self.assertIsNone(second.error)
+
+    def test_the_closing_backup_thread_is_held_by_the_same_gate(self):
+        from morv.infra import backup_job
+        inside, release = threading.Event(), threading.Event()
+
+        def slow(*args, **kw):
+            inside.set()
+            release.wait(20)
+            return []
+
+        with mock.patch.object(backup, "run_scheduled", side_effect=slow):
+            closing = backup_job.ClosingBackup("admin", limit=0.2)
+            closing.start()
+            self.assertTrue(inside.wait(20))
+            self.assertTrue(backup.background_running())                   # no session or swap beside it
+            release.set()
+            self.assertTrue(backup.wait_background(20))
+        self.assertFalse(backup.background_running())
+
+    def test_a_check_that_cannot_read_just_now_is_not_remembered_as_damage(self):
+        self.operate(10)
+        self.run_at(5)
+        (made,) = autos()
+        backup._proven.clear()
+        with mock.patch.object(backup, "_sha256", side_effect=PermissionError("locked")):
+            self.assertEqual(backup.auto_state(self.con)[0], "danger")      # not shown as healthy this time
+        self.assertEqual(backup.auto_state(self.con), ("ok", ""))           # but the next look reads it again
+        self.assertTrue(made.exists())

@@ -132,6 +132,7 @@ class ClosingBackup:
 
     def start(self) -> None:
         self._began = time.monotonic()
+        backup.register_background(self._thread)       # The gate that blocks a new session or a swap sees it too
         self._thread.start()
 
     def _run(self) -> None:

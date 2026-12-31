@@ -439,8 +439,8 @@ def _run(argv, license_gate) -> int:
     def release_window(window) -> None:
         """Destroy a window after its backup thread ended; Qt aborts on a running child thread."""
         runner = state.pop("runner", None)
-        if runner is not None and isValid(runner):
-            runner.wait()
+        if runner is not None and isValid(runner) and not runner.wait(30_000):
+            log.warning("نسخة البدء ما زالت تعمل عند إغلاق النافذة")
         if not backup_job.stop_all_background(30):        # Told to stop; it ends at its next safe point
             log.warning("النسخة التلقائية ما زالت تعمل عند إغلاق النافذة")
         workers.wait_all()

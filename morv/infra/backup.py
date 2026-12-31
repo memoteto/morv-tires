@@ -192,7 +192,7 @@ def _proven_whole(path: Path, check) -> bool:
     try:
         whole = bool(check())
     except (OSError, vault.VaultError):
-        whole = False
+        return False                       # Unreadable just now (a lock, a scan): not remembered, looked at again
     _remember_whole(path, whole)
     return whole
 
@@ -591,7 +591,8 @@ def auto_summary(con) -> list[str]:
     lines = []
     last = auto_last(con)
     if last:
-        lines.append(f"آخر نسخة تلقائية ناجحة: {ltr(str(last.get('at', ''))[:16])}")
+        word = "ناجحة" if auto_state(con)[0] != "danger" else "مسجّلة"
+        lines.append(f"آخر نسخة تلقائية {word}: {ltr(str(last.get('at', ''))[:16])}")
     error = settings.get(con, AUTO_ERROR, "")
     if error:
         at = settings.get(con, AUTO_ERROR_AT, "")
