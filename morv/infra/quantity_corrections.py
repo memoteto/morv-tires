@@ -461,8 +461,13 @@ def _original_issue(con, sale_id: int, sale_line_id: int) -> int:
 
 
 def preview_direct(con: sqlite3.Connection, sale_line_id: int, direction: str, qty: int,
-                   posting_date: str | None = None) -> DirectPreview:
-    """What a direct correction would book, read-only; refuses what the post refuses, locks included."""
+                   posting_date: str | None = None, picks: dict | None = None) -> DirectPreview:
+    """What a direct correction would book, read-only; refuses what the post refuses, locks included.
+
+    picks chooses a non-oldest DOT lot for an increase, through the same mechanism and permission an
+    ordinary sale issue uses; the cost itself still follows the usual FIFO cost-layer order, unaffected by
+    which physical lot is picked.
+    """
     if direction not in ("increase", "decrease"):
         raise CorrectionError("اتجاه التصحيح غير معروف")
     if type(qty) is not int or qty <= 0:
@@ -484,6 +489,8 @@ def preview_direct(con: sqlite3.Connection, sale_line_id: int, direction: str, q
     if direction == "increase":
         try:
             inventory.require_history(con, item_id, day, qty)
+            if picks:
+                inventory.check_picks(con, item_id, qty, picks, day)
             amount = sum(c for _, _, c in inventory.dated_fifo(con, item_id, qty, day)[1])
         except inventory.StockError as e:
             raise CorrectionError(str(e)) from e
@@ -509,7 +516,8 @@ def preview_direct(con: sqlite3.Connection, sale_line_id: int, direction: str, q
 def post_direct_correction(con: sqlite3.Connection, by, *, request_key: str, sale_line_id: int, direction: str,
                            qty: int, reason: str, expected_amount: int, expected_effective_before: int,
                            reference: str | None = None, posting_date: str | None = None,
-                           period_effect_confirmed: bool = False) -> Posted:
+                           period_effect_confirmed: bool = False, picks: dict | None = None,
+                           pick_reason: str | None = None) -> Posted:
     _require(con, by)
     key = (request_key or "").strip()
     if len(key) < 8:
@@ -529,7 +537,7 @@ def post_direct_correction(con: sqlite3.Connection, by, *, request_key: str, sal
             if old[3] != digest:
                 raise CorrectionError("مفتاح الطلب سبق استخدامه لتصحيح بمحتوى مختلف")
             return Posted(old[0], old[1], old[2], True)
-        p = preview_direct(con, sale_line_id, direction, qty, posting_date)
+        p = preview_direct(con, sale_line_id, direction, qty, posting_date, picks)
         if (expected_amount, expected_effective_before) != (p.amount, p.effective_before):
             raise CorrectionError("تغيّرت بيانات السطر أو التكلفة؛ راجع المعاينة ثم أكّد من جديد")
         day = p.posting_date
@@ -539,7 +547,8 @@ def post_direct_correction(con: sqlite3.Connection, by, *, request_key: str, sal
         if direction == "increase":
             try:
                 result = inventory.issue_in_tx(con, by, p.item_id, qty, source_type="quantity_correction",
-                                               source_id=new_id, source_line_id=sale_line_id, issue_date=day)
+                                               source_id=new_id, source_line_id=sale_line_id, issue_date=day,
+                                               picks=picks, reason=pick_reason)
             except inventory.StockError as e:
                 raise CorrectionError(str(e)) from e
             entry_id = con.execute("SELECT journal_entry_id FROM stock_issues WHERE id=?",

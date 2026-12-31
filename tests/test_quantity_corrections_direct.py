@@ -122,6 +122,34 @@ class DirectSaleIncreaseTest(DirectBase):
         with self.assertRaises(sqc.CorrectionError):
             self.direct(line, "increase", 1, by=clerk)
 
+    def test_increase_can_pick_a_non_oldest_dot_lot_with_permission_and_reason_cost_unaffected(self):
+        # Two DOT lots exist (NrvBase.setUp): "2024" (oldest, cost 120000) and "2124" (newer, cost 130000).
+        # The physical lot picked and the FIFO cost-layer order are independent: picking "2124" must not
+        # change the booked amount, which still follows the usual oldest-cost-layer order.
+        newer_lot = self.con.execute("SELECT id FROM stock_lots WHERE item_id=? AND dot='2124'",
+                                     (self.tire,)).fetchone()[0]
+        _sale, line = self.sell(self.tire, 1)
+        p = sqc.preview_direct(self.con, line, "increase", 1, self.DAY)
+        with self.assertRaises(sqc.CorrectionError):
+            sqc.post_direct_correction(self.con, self.manager, request_key=self.key("dqc"), sale_line_id=line,
+                                       direction="increase", qty=1, reason="تصحيح كمية مباشر",
+                                       expected_amount=p.amount, expected_effective_before=p.effective_before,
+                                       picks={newer_lot: 1}, posting_date=self.DAY)          # no stock.pick_lot permission yet
+        users.set_permission(self.con, self.admin, self.manager.id, "stock.pick_lot", True)
+        with self.assertRaises(sqc.CorrectionError):                 # permission granted but no reason given
+            sqc.post_direct_correction(self.con, self.manager, request_key=self.key("dqc"), sale_line_id=line,
+                                       direction="increase", qty=1, reason="تصحيح كمية مباشر",
+                                       expected_amount=p.amount, expected_effective_before=p.effective_before,
+                                       picks={newer_lot: 1}, posting_date=self.DAY)
+        posted = sqc.post_direct_correction(self.con, self.manager, request_key=self.key("dqc"), sale_line_id=line,
+                                            direction="increase", qty=1, reason="تصحيح كمية مباشر",
+                                            expected_amount=p.amount, expected_effective_before=p.effective_before,
+                                            picks={newer_lot: 1}, pick_reason="دفعة أقرب لتاريخ الانتهاء", posting_date=self.DAY)
+        self.assertEqual(posted.amount, p.amount)                    # cost: oldest cost layer, unaffected by the pick
+        move = self.con.execute("SELECT lot_id, qty, picked_non_oldest, override_reason FROM stock_movements "
+                                "WHERE kind='issue' ORDER BY id DESC LIMIT 1").fetchone()
+        self.assertEqual(move, (newer_lot, -1, 1, "دفعة أقرب لتاريخ الانتهاء"))
+
 
 class DirectSaleDecreaseTest(DirectBase):
     def test_decreases_a_sale_line_back_to_the_original_lot_and_cost_and_reverses(self):
