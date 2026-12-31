@@ -798,10 +798,11 @@ def top_items(con, start: str, end: str) -> Table:
             "GROUP BY i.id", (start, end)):
         items[item_id] = [code, name, qty, net]
     if quantity_corrections.available(con):
+        # Purchase corrections never enter sale stats; a decrease subtracts, a reversal undoes whichever it was.
         for item_id, code, name, qty in con.execute(
-                "SELECT c.item_id, i.code, i.name, sum(CASE c.kind WHEN 'correction' THEN c.qty ELSE -c.qty END) "
-                "FROM quantity_corrections c JOIN items i ON i.id = c.item_id "
-                "WHERE c.posting_date BETWEEN ? AND ? GROUP BY c.item_id", (start, end)):
+                "SELECT c.item_id, i.code, i.name, sum(CASE WHEN (c.kind = 'correction') = (c.direction = 'increase') "
+                "THEN c.qty ELSE -c.qty END) FROM quantity_corrections c JOIN items i ON i.id = c.item_id "
+                "WHERE c.doc_type = 'sale' AND c.posting_date BETWEEN ? AND ? GROUP BY c.item_id", (start, end)):
             items.setdefault(item_id, [code, name, 0, 0])[2] += qty
     for item_id, code, name, qty, value in con.execute(
             "SELECT sl.item_id, i.code, i.name, sum(rl.qty), sum(rl.value - rl.tax_amount) FROM sale_return_lines rl "

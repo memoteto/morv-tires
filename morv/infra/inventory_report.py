@@ -36,9 +36,11 @@ def net_sold(con: sqlite3.Connection, start: str, end: str) -> dict[int, int]:
             "WHERE s.sale_date BETWEEN ? AND ? GROUP BY sl.item_id", (start, end)):
         net[item_id] = qty
     if quantity_corrections.available(con):
+        # Purchase corrections never enter sale stats; a decrease subtracts, a reversal undoes whichever it was.
         for item_id, qty in con.execute(
-                "SELECT c.item_id, sum(CASE c.kind WHEN 'correction' THEN c.qty ELSE -c.qty END) "
-                "FROM quantity_corrections c WHERE c.posting_date BETWEEN ? AND ? GROUP BY c.item_id",
+                "SELECT c.item_id, sum(CASE WHEN (c.kind = 'correction') = (c.direction = 'increase') "
+                "THEN c.qty ELSE -c.qty END) FROM quantity_corrections c "
+                "WHERE c.doc_type = 'sale' AND c.posting_date BETWEEN ? AND ? GROUP BY c.item_id",
                 (start, end)):
             net[item_id] = net.get(item_id, 0) + qty
     for item_id, qty in con.execute(

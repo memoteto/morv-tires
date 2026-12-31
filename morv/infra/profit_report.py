@@ -90,14 +90,14 @@ def collect(con: sqlite3.Connection, start: str, end: str, group: str) -> dict[t
         # Added units and their cost both carry the correction's own date (a reversal subtracts on its date), so a
         # later correction never changes a report for a period that was already read.
         for raw, qty in con.execute(
-                f"SELECT {key_sale}, sum(CASE c.kind WHEN 'correction' THEN c.qty ELSE -c.qty END) "
-                f"FROM quantity_corrections c JOIN sale_lines sl ON sl.id = c.sale_line_id "
+                f"SELECT {key_sale}, sum(CASE WHEN (c.kind = 'correction') = (c.direction = 'increase') "
+                f"THEN c.qty ELSE -c.qty END) FROM quantity_corrections c JOIN sale_lines sl ON sl.id = c.sale_line_id "
                 f"JOIN sales s ON s.id = sl.sale_id WHERE c.posting_date BETWEEN ? AND ? GROUP BY {key_sale}",
                 (start, end)):
             slot(raw).qty += qty
         for raw, cost in con.execute(
-                f"SELECT {key_sale}, sum(CASE c.kind WHEN 'correction' THEN c.amount ELSE -c.amount END) "
-                f"FROM quantity_corrections c JOIN sale_lines sl ON sl.id = c.sale_line_id "
+                f"SELECT {key_sale}, sum(CASE WHEN (c.kind = 'correction') = (c.direction = 'increase') "
+                f"THEN c.amount ELSE -c.amount END) FROM quantity_corrections c JOIN sale_lines sl ON sl.id = c.sale_line_id "
                 f"JOIN sales s ON s.id = sl.sale_id WHERE c.posting_date BETWEEN ? AND ? GROUP BY {key_sale}",
                 (start, end)):
             slot(raw).cost += cost

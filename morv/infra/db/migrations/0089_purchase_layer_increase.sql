@@ -31,6 +31,7 @@ INSERT INTO cost_layers_new (id, item_id, purchase_line_id, adjustment_line_id, 
 DROP TABLE cost_layers;
 ALTER TABLE cost_layers_new RENAME TO cost_layers;
 CREATE INDEX cost_layers_open ON cost_layers(item_id, id) WHERE qty_remaining > 0;
+CREATE INDEX cost_layers_item ON cost_layers(item_id);
 CREATE TRIGGER cost_layers_fixed BEFORE UPDATE OF item_id, purchase_line_id, adjustment_line_id, opening_line_id,
   received_date, qty_received, cost_total ON cost_layers BEGIN SELECT RAISE(ABORT, 'طبقة تكلفة: بياناتها ثابتة'); END;
 CREATE TRIGGER cost_layers_no_delete BEFORE DELETE ON cost_layers BEGIN SELECT RAISE(ABORT, 'طبقة تكلفة: الحذف ممنوع'); END;
