@@ -83,7 +83,7 @@ class SaleQuantityCorrectionDialog(Modal):
         self._row(field("سبب التصحيح *", self.reason), field("مرجع داعم (اختياري)", self.reference), stretch=(2, 1))
         self.save_btn = self.add_footer("اعتماد التصحيح", self.save, "إلغاء")
         self.line.currentIndexChanged.connect(self.load_candidates)
-        self.qty.valueChanged.connect(lambda _v: self.refresh())
+        self.qty.valueChanged.connect(lambda _v: self.refresh(keep_day=True))
         self.adjustment.currentIndexChanged.connect(lambda _i: self.refresh())
         self.advanced.toggled.connect(self._toggle_advanced)
         self.load_candidates()
@@ -101,11 +101,11 @@ class SaleQuantityCorrectionDialog(Modal):
         return self.line.currentData()
 
     def linked(self) -> bool:
-        return self.advanced.isChecked() and self.adjustment.currentData() is not None
+        return self.adjustment.currentData() is not None
 
     def _toggle_advanced(self, shown: bool) -> None:
         self.adjustment_row.setVisible(shown and self.adjustment.count() > 0)
-        self.refresh()
+        self.refresh(keep_day=True)
 
     def load_candidates(self) -> None:
         line_id = self.line_id()
@@ -150,6 +150,7 @@ class SaleQuantityCorrectionDialog(Modal):
             self.notice.show_message("لا أصناف مخزّنة قابلة للتصحيح في هذه الفاتورة")
             return
         self._show(self.current, ltr(str(corrections.effective_sale_qty(self.session.con, self.line_id()))))
+        self.qty.setEnabled(not self.linked())
         if self.linked():
             self._refresh_linked(keep_day)
         else:
@@ -166,6 +167,7 @@ class SaleQuantityCorrectionDialog(Modal):
                 _set_posting_range(self.posting, self.sale.sale_date)
         try:
             p = corrections.preview_direct(self.session.con, self.line_id(), target_qty, self.posting_day())
+            self.dot_widget.setVisible(self.advanced.isChecked() and p.direction == "increase" and p.item_kind == "tire")
             # The pick covers the whole delta, known only once the fresh preview above resolves it; a second,
             # pick-aware preview both validates the pick and carries its cost (unaffected) into what is shown.
             if p.direction == "increase" and self._pick_lot_id is not None:
@@ -176,7 +178,6 @@ class SaleQuantityCorrectionDialog(Modal):
             return
         self.notice.show_message("", "success")
         self._preview = p
-        self.dot_widget.setVisible(self.advanced.isChecked() and p.direction == "increase" and p.item_kind == "tire")
         self._show(self.direction, "زيادة" if p.direction == "increase" else "نقص")
         self._show(self.impact, ltr(fmt(p.net_cogs)))
         self._show_entry(p.entry_lines, p.posting_date)
@@ -260,7 +261,14 @@ class SaleQuantityCorrectionDialog(Modal):
         if p.period_differs and not self.period_confirm.isChecked():
             self.show_missing(self.period_confirm, "أكّد أثر القيد على الفترة المحاسبية")
             return
+        if self.linked():
+            effect = f"ربط التسوية {ltr(p.adjustment_number)} دون حركة مخزون جديدة"
+        elif p.direction == "increase":
+            effect = f"صرف {ltr(str(p.qty))} من المخزون"
+        else:
+            effect = f"إعادة {ltr(str(p.qty))} إلى المخزون"
         if not ask(self, "تأكيد تصحيح الكمية",
+                   f"{effect}. "
                   f"أثر تكلفة المبيعات {ltr(fmt(p.amount if self.linked() else p.net_cogs))}. "
                   "لا يمكن تعديل المستند بعد ترحيله (يُعكس بمستند عكسي). متابعة؟"):
             return

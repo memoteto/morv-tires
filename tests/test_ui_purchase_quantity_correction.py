@@ -13,6 +13,14 @@ from tests.qt_app import get_app, own_widget, require_qt
 
 @require_qt()
 class PurchaseQuantityCorrectionUiTest(unittest.TestCase):
+    def test_review_quantity_edit_preserves_posting_date(self):
+        from morv.ui.purchase_quantity_correction_dialog import PurchaseQuantityCorrectionDialog
+        dlg = own_widget(self, PurchaseQuantityCorrectionDialog(self.session, self.invoice()))
+        dlg.posting.setText("2026-11-14")
+        dlg.qty.setValue(12)
+        self.assertEqual(dlg.posting.text(), "2026-11-14")
+        self.assertEqual(dlg._preview.posting_date, "2026-11-14")
+
     def setUp(self):
         from morv.infra import purchase_view, purchasing, quantity_corrections, users
         from morv.infra.db.bootstrap import open_main_db

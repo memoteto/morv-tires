@@ -52,7 +52,7 @@ class PurchaseQuantityCorrectionDialog(Modal):
         self._row(field("سبب التصحيح *", self.reason), field("مرجع داعم (اختياري)", self.reference), stretch=(2, 1))
         self.save_btn = self.add_footer("اعتماد التصحيح", self.save, "إلغاء")
         self.line.currentIndexChanged.connect(self.load_line)
-        self.qty.valueChanged.connect(lambda _v: self.refresh())
+        self.qty.valueChanged.connect(lambda _v: self.refresh(keep_day=True))
         self.load_line()
 
     def _row(self, *widgets, stretch=(1, 1)) -> None:

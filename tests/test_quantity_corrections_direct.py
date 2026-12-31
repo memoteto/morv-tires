@@ -355,6 +355,47 @@ class DirectSaleDecreaseTest(DirectBase):
 
 
 class PurchaseLayerCorrectionTest(DirectBase):
+    def test_review_cost_must_cover_every_unit_even_after_partial_issue(self):
+        item = self.item("SPLIT")
+        line = self.purchase_line_for(self.buy(item, 1, 100, "2024", self.key()))
+        for qty in (101, 200, 201):
+            with self.assertRaisesRegex(sqc.CorrectionError, "قرش"):
+                sqc.preview_purchase(self.con, line, qty)
+            with self.assertRaisesRegex(sqc.CorrectionError, "قرش"):
+                self.correct_purchase(line, qty, expected_cost_total=100, expected_recorded_qty=1)
+        self.assertEqual(self.effective_purchase_qty(line), 1)
+        self.correct_purchase(line, 100, posting_date=self.DAY)
+        self.sell(item, 99)
+        self.assertEqual(self.layer_of(line), (1, 1, 100, 1))
+
+    def test_review_reports_use_invoice_units_as_of_the_range_end(self):
+        from morv.infra import reports, purchase_report
+        line = self.purchase_line_for(self.layers[0])
+        posted = self.correct_purchase(line, 6, posting_date="2026-11-10")
+        self.undo_purchase(posted, posting_date="2026-11-12")
+        for day, qty in (("09", 6), ("10", 8), ("11", 8), ("12", 6)):
+            start, end = "2026-11-01", "2026-11-" + day
+            row = next(r for kind, r in reports.purchases(self.con, start, end).rows if kind == "line")
+            self.assertEqual(row[2:], (str(qty), 740000, (740000 + qty // 2) // qty))
+            for group in ("supplier", "item", "brand"):
+                prices = purchase_report.item_prices(self.con, start, end, group)
+                self.assertEqual(list(prices.values()), [(qty, 740000, 740000)])
+
+    def test_review_item_card_tracks_both_sources_and_reversals(self):
+        from morv.infra import reports
+        def check(posted, label):
+            rows = reports.item_card(self.con, str(self.tire), "2026-01-01", "2099-12-31").rows
+            self.assertEqual(rows[-2][1][1], label)
+            self.assertEqual(rows[-2][1][3], posted.number)
+        buy = self.correct_purchase(self.purchase_line_for(self.layers[0]), 5)
+        check(buy, "تصحيح كمية شراء (زيادة)")
+        check(self.undo_purchase(buy), "عكس تصحيح كمية شراء (زيادة)")
+        _, line = self.sell(self.tire, 2, day=sqc._today())
+        for direction, name in (("increase", "زيادة"), ("decrease", "نقص")):
+            posted = self.direct(line, direction, 1)
+            check(posted, f"تصحيح كمية بيع ({name})")
+            check(self.undo_direct(posted), f"عكس تصحيح كمية بيع ({name})")
+
     def test_increases_an_untouched_layer_same_cost_total_and_reverses(self):
         # qty_received/cost_total stay the immutable received facts; only the running qty_remaining grows,
         # and only through this audited path (migration 0089 relaxed the upper-bound CHECK for exactly this).

@@ -641,7 +641,8 @@ SOURCE_TEXT = {"sale": "بيع", "old_goods_sale": "بيع قديم", "sale_retu
                "customer_receipt": "سند قبض",
                "interest_recognition": "فوائد تقسيط", "interest_recognition_reversal": "عكس فوائد تقسيط", "opening_balance": "رصيد افتتاحي", "stock_adjustment": "تسوية جرد",
                "customer_deposit": "عربون عميل", "purchase_return": "مرتجع مورد", "profit_distribution": "توزيع أرباح",
-               "stock_issue": "صرف مخزون", "sale_quantity_correction": "تصحيح كمية بيع"}
+               "stock_issue": "صرف مخزون", "quantity_correction": "تصحيح كمية بيع",
+               "sale_quantity_correction": "تصحيح كمية بيع"}
 
 
 def _journal_groups(con, start: str, end: str):
@@ -1164,12 +1165,13 @@ def purchases(con, start: str, end: str, group: str = "supplier", compare: bool 
     for sid, code, name, qty, amount, deductible in con.execute(
             # Gross payable includes the allocated freight/discount and any additive VAT.
             # Acquisition cost excludes only the saved deductible input VAT.
-            "SELECT s.id, i.code, i.name, sum(pl.qty), "
+            f"SELECT s.id, i.code, i.name, sum({purchase_report.invoice_units_sql(con)}), "
             "sum(pl.net_total + CASE WHEN p.prices_tax_inclusive=0 THEN pl.tax_amount ELSE 0 END), "
             "sum(pl.deductible_tax_amount) FROM purchase_invoices p "
             "JOIN journal_entries e ON e.id = p.journal_entry_id JOIN suppliers s ON s.id = p.supplier_id "
             "JOIN purchase_lines pl ON pl.invoice_id = p.id JOIN items i ON i.id = pl.item_id "
-            "WHERE e.entry_date BETWEEN ? AND ? GROUP BY s.id, i.id ORDER BY i.code", (start, end)):
+            "WHERE e.entry_date BETWEEN :start AND :end GROUP BY s.id, i.id ORDER BY i.code",
+            {"start": start, "end": end}):
         suppliers_rows.setdefault(sid, [labels[sid], []])[1].append((code, name, qty, amount, amount - deductible))
     rows, grand = [], 0
     for sname, items in sorted(suppliers_rows.values(), key=lambda v: v[0]):
@@ -1339,8 +1341,7 @@ def supplier_aging(con, end: str, *, due_only: bool = False) -> Table:
 
 ITEM_CARD_LABELS = {"receipt": "استلام شراء", "issue": "صرف", "return": "مرتجع بيع", "restock": "عكس مرتجع مورد",
                     "adjust_in": "زيادة جرد", "adjust_out": "عجز جرد", "opening_in": "رصيد افتتاحي",
-                    "opening_out": "عكس رصيد افتتاحي", "correction_in": "تصحيح كمية شراء (زيادة)",
-                    "correction_out": "تصحيح كمية شراء (نقص)"}
+                    "opening_out": "عكس رصيد افتتاحي"}
 
 
 def item_card(con, item_id: str, start: str, end: str) -> Table:
@@ -1358,20 +1359,31 @@ def item_card(con, item_id: str, start: str, end: str) -> Table:
     rows = [("head", ("", "رصيد أول الفترة", "", "", str(opening), ""))]
     running = opening
     later = lot_dot.LaterCorrections(con)
-    for at, kind, qty, ref, dot, src_type, src_no, pr_no in con.execute(
+    from morv.infra import inventory
+    fields, join = "NULL, NULL, NULL, NULL", ""
+    if inventory.has_column(con, "stock_movements", "correction_id"):
+        fields = "qc.number, qc.kind, qc.doc_type, qc.direction"
+        join = ("LEFT JOIN quantity_corrections qc ON qc.id = coalesce(m.correction_id, "
+                "CASE WHEN si.source_type='quantity_correction' THEN si.source_id END) ")
+    for at, kind, qty, ref, dot, src_type, src_no, pr_no, number, action, doc, direction in con.execute(
             "SELECT m.at, m.kind, m.qty, l.ref_no, coalesce(l.dot, ''), si.source_type, "
-            "coalesce(s.number, ''), coalesce(prt.number, '') FROM stock_movements m "
+            f"coalesce(s.number, ''), coalesce(prt.number, ''), {fields} FROM stock_movements m "
             "JOIN stock_lots l ON l.id = m.lot_id LEFT JOIN stock_issues si ON si.id = m.issue_id "
             "LEFT JOIN sales s ON si.source_type = 'sale' AND s.id = si.source_id "
             "LEFT JOIN purchase_return_lines prl ON prl.id = m.purchase_return_line_id "
             "LEFT JOIN purchase_returns prt ON prt.id = prl.return_id "
-            "WHERE m.item_id = ? AND date(m.at) BETWEEN ? AND ? ORDER BY m.at, m.id", (item[0], start, end)):
+            f"{join}WHERE m.item_id = ? AND date(m.at) BETWEEN ? AND ? ORDER BY m.at, m.id", (item[0], start, end)):
         running += qty
-        if kind == "issue" and src_type == "purchase_return":
+        if number:
+            prefix = "عكس " if action == "reversal" else ""
+            source = "بيع" if doc == "sale" else "شراء"
+            change = "زيادة" if direction == "increase" else "نقص"
+            label = f"{prefix}تصحيح كمية {source} ({change})"
+        elif kind == "issue" and src_type == "purchase_return":
             label = "مرتجع للمورد"
         else:
             label = ITEM_CARD_LABELS[kind]
-        rows.append(("line", (at[:10], label, f"{ref}" + (f" · DOT {dot}{later.note(ref, at)}" if dot else ""), src_no or pr_no,
+        rows.append(("line", (at[:10], label, f"{ref}" + (f" · DOT {dot}{later.note(ref, at)}" if dot else ""), number or src_no or pr_no,
                               str(qty), str(running))))
     closing = running
     rows.append(("grand", ("", "رصيد آخر الفترة", "", "", str(closing), "")))

@@ -902,6 +902,9 @@ def preview_purchase(con: sqlite3.Connection, purchase_line_id: int, new_qty: in
     if not layer:
         raise CorrectionError("لا طبقة تكلفة لهذا الصنف")
     layer_id, cost_total, _writedown_remaining = layer
+    # An issue must leave at least one piastre per remaining unit, even after rounding.
+    if new_qty > cost_total:
+        raise CorrectionError("لا يمكن توزيع التكلفة على الكمية الجديدة بأقل من قرش لكل وحدة")
     if con.execute("SELECT 1 FROM active_quantity_corrections WHERE doc_type='purchase' AND cost_layer_id=?",
                    (layer_id,)).fetchone():
         raise CorrectionError("صنف الشراء مرتبط بتصحيح فعّال آخر")

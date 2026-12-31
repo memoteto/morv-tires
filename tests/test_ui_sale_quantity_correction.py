@@ -13,6 +13,47 @@ from tests.test_ui_pos_customer_lookup import PosFixture
 
 @require_qt()
 class SaleQuantityCorrectionUiTest(PosFixture):
+    def test_review_fold_preserves_link_and_day_without_another_issue(self):
+        from morv.ui.sale_quantity_correction_dialog import SaleQuantityCorrectionDialog
+        self.shortage()
+        dlg = own_widget(self, SaleQuantityCorrectionDialog(self.session, sale_view.get_sale(self.con, self.sale.id)))
+        dlg.advanced.setChecked(True)
+        dlg.adjustment.setCurrentIndex(1)
+        dlg.posting.setText("2026-11-12")
+        dlg.advanced.setChecked(False)
+        self.assertTrue(dlg.linked())
+        self.assertEqual(dlg.posting.text(), "2026-11-12")
+        self.assertFalse(dlg.qty.isEnabled())
+        dlg.reason.setText("تسوية موجودة")
+        dlg.confirm.setChecked(True)
+        with mock.patch("morv.ui.sale_quantity_correction_dialog.ask", return_value=True) as ask:
+            dlg.save()
+        self.assertIn("دون حركة مخزون", ask.call_args.args[2])
+        self.assertEqual(self.con.execute("SELECT path, posting_date FROM quantity_corrections").fetchone(),
+                         ("adjustment_link", "2026-11-12"))
+        self.assertEqual(self.con.execute("SELECT count(*) FROM stock_issues").fetchone()[0], 1)
+
+    def test_review_recover_from_a_short_dot_lot(self):
+        from morv.ui.sale_quantity_correction_dialog import SaleQuantityCorrectionDialog
+        sup = self.con.execute("SELECT id FROM suppliers").fetchone()[0]
+        purchasing.post_invoice(self.con, self.session.user, request_key="ui-extra-lot", supplier_id=sup,
+                                supplier_invoice_no="S-2", invoice_date="2026-11-01",
+                                lines=[purchasing.PurchaseLine(self.item, 1, 110000, "2124")])
+        lot = self.con.execute("SELECT id FROM stock_lots WHERE dot='2124'").fetchone()[0]
+        dlg = own_widget(self, SaleQuantityCorrectionDialog(self.session, sale_view.get_sale(self.con, self.sale.id)))
+        dlg.advanced.setChecked(True)
+        dlg.qty.setValue(3)
+        with mock.patch("morv.ui.sale_quantity_correction_dialog.dot_pick_dialog.pick_lot",
+                        side_effect=[(lot, "اختيار دفعة"), (None, None)]):
+            dlg._pick_dot()
+            self.assertFalse(dlg.save_btn.isEnabled())
+            self.assertFalse(dlg.dot_widget.isHidden())
+            dlg._pick_dot()
+        self.assertTrue(dlg.save_btn.isEnabled())
+        dlg.posting.setText("2026-11-13")
+        dlg.qty.setValue(2)
+        self.assertEqual(dlg.posting.text(), "2026-11-13")
+
     def setUp(self):
         super().setUp()
         con, admin = self.con, self.session.user
