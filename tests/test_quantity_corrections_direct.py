@@ -1,6 +1,6 @@
 """Direct sale and purchase-layer quantity correction paths, independent of the adjustment_link path."""
 from morv.core.sales_rules import Payment
-from morv.infra import purchasing, quantity_corrections as sqc, sales, users
+from morv.infra import inventory, purchasing, quantity_corrections as sqc, sales, users
 from morv.infra.purchasing import PurchaseLine
 from morv.infra.sales import SaleLineIn
 from tests.nrv_helpers import NrvBase
@@ -231,6 +231,20 @@ class PurchaseLayerCorrectionTest(DirectBase):
         self.assertEqual(self.effective_purchase_qty(pl), 10)
         self.assertEqual(self.layer_of(pl), (10, 10, 1000000 * 10, 1000000 * 10))
         self.assertEqual(self.lot(pl), (10, 10, 1000000))
+
+    def test_reconciles_after_increase_reversal_and_a_later_sale_from_the_corrected_batch(self):
+        inv = purchasing.post_invoice(self.con, self.admin, request_key=self.key("buy"), supplier_id=self.sup,
+                                      supplier_invoice_no="S-REC", invoice_date=self.DAY,
+                                      lines=[PurchaseLine(self.tire, 10, 1000000, "2024")])
+        pl = self.con.execute("SELECT id FROM purchase_lines WHERE invoice_id=?", (inv.id,)).fetchone()[0]
+        posted = self.correct_purchase(pl, 11)
+        self.assertEqual(inventory.reconcile(self.con), [])
+        self.sell(self.tire, 11, day=self.DAY)                       # draws on the corrected (11-unit) batch
+        self.assertEqual(inventory.reconcile(self.con), [])
+        self.assertEqual(self.effective_purchase_qty(pl), 11)
+        with self.assertRaises(sqc.CorrectionError):                 # layer now consumed; reversal must refuse
+            self.undo_purchase(posted)
+        self.assertEqual(inventory.reconcile(self.con), [])
 
     def test_decreases_an_untouched_layer(self):
         inv = purchasing.post_invoice(self.con, self.admin, request_key=self.key("buy"), supplier_id=self.sup,

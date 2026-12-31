@@ -834,11 +834,17 @@ def post_purchase_correction(con: sqlite3.Connection, by, *, request_key: str, p
         # qty_received/cost_total (cost_layers) and qty_received/purchase_unit_cost (stock_lots) are the posted
         # purchase's own immutable facts and stay untouched; only the still-open running balance moves. The
         # corrected count and unit cost live in purchase_line_quantities / this document, never by rewriting
-        # what was received.
+        # what was received. cost_total stays fixed (no financial entry), so the allocation/movement pair carries
+        # the qty delta at zero cost — a reconcile()-visible record of the change, not a silent balance edit.
         delta = p.qty if p.direction == "increase" else -p.qty
         con.execute("UPDATE cost_layers SET qty_remaining=? WHERE id=?", (p.new_qty, p.cost_layer_id))
-        con.execute("UPDATE stock_lots SET qty_on_hand = qty_on_hand + ? WHERE purchase_line_id=?",
-                   (delta, purchase_line_id))
+        con.execute("INSERT INTO cost_allocations (correction_id, layer_id, qty, cost) VALUES (?,?,?,0)",
+                   (new_id, p.cost_layer_id, -delta))
+        lot_id = con.execute("SELECT id FROM stock_lots WHERE purchase_line_id=?", (purchase_line_id,)).fetchone()[0]
+        con.execute("UPDATE stock_lots SET qty_on_hand = qty_on_hand + ? WHERE id=?", (delta, lot_id))
+        con.execute("INSERT INTO stock_movements (item_id, lot_id, kind, qty, correction_id, user_id) "
+                   "VALUES (?,?,?,?,?,?)",
+                   (p.item_id, lot_id, "correction_in" if delta > 0 else "correction_out", delta, new_id, by.id))
         audit(con, by, "purchase.qty_correct.direct", "purchase_quantity_correction", new_id,
               f"{number} · {p.invoice_number} سطر {p.line_no} · {p.direction} {p.qty} · {fmt(p.cost_total)}")
     return Posted(new_id, number, p.cost_total, False)
@@ -912,11 +918,7 @@ def reverse_purchase_correction(con: sqlite3.Connection, by, *, request_key: str
         day = p.posting_date
         new_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM quantity_corrections").fetchone()[0]
         number = f"PQR-{new_id:06d}"
-        # Restores the layer's running balance to its own immutable received figures; nothing posted is rewritten.
-        con.execute("UPDATE cost_layers SET qty_remaining=? WHERE id=?", (original_qty, layer_id))
-        delta = -qty if direction == "increase" else qty
-        con.execute("UPDATE stock_lots SET qty_on_hand = qty_on_hand + ? WHERE purchase_line_id=?",
-                   (delta, purchase_line_id))
+        # The row must exist before any cost_allocations/stock_movements row below can reference it as correction_id.
         con.execute(
             "INSERT INTO quantity_corrections (id, number, request_key, payload_hash, kind, doc_type, path, "
             "direction, purchase_invoice_id, purchase_line_id, item_id, item_kind, cost_layer_id, qty, amount, "
@@ -924,6 +926,20 @@ def reverse_purchase_correction(con: sqlite3.Connection, by, *, request_key: str
             "VALUES (?,?,?,?,'reversal','purchase','purchase_layer',?,?,?,?,?,?,?,?,?,1,1,?,?,?,?)",
             (new_id, number, key, digest, direction, invoice_id, purchase_line_id, item_id, item_kind, layer_id,
              qty, amount, reason, _today(), day, correction_id, by.id))
+        # Reads the correction's own allocation/movement rows back and inverts them exactly, the same documented
+        # pattern as a direct sale-side reversal; restores the layer and lot to their immutable received figures.
+        con.execute("UPDATE cost_layers SET qty_remaining=? WHERE id=?", (original_qty, layer_id))
+        for alloc_layer_id, alloc_qty, alloc_cost in con.execute(
+                "SELECT layer_id, qty, cost FROM cost_allocations WHERE correction_id=?", (correction_id,)):
+            con.execute("INSERT INTO cost_allocations (correction_id, layer_id, qty, cost) VALUES (?,?,?,?)",
+                       (new_id, alloc_layer_id, -alloc_qty, -alloc_cost))
+        for move_lot_id, move_qty in con.execute(
+                "SELECT lot_id, qty FROM stock_movements WHERE correction_id=?", (correction_id,)):
+            con.execute("UPDATE stock_lots SET qty_on_hand = qty_on_hand + ? WHERE id=?", (-move_qty, move_lot_id))
+            con.execute("INSERT INTO stock_movements (item_id, lot_id, kind, qty, correction_id, user_id) "
+                       "VALUES (?,?,?,?,?,?)",
+                       (item_id, move_lot_id, "correction_in" if -move_qty > 0 else "correction_out",
+                        -move_qty, new_id, by.id))
         audit(con, by, "purchase.qty_correct.direct.reverse", "purchase_quantity_correction", new_id,
               f"{number} عكس {p.number}")
     return Posted(new_id, number, amount, False)
