@@ -954,3 +954,14 @@ def reverse_purchase_correction(con: sqlite3.Connection, by, *, request_key: str
         audit(con, by, "purchase.qty_correct.direct.reverse", "purchase_quantity_correction", new_id,
               f"{number} عكس {p.number}")
     return Posted(new_id, number, amount, False)
+
+
+def purchase_history(con: sqlite3.Connection, invoice_id: int) -> list[tuple]:
+    """(id, number, kind, line_no, qty, amount, path, None, posting_date, reason, reversed) — same shape as history()."""
+    if not available(con):
+        return []
+    return con.execute(
+        "SELECT c.id, c.number, c.kind, l.line_no, c.qty, c.amount, c.path, NULL, c.posting_date, c.reason, "
+        "EXISTS(SELECT 1 FROM quantity_corrections r WHERE r.reverses_id = c.id) FROM quantity_corrections c "
+        "JOIN purchase_lines l ON l.id = c.purchase_line_id WHERE c.purchase_invoice_id=? ORDER BY c.id",
+        (invoice_id,)).fetchall()
