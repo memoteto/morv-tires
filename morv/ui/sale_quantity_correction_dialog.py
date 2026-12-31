@@ -166,7 +166,7 @@ class SaleQuantityReversalDialog(Modal):
                                   "ولا يُحذف التصحيح الأصلي.", plain=True))
         self.pick = QComboBox()
         for c in sale.corrections:
-            if c[2] == "correction" and not c[9]:
+            if c[2] == "correction" and not c[10]:                   # c[10]: already reversed (not c.reason, c[9])
                 self.pick.addItem(f"{ltr(c[1])} · السطر {ltr(str(c[3]))} · {ltr('+' + str(c[4]))}", c[0])
         self.body.addWidget(field("التصحيح", self.pick))
         self.remaining = muted("", plain=True)

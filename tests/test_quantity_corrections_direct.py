@@ -330,10 +330,6 @@ class PurchaseLayerCorrectionTest(DirectBase):
             self.correct_purchase(pl, 8)
 
     def test_refused_without_the_separate_purchase_permission(self):
-        inv = purchasing.post_invoice(self.con, self.admin, request_key=self.key("buy"), supplier_id=self.sup,
-                                      supplier_invoice_no="S-4", invoice_date=self.DAY,
-                                      lines=[PurchaseLine(self.tire, 10, 1000000, "2024")])
-        pl = self.con.execute("SELECT id FROM purchase_lines WHERE invoice_id=?", (inv.id,)).fetchone()[0]
         # self.admin (manager) has every permission; a manager lacking it specifically cannot be built via
         # create_user with role=manager (grants all), so prove the gate the other way: the permission exists
         # and is distinct from the sale one.
