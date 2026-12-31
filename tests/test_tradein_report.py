@@ -8,7 +8,7 @@ from pathlib import Path
 
 from morv.core.old_goods import TradeIn
 from morv.core.sales_rules import Payment
-from morv.infra import items, old_goods, purchasing, reports, sale_returns, sales, tradein_report, users
+from morv.infra import items, old_goods, purchasing, reports, sale_returns, sales, tax_settings, tradein_report, users
 from morv.infra.db.bootstrap import open_main_db
 from morv.infra.purchasing import PurchaseLine
 from morv.infra.sale_returns import ReturnLineIn
@@ -170,6 +170,70 @@ class TradeinReportTest(unittest.TestCase):
             self.assertEqual(len(cells), len(table.headers))
         self.assertEqual(table.rows[-1][1][5], 1000 + -500)   # new item profit column, summed
         self.assertIsNone(table.rows[-1][1][-1])              # compensation never summed into a number
+
+    def test_several_trade_in_rows_on_one_invoice_aggregate_together(self):
+        self.n += 1
+        sale = sales.post_sale(
+            self.con, self.admin, request_key=f"sale-key-{self.n:04d}", customer_id=None, sale_date="2026-11-10",
+            lines=[SaleLineIn(self.acc, 1, 7000)], payments=[Payment("cash", 3000, received=3000)],
+            trade_ins=[TradeIn("battery", "بطارية 1", 1, 2000), TradeIn("battery", "بطارية 2", 1, 2000)])
+        r = self.row(sale.id)
+        self.assertEqual(r.received_value, 4000)             # both rows counted
+        self.assertEqual(r.remaining_value, 4000)             # neither resold yet
+
+    def test_one_trade_in_resold_across_two_separate_documents_on_different_dates(self):
+        self.n += 1
+        sale = sales.post_sale(
+            self.con, self.admin, request_key=f"sale-key-{self.n:04d}", customer_id=None, sale_date="2026-11-10",
+            lines=[SaleLineIn(self.acc, 1, 7000)], payments=[Payment("cash", 3000, received=3000)],
+            trade_ins=[TradeIn("battery", "بطاريتان قديمتان", 2, 4000)])  # 2 units, 2000 book value each
+        trade_in = self.trade_in_id(sale.id)
+        self.n += 1
+        old_goods.sell(self.con, self.admin, request_key=f"resell-{self.n:04d}",
+                       lines=[(trade_in, 1, 1800)], method="cash", sale_date="2026-11-12")  # first unit
+        r = self.row(sale.id, end="2026-11-12")
+        self.assertEqual(r.remaining_value, 2000)              # the second unit's own share, untouched
+        self.assertEqual(r.realized_old_profit, 1800 - 2000)
+        self.n += 1
+        old_goods.sell(self.con, self.admin, request_key=f"resell-{self.n:04d}",
+                       lines=[(trade_in, 1, 2200)], method="cash", sale_date="2026-11-20")  # second unit
+        r = self.row(sale.id, end="2026-11-30")
+        self.assertEqual(r.remaining_value, 0)
+        self.assertEqual(r.realized_old_profit, (1800 - 2000) + (2200 - 2000))
+
+    def test_a_resale_dated_exactly_on_the_reports_own_end_date_is_included(self):
+        sale = self.sell(price=7000, value=2000)
+        self.resell(self.trade_in_id(sale.id), 1800, day="2026-11-30")
+        r = self.row(sale.id, end="2026-11-30")              # the cutoff is <=, not <
+        self.assertEqual(r.remaining_value, 0)
+        self.assertEqual(r.realized_old_profit, 1800 - 2000)
+
+    def test_a_multi_line_old_goods_resale_document_keeps_rounding_within_one_piaster_per_line(self):
+        """Documents a real limit: the per-line net/tax split is a document-level ratio, not a true per-line
+        split, so error can grow by about one piaster per extra line in the same old-goods resale document -
+        it is not capped at "one or two piasters" regardless of line count, as design_decisions.md used to
+        overclaim. Still a single old_goods_sales document, which the only current caller never builds with
+        more than one line, but the underlying API accepts it, so this scenario is reachable."""
+        tax_settings.save(self.con, self.admin, tax_settings.TaxSettings(enabled=True, rate_bp=1400), "تفعيل")
+        self.n += 1
+        sale1 = sales.post_sale(
+            self.con, self.admin, request_key=f"sale-key-{self.n:04d}", customer_id=None, sale_date="2026-11-10",
+            lines=[SaleLineIn(self.acc, 1, 7000)], payments=[Payment("cash", 5000, received=5000)],
+            trade_ins=[TradeIn("battery", "بطارية قديمة", 1, 2000)], prices_tax_inclusive=True)
+        self.n += 1
+        sale2 = sales.post_sale(
+            self.con, self.admin, request_key=f"sale-key-{self.n:04d}", customer_id=None, sale_date="2026-11-10",
+            lines=[SaleLineIn(self.acc, 1, 7000)], payments=[Payment("cash", 5000, received=5000)],
+            trade_ins=[TradeIn("battery", "بطارية قديمة", 1, 2000)], prices_tax_inclusive=True)
+        self.n += 1
+        doc = old_goods.sell(self.con, self.admin, request_key=f"resell-multi-{self.n:04d}",
+                             lines=[(self.trade_in_id(sale1.id), 1, 1000), (self.trade_in_id(sale2.id), 1, 999)],
+                             method="cash", sale_date="2026-11-15")
+        r1, r2 = self.row(sale1.id), self.row(sale2.id)
+        true_net_total = self.con.execute(
+            "SELECT net_total FROM old_goods_sales WHERE id=?", (doc.id,)).fetchone()[0]
+        split_net_sum = (r1.realized_old_profit + 2000) + (r2.realized_old_profit + 2000)  # back out the two nets
+        self.assertLessEqual(abs(split_net_sum - true_net_total), 2)   # drift stays near a piaster per line here
 
     def test_report_is_denied_to_a_user_without_cost_visibility(self):
         clerk = users.create_user(self.con, self.admin, "clerk1", "موظف", "Clerk12345", "cashier")
