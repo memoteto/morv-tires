@@ -674,6 +674,89 @@ def _capture_return_old_goods(win, session, app, out, tag, report, screen_h):
         _settle(app)
 
 
+def _capture_quantity_corrections(win, session, app, out, tag, report, screen_h):
+    """The simplified sale and purchase quantity-correction dialogs, and their reversal dialogs."""
+    from morv.core.sales_rules import Payment
+    from morv.infra import purchasing, quantity_corrections, purchase_view, sale_view, sales, suppliers
+    from morv.infra.sales import SaleLineIn
+    from morv.ui.purchase_quantity_correction_dialog import (
+        PurchaseQuantityCorrectionDialog, PurchaseQuantityReversalDialog)
+    from morv.ui.sale_quantity_correction_dialog import SaleQuantityCorrectionDialog, SaleQuantityReversalDialog
+
+    con = session.con
+    # A fresh item per call (never reused across sizes/themes): sharing one item's FIFO stock across
+    # several correction/sale cycles can make a later call's sale draw on an earlier call's already-
+    # corrected layer, which the backdating guard then (correctly) refuses as it would for real data.
+    code = f"AUDIT-QC-TIRE-{tag}"
+    row = con.execute("SELECT id FROM items WHERE code=?", (code,)).fetchone()
+    if row:
+        item_id = row[0]
+    else:
+        item_id = con.execute(
+            "INSERT INTO items (kind, code, name, name_norm, price_retail, price_wholesale, price_super) "
+            "VALUES ('tire',?,'إطار تدقيق التصحيح','اطار تدقيق التصحيح',300000,280000,260000) "
+            "RETURNING id", (code,)).fetchone()[0]
+    supplier_row = con.execute("SELECT id FROM suppliers ORDER BY id LIMIT 1").fetchone()
+    supplier_id = (supplier_row[0] if supplier_row else
+                  suppliers.create(con, session.user, suppliers.Supplier(None, "مورد تدقيق التصحيح",
+                                                                         "01099997777")).id)
+    purchasing.post_invoice(con, session.user, request_key=f"audit-qc-sale-buy-{tag}",
+                                      supplier_id=supplier_id, supplier_invoice_no=f"AUDIT-QC-SALE-{tag}",
+                                      invoice_date="2026-11-01",
+                                      lines=[purchasing.PurchaseLine(item_id, 5, 10000000, "2424")])
+    sale = sales.post_sale(con, session.user, request_key=f"audit-qc-sale-{tag}", customer_id=None,
+                           lines=[SaleLineIn(item_id, 1, 500000)],
+                           payments=[Payment("cash", 500000, received=500000)], sale_date="2026-11-10")
+    purchase_inv = purchasing.post_invoice(con, session.user, request_key=f"audit-qc-purchase-{tag}",
+                                           supplier_id=supplier_id, supplier_invoice_no=f"AUDIT-QC-PURCHASE-{tag}",
+                                           invoice_date="2026-11-01",
+                                           lines=[purchasing.PurchaseLine(item_id, 10, 10000000, "2424")])
+
+    def sale_correction():
+        dlg = SaleQuantityCorrectionDialog(session, sale_view.get_sale(con, sale.id), win)
+        dlg.qty.setValue(2)
+        return dlg
+
+    def sale_reversal():
+        line_id = sale_view.get_sale(con, sale.id).lines[0].sale_line_id
+        p = quantity_corrections.preview_direct(con, line_id, "increase", 1)
+        quantity_corrections.post_direct_correction(
+            con, session.user, request_key=f"audit-qc-sale-correct-{tag}", sale_line_id=line_id,
+            direction="increase", qty=1, reason="تدقيق بصري", expected_amount=p.amount,
+            expected_effective_before=p.effective_before, posting_date=p.posting_date,
+            period_effect_confirmed=True)
+        return SaleQuantityReversalDialog(session, sale_view.get_sale(con, sale.id), win)
+
+    def purchase_correction():
+        dlg = PurchaseQuantityCorrectionDialog(session, purchase_view.get_invoice(con, purchase_inv.id), win)
+        dlg.qty.setValue(12)
+        return dlg
+
+    def purchase_reversal():
+        line_id = con.execute("SELECT id FROM purchase_lines WHERE invoice_id=?", (purchase_inv.id,)).fetchone()[0]
+        p = quantity_corrections.preview_purchase(con, line_id, 12)
+        quantity_corrections.post_purchase_correction(
+            con, session.user, request_key=f"audit-qc-purchase-correct-{tag}", purchase_line_id=line_id, new_qty=12,
+            reason="تدقيق بصري", expected_cost_total=p.cost_total, expected_recorded_qty=p.recorded_qty,
+            posting_date=p.posting_date, period_effect_confirmed=True)
+        return PurchaseQuantityReversalDialog(session, purchase_view.get_invoice(con, purchase_inv.id), win)
+
+    for slug, make in (("sale_correct", sale_correction), ("sale_reverse", sale_reversal),
+                       ("purchase_correct", purchase_correction), ("purchase_reverse", purchase_reversal)):
+        dlg = make()
+        try:
+            dlg.show()
+            _settle(app)
+            if _clipped_buttons(dlg):
+                raise RuntimeError(f"audit: {slug} dialog has clipped controls")
+            _capture_checked(dlg, app, out, f"dlg_qty_correction_{slug}_{tag}", report, dialog=True,
+                            screen_h=screen_h)
+        finally:
+            dlg.close()
+            dlg.deleteLater()
+            _settle(app)
+
+
 def _capture_purchase_accessory(win, page, session, app, out, tag, report):
     """An accessory in the real purchase invoice: the DOT editor stays hidden."""
     from morv.ui.purchases_page import PurchaseForm
@@ -2429,6 +2512,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                         _capture_sale_print_old_goods(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_return_old_goods(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_reversals(win, session, app, out, f"{w}x{h}_{mode}", report, h)
+                        _capture_quantity_corrections(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_purchase_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_purchase_requests(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_ux_features(win, session, app, out, f"{w}x{h}_{mode}", report, h)

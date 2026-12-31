@@ -103,7 +103,7 @@ def _line(con, sale_line_id: int) -> tuple:
         "coalesce(l.item_name, i.name) FROM sale_lines l JOIN sales s ON s.id = l.sale_id "
         "JOIN items i ON i.id = l.item_id WHERE l.id=?", (sale_line_id,)).fetchone()
     if not row:
-        raise CorrectionError("سطر الفاتورة غير موجود")
+        raise CorrectionError("صنف الفاتورة غير موجود")
     return row
 
 
@@ -113,7 +113,7 @@ def _adjustment_line(con, adjustment_line_id: int) -> tuple:
         "h.journal_entry_id FROM stock_adjustment_lines a JOIN stock_adjustments h ON h.id = a.adjustment_id "
         "WHERE a.id=?", (adjustment_line_id,)).fetchone()
     if not row:
-        raise CorrectionError("سطر تسوية الجرد غير موجود")
+        raise CorrectionError("صنف تسوية الجرد غير موجود")
     return row
 
 
@@ -187,14 +187,14 @@ def preview(con: sqlite3.Connection, sale_line_id: int, adjustment_line_id: int,
     if not cogs:
         raise CorrectionError("الصنف غير مخزّن؛ لا تكلفة لتصنيفها")
     if con.execute("SELECT 1 FROM sale_return_lines WHERE sale_line_id=?", (sale_line_id,)).fetchone():
-        raise CorrectionError("سطر الفاتورة عليه مرتجع؛ لا يُصحَّح بعده")
+        raise CorrectionError("الصنف عليه مرتجع؛ لا يُصحَّح بعده")
     if inventory.has_column(con, "defective_disposal_lines", "sale_line_id") and con.execute(
             "SELECT 1 FROM defective_disposal_lines WHERE sale_line_id=?", (sale_line_id,)).fetchone():
-        raise CorrectionError("السطر بيع من مخزون معيب؛ التصحيح غير مدعوم له")
+        raise CorrectionError("الصنف بيع من مخزون معيب؛ التصحيح غير مدعوم له")
     adj_line, adj_id, adj_item, direction, qty, value, adj_number, adj_date, adj_kind, entry_id = \
         _adjustment_line(con, adjustment_line_id)
     if adj_kind != "adjustment" or direction != "loss":
-        raise CorrectionError("سطر التسوية ليس عجزًا مرحّلًا")
+        raise CorrectionError("صنف التسوية ليس عجزًا مرحّلًا")
     if adj_item != item_id:
         raise CorrectionError("صنف التسوية لا يطابق صنف الفاتورة")
     if adj_date < sale_date:
@@ -202,12 +202,12 @@ def preview(con: sqlite3.Connection, sale_line_id: int, adjustment_line_id: int,
     if _reversed(con, adj_id):
         raise CorrectionError("تسوية الجرد معكوسة؛ لا تُربط بتصحيح")
     if _used_qty(con, adjustment_line_id):
-        raise CorrectionError("سطر التسوية مرتبط بتصحيح فعّال؛ لا يُستعمل مرتين")
+        raise CorrectionError("صنف التسوية مرتبط بتصحيح فعّال؛ لا يُستعمل مرتين")
     _check_locks(con, sale_date, adj_date)
     day = _posting_day(con, posting_date, sale_date, adj_date)
     after = _last_reversal_day(con, sale_line_id, adjustment_line_id)
     if day < after:
-        raise CorrectionError(f"تاريخ الترحيل يسبق آخر عكس مرتبط بالسطر أو التسوية نفسها ({after}); اختر تاريخًا لا يسبقه")
+        raise CorrectionError(f"تاريخ الترحيل يسبق آخر عكس مرتبط بالصنف أو التسوية نفسها ({after}); اختر تاريخًا لا يسبقه")
     released = _released(con, adjustment_line_id)
     amount = value - released
     if amount <= 0:
@@ -249,7 +249,7 @@ def post_correction(con: sqlite3.Connection, by, *, request_key: str, sale_line_
         p = preview(con, sale_line_id, adjustment_line_id, posting_date)
         if (expected_amount, expected_qty, expected_effective_before) != (
                 p.amount, p.qty, p.recorded_qty + p.corrected_before):
-            raise CorrectionError("تغيّرت بيانات السطر أو التسوية أو التكلفة؛ راجع المعاينة ثم أكّد من جديد")
+            raise CorrectionError("تغيّرت بيانات الصنف أو التسوية أو التكلفة؛ راجع المعاينة ثم أكّد من جديد")
         day = p.posting_date
         posting_day.require_period_choice(posting_date, day, (p.sale_date, p.adjustment_date), period_effect_confirmed,
                                           CorrectionError)
@@ -268,7 +268,7 @@ def post_correction(con: sqlite3.Connection, by, *, request_key: str, sale_line_
             (new_id, number, key, digest, p.sale_id, sale_line_id, p.item_id, p.item_kind, p.adjustment_id,
              adjustment_line_id, p.qty, p.amount, p.cogs_account, reason, reference, _today(), day, entry_id, by.id))
         audit(con, by, "sale.qty_correct", "sale_quantity_correction", new_id,
-              f"{number} · {p.sale_number} سطر {p.line_no} · +{p.qty} · {fmt(p.amount)} · {p.adjustment_number}")
+              f"{number} · {p.sale_number} صنف {p.line_no} · +{p.qty} · {fmt(p.amount)} · {p.adjustment_number}")
     return Posted(new_id, number, p.amount, False)
 
 
@@ -309,13 +309,13 @@ def reversal_preview(con: sqlite3.Connection, correction_id: int, posting_date: 
     if con.execute("SELECT 1 FROM quantity_corrections WHERE reverses_id=?", (correction_id,)).fetchone():
         raise CorrectionError("التصحيح معكوس سابقًا")
     if con.execute("SELECT 1 FROM sale_return_lines WHERE sale_line_id=?", (src[3],)).fetchone():
-        raise CorrectionError("سطر البيع عليه مرتجع؛ لا يُعكس التصحيح")
+        raise CorrectionError("الصنف المباع عليه مرتجع؛ لا يُعكس التصحيح")
     # adjustment_link corrections are always 'increase'; reversing removes units, same guard as a direct decrease,
     # against the actual open warranty count, never net_qty.
     item_kind = con.execute("SELECT i.kind FROM sale_lines l JOIN items i ON i.id=l.item_id WHERE l.id=?",
                             (src[3],)).fetchone()[0]
     if item_kind == "battery" and _open_warranties(con, src[3]) > src[10] - src[5]:
-        raise CorrectionError("عكس الزيادة يتعارض مع ضمان مسجّل على وحدات هذا السطر؛ أغلق الضمان الزائد أولًا")
+        raise CorrectionError("عكس الزيادة يتعارض مع ضمان مسجّل على وحدات هذا الصنف؛ أغلق الضمان الزائد أولًا")
     # The sale's or the shortage's month may be closed by now: the mirror entry posts on an open day after the
     # correction, never inside a closed period, so a wrong link is never trapped by a later lock.
     day = _posting_day(con, posting_date, src[12], src[13], src[7])
@@ -351,7 +351,7 @@ def reverse_correction(con: sqlite3.Connection, by, *, request_key: str, correct
         p = reversal_preview(con, correction_id, posting_date)
         if p.effective_after != expected_effective_after:
             raise CorrectionError(f"الكمية المتبقية بعد العكس {p.effective_after} وليست {expected_effective_after}؛ "
-                                  "تغيّرت بيانات السطر، راجع ثم أكّد من جديد")
+                                  "تغيّرت بيانات الصنف، راجع ثم أكّد من جديد")
         posting_day.require_period_choice(posting_date, p.posting_date, (p.original_posting_date,),
                                           period_effect_confirmed, CorrectionError)
         src = con.execute(
@@ -458,7 +458,7 @@ def _original_issue(con, sale_id: int, sale_line_id: int) -> int:
     row = con.execute("SELECT id FROM stock_issues WHERE source_type='sale' AND source_id=? AND source_line_id=?",
                       (sale_id, sale_line_id)).fetchone()
     if not row:
-        raise CorrectionError("لا يوجد صرف مخزون أصلي لهذا السطر")
+        raise CorrectionError("لا يوجد صرف مخزون أصلي لهذا الصنف")
     return row[0]
 
 
@@ -479,10 +479,10 @@ def preview_direct(con: sqlite3.Connection, sale_line_id: int, direction: str, q
     if not cogs:
         raise CorrectionError("الصنف غير مخزّن؛ لا تكلفة لتصنيفها")
     if con.execute("SELECT 1 FROM sale_return_lines WHERE sale_line_id=?", (sale_line_id,)).fetchone():
-        raise CorrectionError("سطر الفاتورة عليه مرتجع؛ لا يُصحَّح بعده")
+        raise CorrectionError("الصنف عليه مرتجع؛ لا يُصحَّح بعده")
     if inventory.has_column(con, "defective_disposal_lines", "sale_line_id") and con.execute(
             "SELECT 1 FROM defective_disposal_lines WHERE sale_line_id=?", (sale_line_id,)).fetchone():
-        raise CorrectionError("السطر بيع من مخزون معيب؛ التصحيح غير مدعوم له")
+        raise CorrectionError("الصنف بيع من مخزون معيب؛ التصحيح غير مدعوم له")
     corrected = con.execute("SELECT added_qty FROM sale_line_quantities WHERE sale_line_id=?",
                             (sale_line_id,)).fetchone()[0]
     _check_locks(con, sale_date)
@@ -510,7 +510,7 @@ def preview_direct(con: sqlite3.Connection, sale_line_id: int, direction: str, q
     # The actual open warranty count, never net_qty (units still with the customer): a customer who never
     # registered a warranty on units they still hold must not be blocked as if one existed.
     if kind == "battery" and _open_warranties(con, sale_line_id) > recorded + corrected - qty:
-        raise CorrectionError("نقص الكمية يتعارض مع ضمان مسجّل على وحدات هذا السطر؛ أغلق الضمان الزائد أولًا")
+        raise CorrectionError("نقص الكمية يتعارض مع ضمان مسجّل على وحدات هذا الصنف؛ أغلق الضمان الزائد أولًا")
     return DirectPreview(sale_id, number, sale_date, line_no, item_id, name, kind, cogs, recorded, corrected,
                          direction, qty, amount, released, issue_id, day)
 
@@ -541,7 +541,7 @@ def post_direct_correction(con: sqlite3.Connection, by, *, request_key: str, sal
             return Posted(old[0], old[1], old[2], True)
         p = preview_direct(con, sale_line_id, direction, qty, posting_date, picks)
         if (expected_amount, expected_effective_before) != (p.amount, p.effective_before):
-            raise CorrectionError("تغيّرت بيانات السطر أو التكلفة؛ راجع المعاينة ثم أكّد من جديد")
+            raise CorrectionError("تغيّرت بيانات الصنف أو التكلفة؛ راجع المعاينة ثم أكّد من جديد")
         day = p.posting_date
         posting_day.require_period_choice(posting_date, day, (p.sale_date,), period_effect_confirmed, CorrectionError)
         new_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM quantity_corrections").fetchone()[0]
@@ -597,7 +597,7 @@ def post_direct_correction(con: sqlite3.Connection, by, *, request_key: str, sal
             for layer_id, q, c, _r, restore in restores:
                 inventory.consume_layer(con, layer_id, -q, -c, -restore.restored, "correction_id", new_id)
         audit(con, by, "sale.qty_correct.direct", "sale_quantity_correction", new_id,
-              f"{number} · {p.sale_number} سطر {p.line_no} · {direction} {qty} · {fmt(amount)}")
+              f"{number} · {p.sale_number} صنف {p.line_no} · {direction} {qty} · {fmt(amount)}")
     return Posted(new_id, number, amount, False)
 
 
@@ -638,14 +638,14 @@ def direct_reversal_preview(con: sqlite3.Connection, correction_id: int,
     if con.execute("SELECT 1 FROM quantity_corrections WHERE reverses_id=?", (correction_id,)).fetchone():
         raise CorrectionError("التصحيح معكوس سابقًا")
     if con.execute("SELECT 1 FROM sale_return_lines WHERE sale_line_id=?", (src[3],)).fetchone():
-        raise CorrectionError("سطر البيع عليه مرتجع؛ لا يُعكس التصحيح")
+        raise CorrectionError("الصنف المباع عليه مرتجع؛ لا يُعكس التصحيح")
     # Reversing an increase removes units from the line the same way a decrease does; guard it the same way,
     # against the actual open warranty count, never net_qty.
     if src[4] == "increase":
         item_kind = con.execute("SELECT i.kind FROM sale_lines l JOIN items i ON i.id=l.item_id WHERE l.id=?",
                                 (src[3],)).fetchone()[0]
         if item_kind == "battery" and _open_warranties(con, src[3]) > src[10] - src[5]:
-            raise CorrectionError("عكس الزيادة يتعارض مع ضمان مسجّل على وحدات هذا السطر؛ أغلق الضمان الزائد أولًا")
+            raise CorrectionError("عكس الزيادة يتعارض مع ضمان مسجّل على وحدات هذا الصنف؛ أغلق الضمان الزائد أولًا")
     day = _posting_day(con, posting_date, src[12], src[7])
     return DirectReversalPreview(correction_id, src[0], src[11], src[8], src[4], src[5], src[6], src[9], src[10],
                                  src[7], day, src[12])
@@ -674,7 +674,7 @@ def reverse_direct_correction(con: sqlite3.Connection, by, *, request_key: str, 
         p = direct_reversal_preview(con, correction_id, posting_date)
         if p.effective_after != expected_effective_after:
             raise CorrectionError(f"الكمية المتبقية بعد العكس {p.effective_after} وليست {expected_effective_after}؛ "
-                                  "تغيّرت بيانات السطر، راجع ثم أكّد من جديد")
+                                  "تغيّرت بيانات الصنف، راجع ثم أكّد من جديد")
         posting_day.require_period_choice(posting_date, p.posting_date, (p.original_posting_date,),
                                           period_effect_confirmed, CorrectionError)
         src = con.execute("SELECT id, number, direction, sale_id, sale_line_id, item_id, item_kind, stock_issue_id, "
@@ -769,7 +769,7 @@ def _purchase_line(con, purchase_line_id: int):
         "JOIN purchase_invoices inv ON inv.id = l.invoice_id JOIN items i ON i.id = l.item_id WHERE l.id=?",
         (purchase_line_id,)).fetchone()
     if not row:
-        raise CorrectionError("سطر فاتورة الشراء غير موجود")
+        raise CorrectionError("صنف فاتورة الشراء غير موجود")
     return row
 
 
@@ -787,13 +787,13 @@ def preview_purchase(con: sqlite3.Connection, purchase_line_id: int, new_qty: in
     layer = con.execute("SELECT id, qty_received, cost_total, qty_remaining, writedown_remaining FROM cost_layers "
                         "WHERE purchase_line_id=?", (purchase_line_id,)).fetchone()
     if not layer:
-        raise CorrectionError("لا طبقة تكلفة لهذا السطر")
+        raise CorrectionError("لا طبقة تكلفة لهذا الصنف")
     layer_id, qty_received, cost_total, qty_remaining, writedown_remaining = layer
     if qty_remaining != qty_received or writedown_remaining:
-        raise CorrectionError("استُهلك جزء من الدفعة أو انخفضت قيمتها؛ لا يُصحَّح سطر شراء بعد استعماله")
+        raise CorrectionError("استُهلك جزء من الدفعة أو انخفضت قيمتها؛ لا يُصحَّح صنف شراء بعد استعماله")
     if con.execute("SELECT 1 FROM active_quantity_corrections WHERE doc_type='purchase' AND cost_layer_id=?",
                    (layer_id,)).fetchone():
-        raise CorrectionError("سطر الشراء مرتبط بتصحيح فعّال آخر")
+        raise CorrectionError("صنف الشراء مرتبط بتصحيح فعّال آخر")
     _check_locks(con, received_date)
     day = _posting_day(con, posting_date, received_date)
     direction = "increase" if new_qty > recorded else "decrease"
@@ -827,7 +827,7 @@ def post_purchase_correction(con: sqlite3.Connection, by, *, request_key: str, p
             return Posted(old[0], old[1], old[2], True)
         p = preview_purchase(con, purchase_line_id, new_qty, posting_date)
         if (expected_cost_total, expected_recorded_qty) != (p.cost_total, p.recorded_qty):
-            raise CorrectionError("تغيّرت بيانات سطر الشراء؛ راجع المعاينة ثم أكّد من جديد")
+            raise CorrectionError("تغيّرت بيانات صنف الشراء؛ راجع المعاينة ثم أكّد من جديد")
         day = p.posting_date
         posting_day.require_period_choice(posting_date, day, (p.received_date,), period_effect_confirmed,
                                           CorrectionError)
@@ -857,7 +857,7 @@ def post_purchase_correction(con: sqlite3.Connection, by, *, request_key: str, p
                    "VALUES (?,?,?,?,?,?)",
                    (p.item_id, lot_id, "correction_in" if delta > 0 else "correction_out", delta, new_id, by.id))
         audit(con, by, "purchase.qty_correct.direct", "purchase_quantity_correction", new_id,
-              f"{number} · {p.invoice_number} سطر {p.line_no} · {p.direction} {p.qty} · {fmt(p.cost_total)}")
+              f"{number} · {p.invoice_number} صنف {p.line_no} · {p.direction} {p.qty} · {fmt(p.cost_total)}")
     return Posted(new_id, number, p.cost_total, False)
 
 

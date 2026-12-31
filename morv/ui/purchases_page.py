@@ -244,7 +244,7 @@ class PurchasesListPage(ListPage):
         if inv.corrections:
             self.summary_section("تصحيحات الكمية", "alert")
             self.summary_table(
-                ["المستند", "السطر", "الكمية", "التاريخ", "الحالة"],
+                ["المستند", "الصنف", "الكمية", "التاريخ", "الحالة"],
                 [(ltr(c[1]), ltr(str(c[3])), ltr(str(c[4])), ltr(c[8]),
                   "عكس" if c[2] == "reversal" else ("معكوس" if c[10] else "فعّال")) for c in inv.corrections])
         specs = []

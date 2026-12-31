@@ -257,7 +257,7 @@ class SaleQuantityReversalDialog(Modal):
         self.pick = QComboBox()
         for c in sale.corrections:
             if c[2] == "correction" and not c[10]:                   # c[10]: already reversed (not c.reason, c[9])
-                self.pick.addItem(f"{ltr(c[1])} · السطر {ltr(str(c[3]))} · {ltr('+' + str(c[4]))}", (c[0], c[6]))
+                self.pick.addItem(f"{ltr(c[1])} · صنف {ltr(str(c[3]))} · {ltr('+' + str(c[4]))}", (c[0], c[6]))
         self.body.addWidget(field("التصحيح", self.pick))
         self.remaining = muted("", plain=True)
         self.body.addWidget(self.remaining)
@@ -313,12 +313,12 @@ class SaleQuantityReversalDialog(Modal):
             return
         self.notice.show_message("", "success")
         self._preview = p
-        self.remaining.setText(f"الكمية الفعلية للسطر الآن {ltr(str(p.effective_now))}؛ بعد العكس "
+        self.remaining.setText(f"الكمية الفعلية لهذا الصنف الآن {ltr(str(p.effective_now))}؛ بعد العكس "
                                f"{ltr(str(p.effective_after))}.")
         if path == "direct":
-            self.confirm.setText(f"أؤكد عكس هذا التصحيح؛ الكمية الفعلية الصحيحة للسطر {ltr(str(p.effective_after))}")
+            self.confirm.setText(f"أؤكد عكس هذا التصحيح؛ الكمية الفعلية الصحيحة لهذا الصنف {ltr(str(p.effective_after))}")
         else:
-            self.confirm.setText(f"أؤكد أن الارتباط كان خاطئًا وأن الكمية الفعلية الصحيحة للسطر "
+            self.confirm.setText(f"أؤكد أن الارتباط كان خاطئًا وأن الكمية الفعلية الصحيحة لهذا الصنف "
                                  f"{ltr(str(p.effective_after))}")
         self.period_confirm.setVisible(p.period_differs)
         if p.period_differs:

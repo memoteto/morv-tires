@@ -157,7 +157,7 @@ class PurchaseQuantityReversalDialog(Modal):
         self.pick = QComboBox()
         for c in invoice.corrections:
             if c[2] == "correction" and not c[10]:
-                self.pick.addItem(f"{ltr(c[1])} · السطر {ltr(str(c[3]))} · {ltr('+' + str(c[4]))}", c[0])
+                self.pick.addItem(f"{ltr(c[1])} · صنف {ltr(str(c[3]))} · {ltr('+' + str(c[4]))}", c[0])
         self.body.addWidget(field("التصحيح", self.pick))
         self.remaining = muted("", plain=True)
         self.body.addWidget(self.remaining)
