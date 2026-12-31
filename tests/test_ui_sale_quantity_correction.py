@@ -4,7 +4,7 @@ from unittest import mock
 from PySide6.QtWidgets import QDialog
 
 from morv.core.sales_rules import Payment
-from morv.infra import purchasing, sale_quantity_corrections, sale_view, sales, stock_adjustments, users
+from morv.infra import purchasing, quantity_corrections, sale_view, sales, stock_adjustments, users
 from morv.infra.sales import SaleLineIn
 from morv.infra.stock_adjustments import AdjustLine
 from tests.qt_app import own_widget, require_qt
@@ -57,18 +57,18 @@ class SaleQuantityCorrectionUiTest(PosFixture):
         self.assertTrue(dlg.save_btn.isEnabled())
         self.assertIn("1,000.00", dlg.cost.findChild(type(dlg.reason)).text())
         dlg.save()
-        self.assertEqual(self.con.execute("SELECT count(*) FROM sale_quantity_corrections").fetchone()[0], 0)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM quantity_corrections").fetchone()[0], 0)
         dlg.reason.setText("الكمية الفعلية إطاران")
         dlg.save()
-        self.assertEqual(self.con.execute("SELECT count(*) FROM sale_quantity_corrections").fetchone()[0], 0)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM quantity_corrections").fetchone()[0], 0)
         dlg.confirm.setChecked(True)
         dlg.period_confirm.setChecked(True)
         with mock.patch("morv.ui.sale_quantity_correction_dialog.ask", return_value=True):
             dlg.save()
         self.assertEqual(dlg.result(), QDialog.DialogCode.Accepted)
-        self.assertEqual(self.con.execute("SELECT count(*) FROM sale_quantity_corrections").fetchone()[0], 1)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM quantity_corrections").fetchone()[0], 1)
         self.assertEqual(sale_view.get_sale(self.con, self.sale.id).lines[0].effective_qty, 2)
-        self.assertTrue(sale_quantity_corrections.available(self.con))
+        self.assertTrue(quantity_corrections.available(self.con))
 
     def test_the_confirmation_resets_when_the_choice_changes_and_the_adjustment_is_shown(self):
         from morv.ui.sale_quantity_correction_dialog import SaleQuantityCorrectionDialog
@@ -94,12 +94,12 @@ class SaleQuantityCorrectionUiTest(PosFixture):
             dlg.save()
         self.assertFalse(dlg.confirm.isChecked())
         self.assertTrue(dlg.save_btn.isEnabled())
-        self.assertEqual(self.con.execute("SELECT count(*) FROM sale_quantity_corrections").fetchone()[0], 0)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM quantity_corrections").fetchone()[0], 0)
 
     def test_the_reversal_dialog_needs_its_own_confirmation_and_shows_the_remaining_quantity(self):
         from morv.ui.sale_quantity_correction_dialog import SaleQuantityReversalDialog
         self.shortage()
-        sale_quantity_corrections.post_correction(
+        quantity_corrections.post_correction(
             self.con, self.session.user, request_key="ui-sqc-00001", sale_line_id=self._line(), reason="سبب",
             adjustment_line_id=self.con.execute("SELECT id FROM stock_adjustment_lines").fetchone()[0],
             confirmed_same_sale=True, expected_amount=100000, expected_qty=1, expected_effective_before=1,
@@ -109,14 +109,14 @@ class SaleQuantityCorrectionUiTest(PosFixture):
         self.assertIn("1", dlg.remaining.text())
         dlg.reason.setText("ارتباط خاطئ")
         dlg.save()
-        self.assertEqual(self.con.execute("SELECT count(*) FROM sale_quantity_corrections").fetchone()[0], 1)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM quantity_corrections").fetchone()[0], 1)
         dlg.confirm.setChecked(True)
         dlg.refresh()
         self.assertFalse(dlg.confirm.isChecked())
         dlg.confirm.setChecked(True)
         with mock.patch("morv.ui.sale_quantity_correction_dialog.ask", return_value=True):
             dlg.save()
-        self.assertEqual(self.con.execute("SELECT count(*) FROM sale_quantity_corrections").fetchone()[0], 2)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM quantity_corrections").fetchone()[0], 2)
 
     def test_a_period_effect_needs_its_own_confirmation_and_the_reversal_follows_the_remaining_quantity(self):
         from morv.ui.sale_quantity_correction_dialog import SaleQuantityCorrectionDialog, SaleQuantityReversalDialog
@@ -130,11 +130,11 @@ class SaleQuantityCorrectionUiTest(PosFixture):
         with mock.patch("morv.ui.sale_quantity_correction_dialog.ask", return_value=True) as asked:
             dlg.save()
         asked.assert_not_called()
-        self.assertEqual(self.con.execute("SELECT count(*) FROM sale_quantity_corrections").fetchone()[0], 0)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM quantity_corrections").fetchone()[0], 0)
         dlg.period_confirm.setChecked(True)
         with mock.patch("morv.ui.sale_quantity_correction_dialog.ask", return_value=True):
             dlg.save()
-        self.assertEqual(self.con.execute("SELECT count(*) FROM sale_quantity_corrections").fetchone()[0], 1)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM quantity_corrections").fetchone()[0], 1)
         rev = own_widget(self, SaleQuantityReversalDialog(self.session, sale_view.get_sale(self.con, self.sale.id)))
         rev.show()
         self.assertIn("1", rev.confirm.text())                      # the confirmation names the remaining quantity
@@ -192,5 +192,5 @@ class SaleQuantityCorrectionUiTest(PosFixture):
         dlg.period_confirm.setChecked(True)
         with mock.patch("morv.ui.sale_quantity_correction_dialog.ask", return_value=True):
             dlg.save()
-        posted = self.con.execute("SELECT posting_date FROM sale_quantity_corrections").fetchone()[0]
+        posted = self.con.execute("SELECT posting_date FROM quantity_corrections").fetchone()[0]
         self.assertEqual(posted, date.today().isoformat())
