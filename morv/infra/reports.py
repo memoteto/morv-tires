@@ -642,7 +642,8 @@ SOURCE_TEXT = {"sale": "بيع", "old_goods_sale": "بيع قديم", "sale_retu
                "interest_recognition": "فوائد تقسيط", "interest_recognition_reversal": "عكس فوائد تقسيط", "opening_balance": "رصيد افتتاحي", "stock_adjustment": "تسوية جرد",
                "customer_deposit": "عربون عميل", "purchase_return": "مرتجع مورد", "profit_distribution": "توزيع أرباح",
                "stock_issue": "صرف مخزون", "quantity_correction": "تصحيح كمية بيع",
-               "sale_quantity_correction": "تصحيح كمية بيع"}
+               "sale_quantity_correction": "تصحيح كمية بيع",
+               "expense_reclassification": "إعادة تصنيف مصروف"}
 
 
 def _journal_groups(con, start: str, end: str):

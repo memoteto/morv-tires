@@ -820,6 +820,10 @@ def reverse_movement(con: sqlite3.Connection, by, *, request_key: str, movement_
             raise TreasuryError("لا يُعكس مستند عكسي")
         if con.execute("SELECT 1 FROM treasury_movements WHERE reverses_id=?", (movement_id,)).fetchone():
             raise TreasuryError("الحركة معكوسة من قبل")
+        if con.execute("SELECT 1 FROM sqlite_master WHERE name='active_expense_reclassifications'").fetchone() and \
+                con.execute("SELECT 1 FROM active_expense_reclassifications WHERE movement_id=?",
+                            (movement_id,)).fetchone():
+            raise TreasuryError("المصروف معاد تصنيفه؛ اعكس إعادة التصنيف أولًا ثم اعكس الحركة")
         day = date.today().isoformat()
         _require_funded(con, by, src[3], day, src[2])
         new_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM treasury_movements").fetchone()[0]

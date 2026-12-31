@@ -41,6 +41,7 @@ class AuditModel(QAbstractTableModel):
         "draft.create": "حفظ مسودة", "draft.delete": "حذف مسودة", "warranty.record": "تسجيل ضمان بطارية",
         "warranty.close": "إغلاق ضمان بمرتجع",
         "stock.adjust": "تسوية مخزون", "stock.adjust.reverse": "عكس تسوية مخزون",
+        "expense.reclassify": "إعادة تصنيف مصروف", "expense.reclassify.reverse": "عكس إعادة تصنيف مصروف",
         "sale.qty_correct": "تصحيح كمية بيع", "sale.qty_correct.reverse": "عكس تصحيح كمية بيع",
         "sale.qty_correct.direct": "تصحيح كمية بيع مباشر", "sale.qty_correct.direct.reverse": "عكس تصحيح كمية بيع مباشر",
         "purchase.qty_correct.direct": "تصحيح كمية شراء", "purchase.qty_correct.direct.reverse": "عكس تصحيح كمية شراء",
