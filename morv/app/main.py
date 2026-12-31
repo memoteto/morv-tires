@@ -396,6 +396,7 @@ def _run(argv, license_gate) -> int:
         win.health_timer.stop()
         win.hide()
         state["eir"].stop()
+        workers.wait_all()
         state["con"].close()
         try:
             backup.restore_file(paths.db_path(), path, secret=secret, dek=dek, license_gate=license_gate,
@@ -431,16 +432,21 @@ def _run(argv, license_gate) -> int:
         win.health_timer.stop()
         # Qt quits when the last window closes; that quit would reject the login dialog shown next.
         app.setQuitOnLastWindowClosed(False)
-        try:
-            win.close()
-        finally:       # a failing closing backup must still lead back to the login screen
-            QTimer.singleShot(0, lambda: back_to_login(win))
+        if not win.close():
+            state["window"] = win
+            app.setQuitOnLastWindowClosed(True)
+            win.health_timer.start()
+            state["eir"].start()
+            return
+        QTimer.singleShot(0, lambda: back_to_login(win))
 
     def release_window(window) -> None:
         """Destroy a window after its backup thread ended; Qt aborts on a running child thread."""
-        runner = state.pop("runner", None)
-        if runner is not None and isValid(runner) and not runner.wait(30_000):
-            log.warning("نسخة البدء ما زالت تعمل عند إغلاق النافذة")
+        runner = state.get("runner")
+        if runner is not None and isValid(runner):
+            # Normal closes were gated by closeEvent. A direct app.quit() can bypass it.
+            runner.wait()
+        state.pop("runner", None)
         if not backup_job.stop_all_background(30):        # Told to stop; it ends at its next safe point
             log.warning("النسخة التلقائية ما زالت تعمل عند إغلاق النافذة")
         workers.wait_all()
@@ -510,19 +516,19 @@ def _run(argv, license_gate) -> int:
         return True
 
     def _scheduled(window, session) -> None:
-        if state["window"] is not window:       # logged out before the first scheduled backup
+        if state["window"] is not window or window._closing or state.get("restoring"):
             return
         from morv.ui.backup_runner import BackupRunner
         runner = BackupRunner(session.user.username, window, license_gate=license_gate)
-        state["runner"] = runner
+        state["runner"] = window.startup_backup = runner
         runner.done.connect(lambda lines: _scheduled_done(window, lines))
         runner.start()
 
     def _scheduled_done(window, lines) -> None:
         for line in lines:
             log.info("نسخ مجدول: %s", line)
-        if state["window"] is window:
-            window.refresh_health()
+        if state["window"] is window and not window._closing and not state.get("restoring"):
+            window.refresh_backup_views()
 
     code = app.exec() if show_login() else 0
     release_window(state["window"])

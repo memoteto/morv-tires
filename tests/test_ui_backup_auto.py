@@ -199,3 +199,66 @@ class WindowAutoBackupTest(test_ui_phase1._Base):
             w.auto_backup_tick()
         job.assert_called_once()
         w.auto_backup_timer.stop()
+
+
+@require_qt()
+class BackupLifecycleReviewTest(test_ui_phase1._Base):
+    def test_startup_timeout_vetoes_close_and_keeps_the_window_usable(self):
+        from morv.ui import shell
+        self.make_admin()
+        w = own_widget(self, shell.MainWindow(self.session(), self.app))
+        w.show()
+        runner = mock.Mock()
+        runner.wait.return_value = False
+        w.startup_backup = runner
+        with mock.patch.object(shell, "info"), mock.patch.object(shell, "BackupRunner") as closing, \
+                mock.patch.object(shell, "AUTO_STOP_LIMIT_SECONDS", 0):
+            self.assertFalse(w.close())
+            closing.assert_not_called()
+        self.assertTrue(w.isEnabled())
+        self.assertTrue(w.auto_backup_timer.isActive())
+        self.assertFalse(w._closing)
+        runner.wait.return_value = True
+        self.assertTrue(w.close())
+
+    def test_startup_completion_refreshes_open_table_without_losing_selection(self):
+        from morv.ui import shell
+        self.make_admin()
+        w = own_widget(self, shell.MainWindow(self.session(), self.app))
+        backup.create_backup(self.con, "manual")
+        w.open_backup()
+        tab = w.pages["settings"].backup_tab
+        tab.view.setCurrentIndex(tab.model.index(0, 0))
+        selected = tab._selected().path
+        daily = backup.create_backup(self.con, "daily")
+        w.refresh_backup_views()
+        self.assertEqual(tab.model.items[0].path, daily.path)
+        self.assertEqual(tab._selected().path, selected)
+        self.assertIn("قيود", tab.stat_local[2].text())
+
+    def test_periodic_check_and_both_health_views_read_files_off_the_gui_thread(self):
+        import threading
+        from morv.ui import shell, workers
+        from tests.qt_app import wait_until
+        self.make_admin()
+        w = own_widget(self, shell.MainWindow(self.session(), self.app))
+        w.open_backup()
+        w.health_timer.stop()
+        w.auto_backup_timer.stop()
+        backup.create_auto_backup(self.con)
+        gui = threading.get_ident()
+        calls = []
+        original = backup._sha256
+
+        def observe(path):
+            calls.append(threading.get_ident())
+            return original(path)
+
+        with mock.patch.object(workers, "SYNC", False), mock.patch.object(backup, "_sha256", observe):
+            for check in (w.auto_backup_tick, w.refresh_health, w.pages["settings"].backup_tab.refresh):
+                calls.clear()
+                backup._proven.clear()
+                check()
+                self.assertTrue(wait_until(lambda: not workers._LIVE, timeout_ms=15000))
+                self.assertTrue(calls)
+                self.assertNotIn(gui, calls)

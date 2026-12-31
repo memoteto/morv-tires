@@ -73,7 +73,7 @@ def run_if_due(con, username: str | None = None, now: datetime | None = None, ca
             return []                          # Another copy is running; the next tick looks again
         return record_failure(con, str(e), when)
     backup._put_backup_status(con, backup.AUTO_ATTEMPT, when.strftime(_TS))
-    names = {"ops": "بعد 10 عمليات", "time": "بعد 5 دقائق", "baseline": "نقطة البداية بعد التحديث"}
+    names = {"ops": "بعد 10 عمليات ترحيل في دفتر الأستاذ", "time": "بعد 5 دقائق", "baseline": "نقطة البداية بعد التحديث"}
     lines = [f"نسخة تلقائية أثناء العمل ({names[reason]})"]
     lines.extend(f"حُذفت نسخة تلقائية قديمة {p.name}" for p in backup.prune_auto())
     log.info("%s: %s", lines[0], result.path.name)

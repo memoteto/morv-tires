@@ -497,8 +497,14 @@ def create_backup(con: sqlite3.Connection, kind: str = "manual", dest_dir=None, 
     if kind != "safety":
         _put_backup_status(con, "backup.last_ok_at", _now_s())
         if encrypted:                    # A plain copy is no baseline: the position is kept only by a sealed one
-            _put_backup_status(con, AUTO_MARK, mark)
+            _record_verified_position(con, mark)
     return result
+
+
+def _record_verified_position(con, mark: str) -> None:
+    _put_backup_status(con, AUTO_MARK, mark)
+    _put_backup_status(con, AUTO_ERROR, "")
+    _put_backup_status(con, AUTO_ERROR_AT, "")
 
 
 def _work_state(con) -> str:
@@ -571,9 +577,7 @@ def create_auto_backup(con: sqlite3.Connection, username: str | None = None, can
     _remember_whole(result.path, True)                  # Just sealed and read back: the window need not read it again
     _put_backup_status(con, AUTO_LAST, json.dumps(record, ensure_ascii=False))
     _put_backup_status(con, "backup.last_ok_at", record["at"])
-    _put_backup_status(con, AUTO_MARK, mark)
-    _put_backup_status(con, AUTO_ERROR, "")             # A success clears the alert of the failure before it
-    _put_backup_status(con, AUTO_ERROR_AT, "")
+    _record_verified_position(con, mark)
     return result
 
 
@@ -608,7 +612,11 @@ def auto_state(con) -> tuple[str, str]:
     made once per file state and kept, never on every refresh of the window.
     """
     last = auto_last(con)
-    newest = next((b for b in _not_future(list_backups()) if b.kind == AUTO), None)
+    try:
+        copies, _ = _scan(strict=True)
+    except OSError:
+        return "danger", "تعذّر فحص مجلد النسخ الاحتياطية؛ راجع الاتصال بالقرص وصلاحيات المجلد"
+    newest = next((b for b in _not_future(copies) if b.kind == AUTO), None)
     if last is None and newest is None:
         return "none", ""
     if last is not None and not (paths.backups_dir() / last["file"]).is_file():
@@ -623,6 +631,8 @@ def auto_state(con) -> tuple[str, str]:
             whole = _proven_whole(newest.path, lambda: _sha256(newest.path) == last["sha256"])
         else:
             dek = device_dek(con)
+            if dek is None:
+                return "danger", f"تعذّر فحص النسخة التلقائية دون مفتاح الجهاز. {_RELINK_HINT}"
             whole = _proven_whole(newest.path, lambda: _intact(newest, dek))
         if not whole:
             return "danger", f"أحدث نسخة تلقائية {newest.path.name} غير صالحة أو تالفة"
@@ -672,6 +682,7 @@ def export_encrypted_readonly(source, dest_dir, secret: str) -> BackupResult:
 
 def backup_with_secret(con, secret: str, username: str | None = None) -> BackupResult:
     started = _now_s()
+    mark = change_mark(con)
     try:
         result = export_encrypted_readonly(db_path(con), paths.backups_dir(), secret)
     except BackupError as e:
@@ -679,18 +690,21 @@ def backup_with_secret(con, secret: str, username: str | None = None) -> BackupR
         raise
     _record(con, "backup", "manual", started, result, username)
     _put_backup_status(con, "backup.last_ok_at", _now_s())
+    _record_verified_position(con, mark)
     return result
 
 
 # ---------- Listing and retention ----------
 
-def _scan(dest_dir=None) -> tuple[list[BackupInfo], list[Path]]:
+def _scan(dest_dir=None, *, strict=False) -> tuple[list[BackupInfo], list[Path]]:
     """Reads a backup folder once: its dated copies, and files named like one but with no real date."""
     dest = Path(dest_dir) if dest_dir else paths.backups_dir()
     found, odd = [], []
     try:
-        names = sorted(dest.iterdir()) if dest.exists() else []
+        names = sorted(dest.iterdir())
     except OSError:
+        if strict:
+            raise
         return found, odd
     for p in names:
         m = _NAME.match(p.name)
@@ -702,6 +716,8 @@ def _scan(dest_dir=None) -> tuple[list[BackupInfo], list[Path]]:
         except ValueError:                  # Month 13 and the like: never ranked, pruned, renamed or deleted
             odd.append(p)
         except OSError:                     # Gone or unreadable since the listing: left alone
+            if strict and m.group(3) == AUTO:
+                raise
             continue
     found.sort(key=lambda b: (b.at, b.path.name), reverse=True)   # The name carries microseconds: later wins a tie
     return found, odd
@@ -723,7 +739,7 @@ def _not_future(backups: list[BackupInfo]) -> list[BackupInfo]:
 
 def _newest_backup(dest_dir=None) -> BackupInfo | None:
     recent = _not_future(list_backups(dest_dir))
-    return next((b for b in recent if b.kind in ("daily", "manual")), None)
+    return next((b for b in recent if b.kind in ("daily", "manual", AUTO)), None)
 
 
 def newest_restorable(con, dest_dir=None) -> BackupInfo | None:
@@ -732,6 +748,8 @@ def newest_restorable(con, dest_dir=None) -> BackupInfo | None:
     Retention is untouched: this only chooses which copy to hand on (flash copy, restore test).
     """
     dek = device_dek(con)
+    if dek is None:
+        return None
     for b in _not_future(list_backups(dest_dir)):
         if b.kind in ("daily", "manual", AUTO) and b.encrypted and _intact(b, dek):
             return b
@@ -878,6 +896,19 @@ def record_usb_failure(con, username: str | None = None) -> None:
     _record(con, "usb_copy", "manual", _now_s(), BackupResult(False, None, 0, "", _USB_FAILED), username)
 
 
+def usb_content_time(con) -> datetime | None:
+    """The verified source timestamp survives transport in the recorded filename."""
+    row = con.execute("SELECT file_name FROM backup_runs WHERE action='usb_copy' AND status='ok' "
+                      "ORDER BY id DESC LIMIT 1").fetchone()
+    match = _NAME.fullmatch(row[0] or "") if row else None
+    if not match:
+        return None
+    try:
+        return datetime.strptime(match[1] + match[2], "%Y%m%d%H%M%S")
+    except ValueError:
+        return None
+
+
 def off_device_state(con) -> tuple[str, str]:
     """No off-device copy is a standing gap, not a silent default: losing the disk would lose everything."""
     folder = usb_dir(con)
@@ -888,7 +919,10 @@ def off_device_state(con) -> tuple[str, str]:
         return "danger", "لم تُنقل أي نسخة خارج الجهاز بعد"
     if last > datetime.now():
         return "danger", "تاريخ آخر نسخة خارج الجهاز في المستقبل؛ راجع تاريخ الجهاز وساعته"
-    days = (datetime.now() - last).days
+    source = usb_content_time(con)
+    if source and source > datetime.now():
+        return "danger", "تاريخ بيانات نسخة الفلاشة في المستقبل؛ راجع تاريخ الجهاز وساعته"
+    days = (datetime.now() - min(last, source or last)).days
     if days >= OFF_DEVICE_LOST_DAYS:
         return "danger", f"آخر نسخة خارج الجهاز منذ {ltr(str(days))} يومًا"
     if not folder.is_dir():
@@ -900,6 +934,8 @@ def off_device_state(con) -> tuple[str, str]:
         return "warn", _USB_FAILED
     if days >= OFF_DEVICE_STALE_DAYS:
         return "warn", f"آخر نسخة خارج الجهاز منذ {ltr(str(days))} يومًا"
+    if not source:
+        return "warn", "تعذّر تحديد تاريخ بيانات نسخة الفلاشة"
     if same_drive_as_data(folder):
         return "warn", "مجلد النسخ الخارجي على قرص الجهاز نفسه، فيضيع معه"
     return "ok", ""
@@ -1006,6 +1042,7 @@ def copy_to_usb(con, username: str | None = None, *, replace_same_day: bool = Fa
 def _copy_to_usb(con, username: str | None = None, replace_same_day: bool = False) -> BackupResult:
     started = _now_s()
     d = usb_dir(con)
+    newest = _newest_backup()
     latest = newest_restorable(con)
     record = staged = None
     published = False
@@ -1016,9 +1053,14 @@ def _copy_to_usb(con, username: str | None = None, replace_same_day: bool = Fals
         if not d.exists():
             raise BackupError("الفلاشة غير موصولة")
         if latest is None:
-            if _newest_backup() is not None:
+            candidates = [b for b in _not_future(list_backups()) if b.kind in ("daily", "manual", AUTO)]
+            if not candidates:
+                raise BackupError("لا توجد نسخة محلية بعد")
+            if not any(b.encrypted for b in candidates):
                 raise BackupError("لا تُنقل نسخة غير مشفّرة إلى الفلاشة")
-            raise BackupError("لا توجد نسخة محلية بعد")
+            if device_dek(con) is None:
+                raise BackupError(f"مفتاح الجهاز مفقود. {_RELINK_HINT}")
+            raise BackupError("تعذّر فتح أي نسخة مشفّرة سليمة؛ لم يتم النقل إلى الفلاشة")
         target = d / latest.path.name
         if target.exists() and target.samefile(latest.path):
             raise BackupError("مجلد النسخ الخارجي هو مجلد النسخة المحلية نفسها")
@@ -1031,10 +1073,13 @@ def _copy_to_usb(con, username: str | None = None, replace_same_day: bool = Fals
         _fsync(staged)
         digest = _sha256(staged)
         dek = device_dek(con)
-        unreadable = replace_same_day and (dek is None or not vault.opens_with(staged, dek))
-        if digest != _sha256(latest.path) or unreadable:    # At closing the copy must open: it replaces one
+        unreadable = dek is None or not vault.opens_with(staged, dek)
+        if digest != _sha256(latest.path) or unreadable:
             raise BackupError("النسخ إلى الفلاشة لم يكتمل بسلامة")
-        result = BackupResult(True, target, staged.stat().st_size, digest, "نُسخت إلى الفلاشة")
+        detail = f"نُسخت إلى الفلاشة بيانات {ltr(latest.at.strftime(_TS)[:16])}"
+        if newest and (newest.at, newest.path.name) > (latest.at, latest.path.name):
+            detail += " · تعذّر اعتماد أحدث ملف، فنُقلت نسخة سليمة أقدم"
+        result = BackupResult(True, target, staged.stat().st_size, digest, detail)
         os.replace(staged, target)
         published = True
         _fsync_dir(d)

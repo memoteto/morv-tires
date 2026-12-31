@@ -10,7 +10,7 @@ from morv.core import security
 from morv.core.money import MoneyError, fmt, parse_money
 from morv.core.text import ltr
 from morv.infra import backup, backup_auto, settings, users, vault
-from morv.ui import theme, tokens
+from morv.ui import theme, tokens, workers
 from morv.ui.adaptive_layout import AdaptiveCards, AdaptiveFields, AdaptiveTableColumns, PageFrame
 from morv.ui.table_model import TupleModel
 from morv.ui.modal import Modal
@@ -890,18 +890,28 @@ class BackupTab(QWidget):
                     break
         n = len(self.model.items)
         last_auto = backup.auto_last(con)
-        self.stat_local[2].setText(f"عدد النسخ: {n} · تلقائيًا كل {backup_auto.OPS_LIMIT} عمليات أو "
+        self.stat_local[2].setText(f"عدد النسخ: {n} · بعد {backup_auto.OPS_LIMIT} قيود أو "
                                    f"{backup_auto.INTERVAL_SECONDS // 60} دقائق"
                                    + (f" · آخر تلقائية {ltr(str(last_auto.get('at', ''))[11:16])}" if last_auto else ""))
         usb = backup.usb_dir(con)
-        last_usb = settings.get(con, "backup.last_usb_at", "")
-        self.stat_usb[1].setText(ltr(last_usb[:16]) if last_usb else ("لم تُنسخ بعد" if usb else "غير محددة"))
+        transferred = settings.get(con, "backup.last_usb_at", "")
+        source = backup.usb_content_time(con)
+        self.stat_usb[1].setText(ltr(source.strftime("%Y-%m-%d %H:%M")) if source else
+                                ("تاريخ غير معروف" if transferred else "لم تُنسخ بعد") if usb else "غير محددة")
+        self.stat_usb[1].setToolTip(f"وقت النقل: {ltr(transferred[:16])}" if transferred else "")
         self.stat_usb[2].setText("الفلاشة موصولة" if backup.usb_available(con) else "الفلاشة غير موصولة" if usb else "")
         last_test = settings.get(con, "backup.last_test_at", "")
         self.stat_test[1].setText(ltr(last_test[:16]) if last_test else "لم يُجرَ بعد")
         self.stat_test[2].setText("يُجرى تلقائيًا كل 7 أيام")
-        level, text = backup.health(con)
-        self.health.show_message(text, {"ok": "success", "warn": "warn", "danger": "error"}[level])
+        request = self._health_request = object()
+
+        def ready(result, error):
+            if request is not self._health_request:
+                return
+            level, text = ("warn", "تعذّر فحص حالة النسخ الاحتياطي") if error else result
+            self.health.show_message(text, {"ok": "success", "warn": "warn", "danger": "error"}[level])
+
+        workers.run_async(backup.health, ready, self, con)
         self.relink_btn.setVisible(not self.session.readonly and backup.device_dek(con) is None)
         self.columns.schedule()
 
@@ -939,7 +949,9 @@ class BackupTab(QWidget):
     def copy_usb(self) -> None:
         try:
             r = backup.copy_to_usb(self.session.con, username=self.session.user.username)
-            self.notice.show_message(f"نُسخت إلى الفلاشة: {r.path.name}", "success")
+            level, text = backup.off_device_state(self.session.con)
+            self.notice.show_message(r.detail if level == "ok" else f"{r.detail} · {text}",
+                                     {"ok": "success", "warn": "warn", "danger": "error"}[level])
         except backup.BackupError as e:
             self.notice.show_message(str(e))
         self.refresh()

@@ -642,3 +642,59 @@ class BackgroundLifecycleTest(AutoBase):
             self.assertEqual(backup.auto_state(self.con)[0], "danger")      # not shown as healthy this time
         self.assertEqual(backup.auto_state(self.con), ("ok", ""))           # but the next look reads it again
         self.assertTrue(made.exists())
+
+
+class BackupReviewTest(AutoBase):
+    def flash(self):
+        folder = self.dir / "usb"
+        folder.mkdir()
+        backup.set_usb_dir(self.con, self.admin, str(folder))
+        return folder
+
+    def test_a_missing_device_key_cannot_publish_an_unverified_copy(self):
+        usb = self.flash()
+        self.operate(10)
+        self.run_at(5)
+        made, = autos()
+        with made.open("r+b") as stream:
+            stream.truncate(made.stat().st_size - 100)
+        with mock.patch.object(backup, "device_dek", return_value=None):
+            self.assertIsNone(backup.newest_restorable(self.con))
+            with self.assertRaisesRegex(backup.BackupError, "مفتاح الجهاز"):
+                backup.copy_to_usb(self.con)
+        self.assertFalse(list(usb.glob("*.mtb")))
+        self.assertFalse(settings.get(self.con, "backup.last_usb_at", ""))
+
+    def test_copying_old_content_today_does_not_renew_its_age(self):
+        self.flash()
+        old = datetime.now() - timedelta(days=40)
+        daily = backup.list_backups()[0].path
+        daily.rename(daily.with_name(old.strftime("morv_tires_%Y%m%d_%H%M%S_%f_daily.mtb")))
+        self.operate(10)
+        self.run_at(5)
+        autos()[0].write_bytes(b"broken")
+        with mock.patch.object(backup, "same_drive_as_data", return_value=False):
+            result = backup.copy_to_usb(self.con)
+            self.assertTrue(result.ok)
+            self.assertEqual(backup.off_device_state(self.con)[0], "danger")
+            self.assertIn(old.strftime("%Y-%m-%d"), result.detail)
+            self.assertIn("أقدم", result.detail)
+            self.assertTrue(settings.get(self.con, "backup.last_usb_at").startswith(datetime.now().date().isoformat()))
+
+    def test_unreadable_listing_is_not_an_empty_healthy_folder(self):
+        self.operate(10)
+        self.run_at(5)
+        with mock.patch.object(Path, "iterdir", side_effect=PermissionError("offline")):
+            self.assertEqual(backup.auto_state(self.con)[0], "danger")
+            self.assertEqual(backup.health(self.con)[0], "danger")
+
+    def test_verified_manual_copy_clears_failure_but_plain_copy_does_not(self):
+        self.operate(10)
+        with mock.patch.object(backup, "_write_backup", side_effect=OSError("full")):
+            self.run_at(5)
+        backup.create_backup(self.con, "manual", plain=True)
+        self.assertTrue(settings.get(self.con, backup.AUTO_ERROR))
+        backup.create_backup(self.con, "manual")
+        self.assertFalse(settings.get(self.con, backup.AUTO_ERROR))
+        self.assertFalse(settings.get(self.con, backup.AUTO_ERROR_AT))
+        self.assertEqual(self.run_at(3600), [])
