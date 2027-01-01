@@ -16,7 +16,7 @@ from morv.ui.summary_widgets import SummaryDetailRow as SummaryDetailRow
 from morv.ui.table_model import TupleModel as TupleModel
 from morv.ui.tokens import LAYOUT
 from morv.ui.widgets import (activate_button, danger_button, icon_button, menu_button, muted,
-                             primary_button, space_button_icon)
+                             primary_button, space_button_icon, ScrollSettler)
 from morv.ui.workers import run_async
 
 PAGE = 300
@@ -37,6 +37,7 @@ class ListPage(QWidget):
     cache_column_widths = False
     cache_sampled_column_widths = False
     fit_preview_to_columns = False
+    stretch_column = 0   # index of the free-text column (name, statement...) that should absorb remaining width
 
     def __init__(self, session):
         super().__init__()
@@ -115,6 +116,7 @@ class ListPage(QWidget):
         if self.view_object_name:
             self.view.setObjectName(self.view_object_name)
         self.view.setModel(self.model)
+        ScrollSettler(self.view)
         self.view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.view.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.view.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -124,7 +126,7 @@ class ListPage(QWidget):
         self.view.setShowGrid(False)
         # Titles start where their cell text starts, instead of floating centred over wide columns
         self.view.horizontalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignLeading | Qt.AlignmentFlag.AlignVCenter)
-        self._configure_column_sizing(0)   # the name column stretches
+        self._configure_column_sizing(self.stretch_column)
         self.view.horizontalHeader().setMinimumSectionSize(90)
         self.view.setIconSize(QSize(18, 18))
         self._check_indicator_click = False

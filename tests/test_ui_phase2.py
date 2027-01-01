@@ -265,16 +265,17 @@ class InvoiceColumnSizingTest(_Base):
         def settled(page, reference):
             h = page.view.horizontalHeader()
             rh = reference.view.horizontalHeader()
-            rh.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+            rh.setSectionResizeMode(page.stretch_column, QHeaderView.ResizeMode.Stretch)
             self.assertTrue(wait_until(lambda: not page._column_fit_timer.isActive()
                                        and page._column_fit_key ==
                                        (h.resizeContentsPrecision(), tuple(page.model.rows))
                                        and geometry(page) == geometry(reference)),
                             (geometry(page), geometry(reference)))
             self.assertEqual(page.model.rows, reference.model.rows)
-            self.assertEqual(h.sectionResizeMode(0), QHeaderView.ResizeMode.Stretch)
-            for i in range(1, h.count()):
-                self.assertEqual(h.sectionResizeMode(i), QHeaderView.ResizeMode.Fixed)
+            self.assertEqual(h.sectionResizeMode(page.stretch_column), QHeaderView.ResizeMode.Stretch)
+            for i in range(h.count()):
+                if i != page.stretch_column:
+                    self.assertEqual(h.sectionResizeMode(i), QHeaderView.ResizeMode.Fixed)
 
         for cls in (SalesPage, PurchasesListPage):
             with self.subTest(page=cls.__name__):
@@ -395,9 +396,10 @@ class AdditionalColumnSizingTest(_Base):
                 and geometry(page) == geometry(reference)),
                 (geometry(page), geometry(reference)))
             self.assertEqual(page.model.rows, reference.model.rows)
-            self.assertEqual(header.sectionResizeMode(0), stretch)
-            for i in range(1, header.count()):
-                self.assertEqual(header.sectionResizeMode(i), fixed)
+            self.assertEqual(header.sectionResizeMode(page.stretch_column), stretch)
+            for i in range(header.count()):
+                if i != page.stretch_column:
+                    self.assertEqual(header.sectionResizeMode(i), fixed)
 
         for cls in (TreasuryPage, ContractsPage, LotsPage, StockPage, SaleQuotesPage,
                     PurchaseRequestsPage, RfqPage):

@@ -17,7 +17,7 @@ from morv.ui.modal import Modal
 from morv.ui.table_model import TupleModel
 from morv.ui.summary_widgets import amount_row, is_atomic_value, read_only_table
 from morv.ui.tokens import LAYOUT
-from morv.ui.widgets import DateEdit, action_row, card, field, icon_button, muted
+from morv.ui.widgets import DateEdit, ScrollSettler, action_row, card, field, icon_button, muted
 
 
 class DocumentEditor(QStyledItemDelegate):
@@ -289,6 +289,7 @@ class DocumentTableDialog(Modal):
         if select_all is not None:
             view.setObjectName("checkedList")
             view.setHorizontalHeader(CheckAllHeader(view, select_all))
+        ScrollSettler(view)
         self.editor = delegate(view)
         view.setItemDelegate(self.editor)
         view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectItems)

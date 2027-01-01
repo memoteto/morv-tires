@@ -51,6 +51,49 @@ class DefectivePageTest(Stage1Base):
         self.assertTrue(can_view(self.session))
         self.assertFalse(can_view(Session(self.con, self.cashier)))
 
+    def test_noncached_table_scrollbar_matches_real_overflow_after_resize_and_preview(self):
+        from morv.ui.defective_page import DefectivePage
+        from tests.qt_app import assert_no_widget_leaks, own_widget, wait_until
+
+        assert_no_widget_leaks(self)
+        page = own_widget(self, DefectivePage(self.session))
+        self.assertFalse(page.cache_column_widths)
+        header = page.view.horizontalHeader()
+        viewport = page.view.viewport()
+        bar = page.view.horizontalScrollBar()
+
+        def geometry():
+            return (page.width(), viewport.width(), header.length(), bar.maximum(), bar.isVisible())
+
+        def fits():
+            return (page.view.isVisible() and header.length() <= viewport.width()
+                    and bar.maximum() == 0 and not bar.isVisible())
+
+        def overflows():
+            return (page.view.isVisible() and header.length() > viewport.width()
+                    and bar.maximum() > 0 and bar.isVisible())
+
+        page.resize(1920, 1080)
+        page.show()
+        self.assertTrue(wait_until(fits), geometry())
+        wide = viewport.width()
+
+        page.resize(650, 768)
+        self.assertTrue(wait_until(overflows), geometry())
+        self.assertLess(viewport.width(), wide)
+
+        page.resize(1366, 768)
+        self.assertTrue(wait_until(fits), geometry())
+        normal = viewport.width()
+
+        page.show_preview_id(self.seg)
+        self.assertTrue(wait_until(lambda: page.preview.isVisible() and viewport.width() < normal
+                                   and (fits() or overflows())), geometry())
+
+        page.hide_preview()
+        self.assertTrue(wait_until(lambda: not page.preview.isVisible()
+                                   and viewport.width() == normal and fits()), geometry())
+
     def test_cards_and_table_cover_all_data(self):
         page = self.page()
         self.assertEqual(page.model.rowCount(), 1)
