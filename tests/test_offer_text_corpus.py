@@ -135,7 +135,7 @@ CASES = (
     block("69_origin_turkey", "لاسا تركي 3500", tire(brand="لاسا", origin="تركيا")),
     block("70_origin_thailand", "ماكسيس تايلاندي 3500", tire(brand="ماكسيس", origin="تايلاند")),
     block("71_origin_explicit_korea", "Atlas كوريا الجنوبية 3500", tire(origin="كوريا الجنوبية")),
-    block("72_origin_ambiguous_korean", "Atlas كوري 3500", tire(warning=True)),
+    block("72_origin_korean", "Atlas كوري 3500", tire(origin="كوريا الجنوبية")),
     block("73_origin_conflict", "Atlas تايلندي تركي 3500", tire(warning=True)),
     block("74_unknown_brand", "فيتور صيني 3500", tire(brand="فيتور", origin="الصين")),
     block("75_extra_note", "Atlas خط 3500", tire(warning=True)),

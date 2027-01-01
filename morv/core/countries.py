@@ -9,9 +9,11 @@ _ALIASES = {
     "تركيا": ("تركي", "تركية", "turkey", "turkiye", "turkish"),
     "مصر": ("مصري", "مصرية", "egypt", "egyptian"),
     "اليابان": ("ياباني", "يابانية", "japan", "japanese"),
-    "كوريا الجنوبية": ("كوري جنوبي", "كورية جنوبية", "south korea", "south korean", "republic of korea"),
-    # A bare "Korea" does not say which one, so it is its own country text and never equals South Korea.
-    "كوريا": ("كوري", "كورية", "korea", "korean"),
+    # In the shop's supplier offers, unqualified Korea means South Korea by owner decision.
+    "كوريا الجنوبية": ("كوريا", "كوري", "كورية", "korea", "korean", "كوري جنوبي", "كورية جنوبية",
+                       "south korea", "south korean", "republic of korea"),
+    "كوريا الشمالية": ("كوري شمالي", "كورية شمالية", "north korea", "north korean",
+                       "democratic people's republic of korea"),
     "إندونيسيا": ("اندونيسيا", "اندونيسي", "اندونيسية", "indonesia", "indonesian"),
     "فيتنام": ("فيتنامي", "فيتنامية", "vietnam", "viet nam", "vietnamese"),
     "الهند": ("هندي", "هندية", "india", "indian"),
@@ -36,9 +38,6 @@ _ALIASES = {
     "الجزائر": ("جزائري", "algeria", "algerian"),
 }
 
-
-# A bare "Korea" is not recognised in an offer line: it stays unresolved text for the user to settle.
-_UNSPECIFIC = {"كوريا"}
 
 
 def _build() -> dict:
@@ -71,8 +70,5 @@ def same(first: str, second: str) -> bool:
 
 
 def detectable() -> dict:
-    """Spellings safe to recognise inside an offer line, mapped to the canonical country.
-
-    Short codes ("us", "uk", "uae") and an unspecific "Korea" are left out: too easily other words or unclear.
-    """
-    return {key: country for key, country in _TABLE.items() if len(key) > 3 and country not in _UNSPECIFIC}
+    """Recognisable offer spellings excluding short codes that could be unrelated words."""
+    return {key: country for key, country in _TABLE.items() if len(key) > 3}

@@ -32,8 +32,10 @@ class CountryNamesTest(unittest.TestCase):
                 self.assertTrue(countries.same(variant, "تايلاند"))
         self.assertTrue(countries.same("كوريا الجنوبية", "South Korea"))
         self.assertTrue(countries.same("كوري", "Korea"))
-        self.assertFalse(countries.same("كوريا", "كوريا الجنوبية"))             # a bare "Korea" is not South Korea
-        self.assertFalse(countries.same("Korean", "south korea"))
+        self.assertTrue(countries.same("كوريا", "كوريا الجنوبية"))
+        self.assertTrue(countries.same("Korean", "south korea"))
+        self.assertTrue(countries.same("كوريا الشمالية", "North Korea"))
+        self.assertFalse(countries.same("North Korea", "Korea"))
         self.assertTrue(countries.same("Turkey", "تركيه"))
         self.assertTrue(countries.same("المانيا", "ألمانيا"))
 
@@ -119,16 +121,25 @@ class ParserUsesTheCountryTableTest(unittest.TestCase):
                                  ("item", country, None, "", ()))
                 self.assertFalse(line.unresolved_specs)
 
-    def test_a_bare_korea_is_not_guessed_and_is_left_for_review(self):
-        line = parse_offer_text("205/70R15\nAtlas كوري 3500")[-1]
-        self.assertIsNone(line.origin)
-        self.assertIn("راجع الوصف الإضافي", line.issues)
+    def test_bare_korea_means_south_korea_in_supplier_offers(self):
+        for written in ("كوريا", "كوري", "كورية", "Korea", "Korean", "South Korea", "كوريا الجنوبية"):
+            with self.subTest(written):
+                line = row(f"Atlas {written} 3500")
+                self.assertEqual((line.origin, line.notes, line.issues), ("كوريا الجنوبية", "", ()))
 
-    def test_a_card_with_a_bare_korea_is_not_taken_for_south_korea(self):
+    def test_explicit_north_korea_does_not_match_south_korea(self):
+        for written in ("كوريا الشمالية", "كوري شمالي", "North Korea", "North Korean"):
+            with self.subTest(written):
+                line = row(f"Atlas {written} 3500")
+                self.assertEqual((line.origin, line.notes, line.issues), ("كوريا الشمالية", "", ()))
+                self.assertEqual(match_candidates(line, [item(1, size="205/70R15", origin="كوريا")]), ())
+                self.assertEqual(match_candidates(line, [item(2, size="205/70R15", origin="كوريا الشمالية")]), (2,))
+
+    def test_a_card_with_bare_korea_matches_south_korea(self):
         line = row("Atlas South Korea 3500")
         card = item(1, size="205/70R15", origin="كوريا")
-        self.assertEqual(match_candidates(line, [card]), ())
-        self.assertEqual([n.reason for n in near_matches(line, [card])], [ORIGIN_DIFFERS])
+        self.assertEqual(match_candidates(line, [card]), (1,))
+        self.assertEqual(near_matches(line, [card]), ())
         self.assertEqual(match_candidates(line, [item(2, size="205/70R15", origin="كوريا الجنوبية")]), (2,))
 
     def test_no_country_spelling_is_also_a_listed_brand(self):
