@@ -16,7 +16,7 @@ from morv.ui.modal import Modal
 from morv.ui.profit_dialogs import ShareSetDialog
 from morv.ui.tokens import LAYOUT
 from morv.ui.notifications import notify
-from morv.ui.widgets import Notice, action_row, card, danger_button, field, ltr_edit, muted, primary_button
+from morv.ui.widgets import Notice, action_row, card, danger_button, field, ltr_edit, muted, primary_button, ScrollSettler
 
 
 class PartnersTab(QWidget):
@@ -44,6 +44,7 @@ class PartnersTab(QWidget):
         ])
         self.table = QTableView()
         self.table.setModel(self.model)
+        ScrollSettler(self.table)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)

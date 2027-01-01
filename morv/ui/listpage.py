@@ -16,7 +16,7 @@ from morv.ui.summary_widgets import SummaryDetailRow as SummaryDetailRow
 from morv.ui.table_model import TupleModel as TupleModel
 from morv.ui.tokens import LAYOUT
 from morv.ui.widgets import (activate_button, danger_button, icon_button, menu_button, muted,
-                             primary_button, space_button_icon)
+                             primary_button, space_button_icon, ScrollSettler)
 from morv.ui.workers import run_async
 
 PAGE = 300
@@ -116,6 +116,7 @@ class ListPage(QWidget):
         if self.view_object_name:
             self.view.setObjectName(self.view_object_name)
         self.view.setModel(self.model)
+        ScrollSettler(self.view)
         self.view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.view.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.view.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -222,27 +223,6 @@ class ListPage(QWidget):
     def _schedule_column_fit(self, *_args) -> None:
         self._column_fit_timer.start()
 
-    def _schedule_deferred_column_fit(self) -> None:
-        """Call after a resize or a preview toggle only: the view's own width settles on the next
-        event loop turn, so the scrollbar reconciliation needs the existing column-fit timer to read
-        the real, post-layout size. Not called from __init__ (reload()'s modelReset already schedules
-        the first fit there) or from inside _fit_columns itself (that fit just ran; scheduling another
-        one immediately after is redundant and, during bulk page construction at app start-up, needlessly
-        multiplies in-flight 0ms timers on pages about to be torn down).
-        """
-        if getattr(self, "_column_fit_timer", None) is not None:
-            self._schedule_column_fit()
-
-    def _reconcile_horizontal_scrollbar(self, header) -> None:
-        """Qt's own Stretch-section layout can leave a 1-2px residual scrollbar range even when the
-        header's own measured length already fits the viewport exactly (a native rounding quirk, not
-        a real overflow); narrow that gap to zero so no bar is shown when nothing actually needs it.
-        Never touches a genuine overflow: that only ever makes header.length() exceed the viewport.
-        """
-        bar = self.view.horizontalScrollBar()
-        if header.length() <= self.view.viewport().width() and bar.maximum() != 0:
-            bar.setRange(0, 0)
-
     def _column_sizing_key(self) -> tuple:
         header = self.view.horizontalHeader()
         precision = header.resizeContentsPrecision()
@@ -273,7 +253,6 @@ class ListPage(QWidget):
         header = self.view.horizontalHeader()
         key = self._column_sizing_key()
         if key == self._column_fit_key:
-            self._reconcile_horizontal_scrollbar(header)
             return
         precision, rows = key[:2]
         # Changed sampling conditions restore native Qt sizing until the next settled hide.
@@ -288,7 +267,6 @@ class ListPage(QWidget):
             if not automatic or self.cache_sampled_column_widths:
                 self.view.resizeColumnToContents(column)
         self._column_fit_key = key
-        self._reconcile_horizontal_scrollbar(header)
         if self.fit_preview_to_columns:
             name_width = max(header.minimumSectionSize(), header.sectionSizeHint(self._stretch_column),
                              self.view.sizeHintForColumn(self._stretch_column))
@@ -372,7 +350,6 @@ class ListPage(QWidget):
         super().resizeEvent(event)
         if hasattr(self, "current_id"):
             self._update_responsive_layout()
-            self._schedule_deferred_column_fit()
 
     def _update_responsive_layout(self) -> None:
         available = max(0, self.width() - 2 * LAYOUT["page_margin"])
@@ -549,7 +526,6 @@ class ListPage(QWidget):
         self.preview_layout.addStretch(1)
         self.preview.show()
         self._update_responsive_layout()
-        self._schedule_deferred_column_fit()
         self.preview_scroll.verticalScrollBar().setValue(0)
 
     def hide_preview(self) -> None:
@@ -558,7 +534,6 @@ class ListPage(QWidget):
         self.preview.hide()
         self.list_panel.show()
         self._update_responsive_layout()
-        self._schedule_deferred_column_fit()
         self.view.clearSelection()
 
     # ---------- Preview helpers ----------

@@ -18,7 +18,7 @@ from morv.ui.models import AuditModel, BackupsModel
 from morv.ui.audit_display import entity_label
 from morv.ui.shop_settings import PrintingTab, ShopTab
 from morv.ui.widgets import (DateEdit, Notice, PasswordEdit, action_row, ask, card, danger_button, field, form, info, ltr_edit, muted,
-                             primary_button, section_card, icon_button, kbd, muted_icon)
+                             primary_button, section_card, icon_button, kbd, muted_icon, ScrollSettler)
 
 SHORTCUTS = [
     ("F2", "البحث في القوائم أو البحث عن صنف في نقطة البيع"),
@@ -38,6 +38,7 @@ SHORTCUTS = [
 def _table(model) -> QTableView:
     v = QTableView()
     v.setModel(model)
+    ScrollSettler(v)
     v.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
     v.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
     v.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
