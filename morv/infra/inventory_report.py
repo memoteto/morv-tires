@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from morv.core import dot as dot_rules, item_kinds
-from morv.infra import stock_asof
+from morv.infra import quantity_corrections, stock_asof
 from morv.infra import item_kind_sql
 
 BANDS = ("أقل من سنة", "سنة إلى أقل من سنتين", "سنتان إلى أقل من ثلاث سنوات", "ثلاث سنوات فأكثر", "غير محدد")
@@ -29,12 +29,20 @@ def reorder_rows(con: sqlite3.Connection) -> list[tuple]:
 
 
 def net_sold(con: sqlite3.Connection, start: str, end: str) -> dict[int, int]:
-    """Units sold by sale date minus units returned by return date, as the top-items report counts them."""
+    """Units sold by sale date plus corrections by their own date, minus returns (top-items report)."""
     net: dict[int, int] = {}
     for item_id, qty in con.execute(
             "SELECT sl.item_id, sum(sl.qty) FROM sale_lines sl JOIN sales s ON s.id = sl.sale_id "
             "WHERE s.sale_date BETWEEN ? AND ? GROUP BY sl.item_id", (start, end)):
         net[item_id] = qty
+    if quantity_corrections.available(con):
+        # Purchase corrections never enter sale stats; a decrease subtracts, a reversal undoes whichever it was.
+        for item_id, qty in con.execute(
+                "SELECT c.item_id, sum(CASE WHEN (c.kind = 'correction') = (c.direction = 'increase') "
+                "THEN c.qty ELSE -c.qty END) FROM quantity_corrections c "
+                "WHERE c.doc_type = 'sale' AND c.posting_date BETWEEN ? AND ? GROUP BY c.item_id",
+                (start, end)):
+            net[item_id] = net.get(item_id, 0) + qty
     for item_id, qty in con.execute(
             "SELECT sl.item_id, sum(rl.qty) FROM sale_return_lines rl JOIN sale_returns r ON r.id = rl.return_id "
             "JOIN sale_lines sl ON sl.id = rl.sale_line_id WHERE r.return_date BETWEEN ? AND ? "

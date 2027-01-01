@@ -1,5 +1,6 @@
 """The one modal window of the app, without an OS title bar."""
 from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer
+from shiboken6 import isValid
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractScrollArea, QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel,
                                QPushButton, QScrollArea, QToolButton, QVBoxLayout, QWidget)
@@ -218,6 +219,19 @@ class Modal(QDialog):
         btn.clicked.connect(self.accept if on_close is None else on_close)
         self.add_footer_widget(btn)
         return btn
+
+    def show_missing(self, widget, text: str) -> None:
+        """Shows what is missing and scrolls that control into view."""
+        self.notice.show_message(text)
+        if self.scroll is not None:
+            # The notice shrinks the scroll area a moment later, so the control is brought into view after that
+            QTimer.singleShot(0, lambda: self._reveal(widget))
+            QTimer.singleShot(80, lambda: self._reveal(widget))
+        widget.setFocus()
+
+    def _reveal(self, widget) -> None:
+        if self.scroll is not None and isValid(widget):
+            self.scroll.ensureWidgetVisible(widget)
 
     def notify(self, title: str, details: str = "", level: str = "success"):
         """Show a short non-blocking notification without changing the fixed notice."""

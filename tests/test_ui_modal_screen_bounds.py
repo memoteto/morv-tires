@@ -238,3 +238,31 @@ class ModalDefaultsTest(unittest.TestCase):
         fits = QSignalSpy(dlg._content_fit_timer.timeout)
         QTest.qWait(100)
         self.assertEqual(fits.count(), 0, "content fitting must not reschedule itself at idle")
+
+
+@require_qt()
+class ModalShowMissingTest(unittest.TestCase):
+    def test_a_missing_control_is_scrolled_into_view_after_the_notice_takes_its_room(self):
+        import time
+
+        from PySide6.QtWidgets import QCheckBox, QLabel
+
+        from morv.ui.modal import Modal
+        app = get_app()
+        dlg = own_widget(self, Modal("نموذج طويل", None, size="small"))
+        for _ in range(40):
+            dlg.body.addWidget(QLabel("سطر"))
+        last = QCheckBox("تأكيد في آخر النموذج")
+        dlg.body.addWidget(last)
+        dlg.show()
+        app.processEvents()
+        dlg.show_missing(last, "أكّد أولًا")
+        deadline = time.monotonic() + 1
+        while time.monotonic() < deadline:
+            app.processEvents()
+            time.sleep(0.01)
+        bar = dlg.scroll.verticalScrollBar()
+        self.assertGreater(bar.value(), 0)
+        top = last.mapTo(dlg.scroll.viewport(), last.rect().topLeft()).y()
+        self.assertTrue(0 <= top < dlg.scroll.viewport().height())          # the control is inside the viewport
+        self.assertTrue(dlg.notice.isVisibleTo(dlg))

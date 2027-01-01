@@ -18,7 +18,8 @@ from morv.core import dot as dotmod
 from morv.core.money import MoneyError, fmt, parse_money, percent_of
 from morv.core.text import ltr
 from morv.infra.logs import log
-from morv.infra import purchase_returns, purchase_view, purchasing, settings, suppliers, treasury_view
+from morv.infra import (purchase_returns, purchase_view, purchasing, quantity_corrections, settings, suppliers,
+                        treasury_view, users)
 from morv.infra.purchase_payment import PurchaseFundingRequired, post_invoice_with_payment
 from morv.infra.purchasing import FREIGHT_BASES, PurchaseError, PurchaseLine, PurchaseRequest
 from morv.ui import guidance_dialog, icons
@@ -35,6 +36,8 @@ from morv.ui.listpage import ListPage
 from morv.ui.modal import ask
 from morv.ui.notifications import notify, route_message
 from morv.ui.qty_stepper import QtyStepper
+from morv.ui.purchase_quantity_correction_dialog import (PurchaseQuantityCorrectionDialog,
+                                                          PurchaseQuantityReversalDialog)
 from morv.ui.purchase_return_dialogs import PurchaseReturnDialog, SupplierReturnsDialog
 from morv.ui.purchase_vat import PurchaseVatDetails, VAT_MODES, invoice_vat_control
 from morv.ui.widgets import (DateEdit, InvoiceFooter, InvoiceTotal, chip, confirm_discard_invoice, deferred_button, field, ICON_MUTED, inline_field, kv_row, ltr_edit, muted, muted_icon, Notice, primary_button, section_card)
@@ -231,13 +234,23 @@ class PurchasesListPage(ListPage):
             metrics.append(("الصافي", ltr(fmt(inv.total - inv.returned))))
         self.summary_metrics(metrics)
         self.summary_section("تفاصيل الأصناف", "tire")
-        self.summary_records(
-            ["الصنف", "الكمية", "تكلفة الوحدة", "الإجمالي قبل الخصم والشحن",
-             "الإجمالي" if inv.tax_total else "الصافي", "DOT"],
-            [(f"{ln.line_no}. {ln.item_name}", ltr(str(ln.qty)), ltr(fmt(ln.unit_cost)),
-              ltr(fmt(ln.line_total)),
-              ltr(fmt(ln.net_total + (0 if inv.prices_tax_inclusive else ln.tax_amount))),
-              ltr(ln.dot) if ln.dot else "") for ln in inv.lines])
+        rows = []
+        for ln in inv.lines:
+            rows.append((f"{ln.line_no}. {ln.item_name}", ltr(str(ln.qty)), ltr(fmt(ln.unit_cost)),
+                         ltr(fmt(ln.line_total)),
+                         ltr(fmt(ln.net_total + (0 if inv.prices_tax_inclusive else ln.tax_amount))),
+                         ltr(ln.dot) if ln.dot else ""))
+            if ln.corrected_qty is not None:
+                rows.append(("الكمية والتكلفة المخزنية بعد التصحيح", ltr(str(ln.corrected_qty)),
+                             ltr(fmt(ln.corrected_unit_cost)), "", "", ""))
+        self.summary_records(["الصنف", "الكمية", "تكلفة الوحدة", "الإجمالي قبل الخصم والشحن",
+                              "الإجمالي" if inv.tax_total else "الصافي", "DOT"], rows)
+        if inv.corrections:
+            self.summary_section("تصحيحات الكمية", "alert")
+            self.summary_table(
+                ["المستند", "الصنف", "الكمية", "التاريخ", "الحالة"],
+                [(ltr(c[1]), ltr(str(c[3])), ltr(f"{quantity_corrections.history_delta(c):+d}"), ltr(c[8]),
+                  "عكس" if c[2] == "reversal" else ("معكوس" if c[10] else "فعّال")) for c in inv.corrections])
         specs = []
         if self.can_view():
             specs.append(("purchase.preview", "معاينة الفاتورة",
@@ -249,7 +262,34 @@ class PurchasesListPage(ListPage):
                 self.session.con, invoice_id=row_id):
             specs.append(("purchase.return.history", "مرتجعات الفاتورة",
                           lambda: self.preview_returns(row_id), "fa6-clock"))
+        if self._can_correct_quantity():
+            kinds = quantity_corrections.purchase_line_kinds(self.session.con, row_id)
+            if any(kinds.get(ln.purchase_line_id) in quantity_corrections.SUPPORTED_KINDS for ln in inv.lines):
+                specs.append(("purchase.qty_correction.create", "تصحيح كمية شراء",
+                              lambda: self._correct_quantity(row_id), "fa6-pen"))
+            if any(c[2] == "correction" and not c[10] for c in inv.corrections):
+                specs.append(("purchase.qty_correction.reverse", "عكس تصحيح الكمية",
+                              lambda: self._reverse_quantity_correction(row_id), "fa6-clock-rotate-left"))
         self.record_feature_actions(specs, compact=True, spaced_icons=True)
+
+    def _can_correct_quantity(self) -> bool:
+        con = self.session.con
+        return (self.session.can("purchases.correct_quantity") and users.is_active_manager(con, self.session.user)
+                and quantity_corrections.available(con))
+
+    def _correct_quantity(self, invoice_id: int) -> None:
+        dlg = PurchaseQuantityCorrectionDialog(self.session, purchase_view.get_invoice(self.session.con, invoice_id),
+                                               self)
+        if dlg.exec():
+            notify(self, "تم ترحيل تصحيح كمية الشراء")
+        self.build_preview(invoice_id)
+
+    def _reverse_quantity_correction(self, invoice_id: int) -> None:
+        dlg = PurchaseQuantityReversalDialog(self.session, purchase_view.get_invoice(self.session.con, invoice_id),
+                                            self)
+        if dlg.exec():
+            notify(self, "تم عكس تصحيح كمية الشراء")
+        self.build_preview(invoice_id)
 
     def preview_returns(self, invoice_id):
         if not self.session.can_read("purchases.post"):

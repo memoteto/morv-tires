@@ -2,7 +2,7 @@
 import sqlite3
 from dataclasses import dataclass
 from morv.core.money import fmt
-from morv.infra import customer_receipts, items, old_goods, warranties
+from morv.infra import customer_receipts, items, old_goods, quantity_corrections, warranties
 
 
 
@@ -21,6 +21,17 @@ class SaleLineView:
     prices_tax_inclusive: bool = False
     warranty_nos: tuple = ()        # internal numbers of every warranty the line ever had (historical record)
     warranty_returned: tuple = ()   # the subset closed by a return; the invoice keeps them, marked
+    sale_line_id: int = 0
+    added_qty: int = 0              # units added by live quantity corrections; qty stays as posted
+
+    @property
+    def effective_qty(self) -> int:
+        return self.qty + self.added_qty
+
+    @property
+    def corrected_unit_price(self) -> int:
+        """Posted unit price spread over the real quantity, for display only; the posted line is unchanged."""
+        return (2 * self.unit_price * self.qty + self.effective_qty) // (2 * self.effective_qty)
 
     @property
     def tax_label(self) -> str:
@@ -59,6 +70,7 @@ class SaleView:
     recorded_at: str = ""
     notes: str = ""
     old_goods: tuple = ()
+    corrections: tuple = ()
 
     @property
     def old_goods_value(self) -> int:
@@ -140,16 +152,18 @@ def get_sale(con: sqlite3.Connection, sale_id: int) -> SaleView:
         "LEFT JOIN users u ON u.id = s.user_id WHERE s.id=?", (sale_id,)).fetchone()
     if not h:
         raise LookupError("الفاتورة غير موجودة")
+    added = ("(SELECT added_qty FROM sale_line_quantities q WHERE q.sale_line_id = l.id)"
+             if quantity_corrections.available(con) else "0")
     lines = con.execute(
         f"SELECT l.line_no, {items.name_sql(con, 'sale_lines', 'l')}, l.qty, l.unit_price, l.line_discount, "
-        "l.invoice_share, l.net_total, l.tax_treatment, l.tax_rate, l.tax_amount, l.prices_tax_inclusive "
-        "FROM sale_lines l JOIN items i ON i.id = l.item_id WHERE l.sale_id=? ORDER BY l.line_no", (sale_id,)).fetchall()
+        "l.invoice_share, l.net_total, l.tax_treatment, l.tax_rate, l.tax_amount, l.prices_tax_inclusive, l.id, "
+        f"{added} FROM sale_lines l JOIN items i ON i.id = l.item_id WHERE l.sale_id=? ORDER BY l.line_no", (sale_id,)).fetchall()
     pays = con.execute("SELECT method, amount, received, reference FROM sale_payments WHERE sale_id=? ORDER BY id",
                        (sale_id,)).fetchall()
     rets = con.execute("SELECT number, return_date, total, reason, refund_method FROM sale_returns "
                        "WHERE sale_id=? ORDER BY id", (sale_id,)).fetchall()
     return SaleView(*h[:10], payments=tuple(pays),
-                    lines=tuple(SaleLineView(*r[:10], prices_tax_inclusive=bool(r[10]),
+                    lines=tuple(SaleLineView(*r[:10], prices_tax_inclusive=bool(r[10]), sale_line_id=r[11], added_qty=r[12],
                                              **dict(zip(("warranty_nos", "warranty_returned"),
                                                         _warranty_nos(con, sale_id, r[0]), strict=True)))
                                 for r in lines),
@@ -157,7 +171,8 @@ def get_sale(con: sqlite3.Connection, sale_id: int) -> SaleView:
                     tax_enabled=bool(h[10]), prices_tax_inclusive=bool(h[11]), tax_total=h[12],
                     customer_mobile=h[13], customer_address=h[14], customer_tax_id=h[15],
                     cashier_name=h[16], recorded_at=h[17], notes=h[18],
-                    old_goods=tuple(old_goods.for_sale(con, sale_id)))
+                    old_goods=tuple(old_goods.for_sale(con, sale_id)),
+                    corrections=tuple(quantity_corrections.history(con, sale_id)))
 
 
 def returnable_lines(con: sqlite3.Connection, sale_id: int) -> list[ReturnableLine]:
