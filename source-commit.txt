@@ -1,0 +1,5 @@
+source_ref=docs/agents-rules-review-discipline
+source_sha=0d1cca4742850541164b35073e6d5465eeec0f90
+checkout_sha=23477ba279c78f55daa9eccd520ba802619ccb20
+run_id=53082038366
+run_attempt=1
