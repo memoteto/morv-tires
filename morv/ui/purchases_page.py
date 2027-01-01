@@ -160,6 +160,7 @@ class PurchasesPage(QWidget):
 
 class PurchasesListPage(ListPage):
     cache_column_widths = True
+    stretch_column = 2   # المورد: the free-text supplier name, not the fixed-format invoice number
     title = "المشتريات"
     add_label = "فاتورة شراء جديدة"
     search_placeholder = "رقم الفاتورة، المورد، أو رقم فاتورة المورد (F2)"
