@@ -37,6 +37,21 @@ class RunAsyncTest(unittest.TestCase):
         self.addCleanup(self.workers.wait_all)
         return con
 
+    def test_closing_window_rejects_pending_and_new_work_without_affecting_other_windows(self):
+        from PySide6.QtWidgets import QWidget
+        old = own_widget(self, QWidget())
+        page = QWidget(old)
+        new = own_widget(self, QWidget())
+        calls = []
+        self.workers.run_task(lambda: "pending", lambda value, err: calls.append(value), page)
+        old._morv_retired = True
+        self.workers.run_task(lambda: calls.append("started"), lambda *_: calls.append("late"), page)
+        self.workers.run_task(lambda: "current", lambda value, err: calls.append(value), new)
+        self.pump(lambda: "current" in calls)
+        self.workers.wait_all()
+        self.app.processEvents()
+        self.assertEqual(["current"], calls)
+
     def test_result_is_delivered_on_the_ui_thread(self):
         from PySide6.QtWidgets import QWidget
         con = self.file_db()

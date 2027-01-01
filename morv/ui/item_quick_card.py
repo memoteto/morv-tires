@@ -344,6 +344,11 @@ class ItemQuickCard(QFrame):
 
     # ---------- Closing ----------
 
+    def detach_filters(self) -> None:
+        app = QApplication.instance()
+        app.removeEventFilter(self)
+        app.removeEventFilter(self._right_click)
+
     def showEvent(self, event) -> None:
         QApplication.instance().installEventFilter(self)
         super().showEvent(event)
