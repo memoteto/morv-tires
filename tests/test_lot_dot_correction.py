@@ -4,6 +4,7 @@ import shutil
 import sqlite3
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
@@ -216,16 +217,22 @@ class LotDotCorrectionTest(unittest.TestCase):
         found = lot_dot.history(self.con, self.wrong)
         self.assertEqual([(c.old_dot, c.new_dot, c.reason) for c in found],
                          [("2423", "2324", "أُدخل الرمز مقلوبًا"), ("2324", "2222", "أُدخل الرمز مقلوبًا")])
-        card = reports.item_card(self.con, str(self.tire), "2026-11-01", "2026-12-31")
+        # stock_movements.at is the real posting instant (schema default), not the fixture's invoice_date, so the
+        # window must stay wide enough to hold "now" whenever this test runs - matching test_quantity_corrections_direct.py.
+        card = reports.item_card(self.con, str(self.tire), "2026-01-01", "2099-12-31")
         text = " ".join(str(x) for _kind, cells in card.rows for x in cells)
         self.assertIn("DOT 2222 (صُحّح لاحقًا من 2423)", text)
         self.assertIn("DOT 2525", text)
         self.assertNotIn("DOT 2525 (", text)
+        # dot_ages's non-"current" branch reads business event dates (falls back to stock_lots.received_date),
+        # not stock_movements.at, so a historical end date here stays correct regardless of when this test runs.
         aging = reports.dot_ages(self.con, "2026-11-30")
         self.assertIn("2222 (صُحّح لاحقًا من 2423)", " ".join(str(x) for _kind, cells in aging.rows for x in cells))
         valuation = reports.stock_valuation(self.con, "2026-11-30")
         self.assertIn("2222 (صُحّح لاحقًا من 2423)", " ".join(str(x) for _kind, cells in valuation.rows for x in cells))
-        today = reports.stock_valuation(self.con, "2026-12-31")
+        # lot_dot.correct() has no business-date parameter of its own - it always posts at the real "now", so
+        # only a report "as of today or later" is guaranteed to fall after it, whenever this test runs.
+        today = reports.stock_valuation(self.con, date.today().isoformat())
         self.assertNotIn("صُحّح", " ".join(str(x) for _kind, cells in today.rows for x in cells))
 
     def test_sale_return_stocktake_and_ordering_work_after_the_correction(self):
