@@ -7,6 +7,7 @@ import tempfile
 import threading
 import time
 from calendar import monthrange
+from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from pathlib import Path
@@ -41,11 +42,11 @@ TITLES = {"vat": "ضريبة القيمة المضافة", "vat_differences": "�
           "cash_count_history": "سجل إقفال الصندوق وجرد الخزنة",
           "collections": "المقبوضات", "purchases": "المشتريات حسب المورد والصنف", "purchase_returns": "مرتجعات المشتريات", "supplier_performance": "أداء الموردين", "returns": "مرتجعات البيع",
           "supplier_aging": "أعمار مستحقات الموردين", "item_card": "كارت الصنف", "reorder_level": "حد إعادة الطلب", "dot_ages": "أعمار DOT للإطارات",
-          "tradein_profitability": "ربحية فواتير الاستبدال",
+          "tradein_profitability": "ربحية فواتير البيع",
           "inventory_turnover": "دوران المخزون", "count_variances": "فروقات تسويات الجرد",
           "deposit_balances": "أرصدة عربون العملاء", "bank_reconciliations": "سجل المطابقات البنكية",
           "partner_distributions": "توزيعات أرباح الشركاء"}
-NEEDS_PARAM = {"credit_aging": "aging_scope", "supplier_aging": "aging_scope", "sales_profit": "group", "bank_reconciliations": "bank", "ledger": "account", "partner": "partner", "slow_moving": "days", "item_card": "item", "purchases": "purchase_group"}   # one choice from param_choices
+NEEDS_PARAM = {"credit_aging": "aging_scope", "supplier_aging": "aging_scope", "sales_profit": "group", "bank_reconciliations": "bank", "ledger": "account", "partner": "partner", "slow_moving": "days", "item_card": "item", "purchases": "purchase_group", "tradein_profitability": "exchange"}   # one choice from param_choices
 IDLE_DAYS = (30, 60, 90, 180, 365)
 DEFAULT_IDLE_DAYS = 90
 JOURNAL_LIMIT = 3000
@@ -112,6 +113,8 @@ def param_choices(con: sqlite3.Connection, key: str) -> list[tuple[str, str]]:
         return bank_report.choices(con)
     if key == "sales_profit":
         return list(profit_report.CHOICES)
+    if key == "tradein_profitability":
+        return list(tradein_report.EXCHANGE_CHOICES)
     if key == "purchases":
         return list(purchase_report.GROUP_CHOICES)
     if key == "slow_moving":
@@ -1286,47 +1289,47 @@ def returns(con, start: str, end: str) -> Table:
                  (TEXT, CODE, CODE, CODE, MONEY), tuple(rows), 0)
 
 
-def tradein_profitability(con, start: str, end: str) -> Table:
-    """New item's own margin beside the trade-in's held and realized value, per invoice that received one.
+def tradein_profitability(con, start: str, end: str, exchange: str = "all") -> Table:
+    """Gross profit per sale invoice; old-goods columns are filled only where the invoice took old goods.
 
-    The new item's figures share their source with sales_profit's own (stock_issues, cost_allocations,
-    quantity_corrections), so they tie the same way that report already does; the old item's figures come
-    from accounts 4150/5130/1420. The received value is a settlement fact only, never added into a profit
-    figure - it is already the cost basis the old item's resale profit is computed against, so adding it
-    again would double it. Everything is "as of end": a later correction, return, resale or reversal never
-    changes a report already read for this date.
+    Item revenue and cost come from the item profit report's own engine. The old item's received value is a
+    settlement fact and its resale cost basis, so it is never added into a profit. Everything is "as of end".
     """
     start, end = _range(start, end)
-    rows_data = tradein_report.collect(con, start, end)
-    with_tax = tax_settings.load(con).enabled          # the tax-inclusive breakeven column only means anything then
-    rows, totals = [], [0] * 9   # neither compensation column is ever summed - ties change per invoice, not added
-    for r in rows_data:
-        cells = [r.number, r.sale_date, r.customer, r.new_revenue, r.new_cost, r.new_profit, r.received_value,
-                 r.cash_paid, r.net_collected, r.remaining_value, r.realized_old_profit, r.deal_profit,
-                 r.compensation_before_tax]
+    exchange = exchange or "all"
+    labels = dict(tradein_report.EXCHANGE_CHOICES)
+    if exchange not in labels:
+        raise ReportError("اختيار الاستبدال غير معروف")
+    # One snapshot for every query, so a posting committed mid-read cannot split the figures; a caller
+    # already inside a transaction has that view by itself.
+    with nullcontext() if con.in_transaction else read_snapshot(con):
+        deals = tradein_report.collect(con, start, end, exchange)
+        with_tax = tax_settings.load(con).enabled      # the tax-inclusive breakeven column only means anything then
+    old = exchange != "without"
+    columns = [("الفاتورة", CODE, lambda r: r.number), ("التاريخ", DATE, lambda r: r.sale_date),
+               ("العميل", TEXT, lambda r: r.customer), ("صافي الإيراد", MONEY, lambda r: r.revenue),
+               ("التكلفة", MONEY, lambda r: r.cost), ("ربح الأصناف", MONEY, lambda r: r.items_profit)]
+    if old:
+        columns += [("قيمة القديم المستلم", MONEY, lambda r: r.received_value if r.has_trade_in else None),
+                    ("قيمة القديم المتبقي", MONEY, lambda r: r.remaining_value if r.has_trade_in else None),
+                    ("ربح القديم المباع", MONEY, lambda r: r.realized_old_profit if r.has_trade_in else None)]
+    columns += [("ربح الفاتورة", MONEY, lambda r: r.invoice_profit),
+                ("مدفوع بفاتورة البيع", MONEY, lambda r: r.collected_at_sale),
+                ("المردود نقدًا للعميل", MONEY, lambda r: r.refunded)]
+    summed = len(columns) - 3                          # every money column up to here adds across invoices
+    if old:
+        columns.append(("التعادل قبل الضريبة", MONEY, lambda r: r.compensation_before_tax))
         if with_tax:
-            cells.append(r.compensation_with_tax)
-        rows.append(("line", tuple(cells)))
-        summed = (r.new_revenue, r.new_cost, r.new_profit, r.received_value, r.cash_paid, r.net_collected,
-                 r.remaining_value, r.realized_old_profit, r.deal_profit)
-        for i, v in enumerate(summed):
-            totals[i] += v
-    grand = ["", "", "الإجمالي", *totals, None]
-    if with_tax:
-        grand.append(None)
-    rows.append(("grand", tuple(grand)))
-    note = ("لا سعر تعادل ظاهر ما لم تبقَ كمية فعلية من القديم ومع وجود خسارة محقَّقة؛ حيث ظهر فهو كامل سعر بيع "
-           "المتبقي (قيمته الدفترية زائد الخسارة المفتوحة)، لا الإيراد الإضافي وحده، ولا حكمًا بإمكانية تحقّقه")
-    headers = ["الفاتورة", "التاريخ", "العميل", "إيراد الجديد", "تكلفة الجديد", "ربح/خسارة الجديد",
-              "قيمة القديم المستلم", "المدفوع عند البيع", "صافي المحصل", "قيمة القديم المتبقي",
-              "ربح القديم المباع", "الربح المحقق للصفقة", "التعادل قبل الضريبة"]
-    kinds = [CODE, DATE, TEXT, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY]
-    if with_tax:
-        headers.append("التعادل شامل الضريبة")
-        kinds.append(MONEY)
+            columns.append(("التعادل شامل الضريبة", MONEY, lambda r: r.compensation_with_tax))
+    rows = [("line", tuple(cell(r) for _h, _k, cell in columns)) for r in deals]
+    grand = ["", "", "الإجمالي"] + [sum(cells[i] or 0 for _kind, cells in rows) for i in range(3, summed + 3)]
+    rows.append(("grand", tuple(grand + [None] * (len(columns) - len(grand)))))
+    note = "مجمل الربح قبل المصروفات ودون فوائد التقسيط · المدفوع بالفاتورة لا يشمل الآجل ولا مقدم العقد ولا أي سداد لاحق"
+    if old:
+        note += " · التعادل هو كامل سعر بيع القديم المتبقي ليصل ربح فاتورته إلى الصفر"
     return Table("tradein_profitability", TITLES["tradein_profitability"],
-                 f"من {start} إلى {end} · حسب تاريخ الفاتورة، والقديم كما وقف عليه الدفتر حتى {end} · {note}",
-                 tuple(headers), tuple(kinds), tuple(rows), 2)
+                 f"من {start} إلى {end} · {labels[exchange]} · حسب تاريخ الفاتورة، ونتائجها حتى {end} · {note}",
+                 tuple(h for h, _k, _c in columns), tuple(k for _h, k, _c in columns), tuple(rows), 2)
 
 
 def supplier_aging(con, end: str, *, due_only: bool = False) -> Table:
@@ -1699,7 +1702,7 @@ def build(con, key: str, start: str, end: str, account: str = "", compare: bool 
     if key == "returns":
         return returns(con, start, end)
     if key == "tradein_profitability":
-        return tradein_profitability(con, start, end)
+        return tradein_profitability(con, start, end, account)
     if key == "supplier_aging":
         return supplier_aging(con, end, due_only=account == "due")
     if key == "item_card":

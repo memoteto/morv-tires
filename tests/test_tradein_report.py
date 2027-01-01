@@ -5,11 +5,13 @@ import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
+from unittest import mock
 
 from morv.core import sales_rules as sales_rules_module
 from morv.core.old_goods import TradeIn, deal_breakeven
 from morv.core.sales_rules import Payment
-from morv.infra import items, old_goods, purchasing, reports, sale_returns, sales, tax_settings, tradein_report, users
+from morv.infra import (installments, items, old_goods, profit_report, purchasing, reports, sale_returns, sales,
+                        tax_settings, tradein_report, users)
 from morv.infra.db.bootstrap import open_main_db
 from morv.infra.purchasing import PurchaseLine
 from morv.infra.sale_returns import ReturnLineIn
@@ -70,14 +72,14 @@ class TradeinReportTest(unittest.TestCase):
     def test_new_item_profit_is_its_own_net_revenue_minus_cost_trade_in_not_double_counted(self):
         sale = self.sell(price=7000, value=2000)          # discounted to 7,000 for the trade-in; cost 6,000
         r = self.row(sale.id)
-        self.assertEqual(r.new_revenue, 7000)
-        self.assertEqual(r.new_cost, 6000)
-        self.assertEqual(r.new_profit, 1000)               # the discount already shows up here, nowhere else
+        self.assertEqual(r.revenue, 7000)
+        self.assertEqual(r.cost, 6000)
+        self.assertEqual(r.items_profit, 1000)               # the discount already shows up here, nowhere else
         self.assertEqual(r.received_value, 2000)
-        self.assertEqual(r.cash_paid, 5000)
+        self.assertEqual(r.collected_at_sale, 5000)
         self.assertEqual(r.remaining_value, 2000)          # untouched, still the full received value
         self.assertEqual(r.realized_old_profit, 0)
-        self.assertEqual(r.deal_profit, 1000)              # new profit alone; received value adds nothing
+        self.assertEqual(r.invoice_profit, 1000)              # new profit alone; received value adds nothing
         self.assertIsNone(r.compensation_before_tax)           # a loss has not even been asked about yet: no loss
 
     def test_realized_profit_and_remaining_value_after_a_partial_resale(self):
@@ -86,26 +88,26 @@ class TradeinReportTest(unittest.TestCase):
         r = self.row(sale.id)
         self.assertEqual(r.remaining_value, 0)             # the only unit received is now gone
         self.assertEqual(r.realized_old_profit, 1800 - 2000)
-        self.assertEqual(r.deal_profit, 1000 + (1800 - 2000))
+        self.assertEqual(r.invoice_profit, 1000 + (1800 - 2000))
         self.assertIsNone(r.compensation_before_tax)           # nothing left in stock: no figure is shown at all
 
     def test_compensation_is_the_breakeven_sale_price_only_while_stock_remains(self):
         sale = self.sell(price=5500, value=2000)           # new item alone already a 500 loss (cost 6,000)
         r = self.row(sale.id)
-        self.assertEqual(r.new_profit, -500)
+        self.assertEqual(r.items_profit, -500)
         self.assertEqual(r.remaining_value, 2000)
         self.assertEqual(r.compensation_before_tax, 2000 + 500)  # book value plus the open loss: the price to break even
         self.resell(self.trade_in_id(sale.id), 2500)        # sells for exactly that price: breakeven reached
         r = self.row(sale.id)
         self.assertEqual(r.remaining_value, 0)
-        self.assertEqual(r.deal_profit, 0)
+        self.assertEqual(r.invoice_profit, 0)
         self.assertIsNone(r.compensation_before_tax)             # nothing left, whatever the outcome
 
     def test_a_resale_above_book_value_can_still_fall_short_the_gap_is_shown_as_a_fact(self):
         sale = self.sell(price=4000, value=2000)            # new item alone a 2,000 loss
         self.resell(self.trade_in_id(sale.id), 2400)         # sold above its 2,000 book value, still not enough
         r = self.row(sale.id)
-        self.assertEqual(r.deal_profit, (4000 - 6000) + (2400 - 2000))
+        self.assertEqual(r.invoice_profit, (4000 - 6000) + (2400 - 2000))
         self.assertIsNone(r.compensation_before_tax)             # nothing left in stock to size a gap against
 
     def test_old_goods_sale_reversal_undoes_its_realized_profit_and_restores_remaining_value(self):
@@ -116,7 +118,7 @@ class TradeinReportTest(unittest.TestCase):
         r = self.row(sale.id, end=max(today, "2026-11-30"))
         self.assertEqual(r.remaining_value, 2000)            # back on the shelf as if never sold
         self.assertEqual(r.realized_old_profit, 0)
-        self.assertEqual(r.deal_profit, 1000)
+        self.assertEqual(r.invoice_profit, 1000)
 
     def test_handling_value_keeps_the_old_item_trackable_handling_item_empties_it(self):
         self.fund(10000)                                     # so a full refund can actually be paid in cash
@@ -143,8 +145,8 @@ class TradeinReportTest(unittest.TestCase):
                                  lines=[ReturnLineIn(self.line_id(sale.id), 1, "sound")], reason="عيب تصنيع",
                                  return_date="2026-11-12", old_goods_handling="value")
         r = self.row(sale.id)
-        self.assertEqual(r.new_revenue, 0)                   # the whole line came back
-        self.assertEqual(r.new_cost, 0)
+        self.assertEqual(r.revenue, 0)                   # the whole line came back
+        self.assertEqual(r.cost, 0)
         self.assertEqual(r.remaining_value, 2000)            # the trade-in itself is a separate, untouched fact
 
     def test_a_later_resale_or_reversal_does_not_change_a_report_already_cut_off_at_its_own_end_date(self):
@@ -157,10 +159,13 @@ class TradeinReportTest(unittest.TestCase):
         self.assertEqual(r.remaining_value, 0)
         self.assertEqual(r.realized_old_profit, -200)
 
-    def test_an_invoice_without_a_trade_in_never_appears(self):
+    def test_an_invoice_without_a_trade_in_has_no_old_goods_figures(self):
         sales.post_sale(self.con, self.admin, request_key="plain-0001", customer_id=None, sale_date="2026-11-10",
                         lines=[SaleLineIn(self.acc, 1, 10000)], payments=[Payment("cash", 10000, received=10000)])
-        self.assertEqual(tradein_report.collect(self.con, "2026-11-01", "2026-11-30"), [])
+        [r] = tradein_report.collect(self.con, "2026-11-01", "2026-11-30")
+        self.assertEqual((r.has_trade_in, r.invoice_profit, r.received_value, r.compensation_before_tax),
+                         (False, 4000, 0, None))
+        self.assertEqual(tradein_report.collect(self.con, "2026-11-01", "2026-11-30", "with"), [])
 
     def test_report_builds_through_the_central_catalog_with_the_grand_total_row(self):
         self.sell(price=7000, value=2000)
@@ -169,7 +174,7 @@ class TradeinReportTest(unittest.TestCase):
         self.assertEqual(table.rows[-1][0], "grand")
         for _kind, cells in table.rows:
             self.assertEqual(len(cells), len(table.headers))
-        self.assertEqual(table.rows[-1][1][5], 1000 + -500)   # new item profit column, summed
+        self.assertEqual(table.rows[-1][1][5], 1000 + -500)   # items profit column, summed
         self.assertIsNone(table.rows[-1][1][-1])              # compensation never summed into a number
 
     def test_several_trade_in_rows_on_one_invoice_aggregate_together(self):
@@ -349,42 +354,42 @@ class TradeinReportTest(unittest.TestCase):
         self.assertEqual(r.remaining_value, 0)               # the second resale's cost took all of the 1 piastre
         self.assertEqual(r.compensation_before_tax, 0 + 500)  # yet a unit remains, so the price is still shown
 
-    def test_net_collected_is_paid_minus_returns_refund_value_handling_refunds_the_whole_invoice(self):
+    def test_value_handling_refunds_the_whole_invoice_beside_what_was_paid(self):
         self.fund(10000)
         kept = self.sell(price=7000, value=2000)             # paid 5,000 cash; trade-in covers the other 2,000
         r = self.row(kept.id)
-        self.assertEqual(r.cash_paid, 5000)
-        self.assertEqual(r.net_collected, 5000)              # nothing returned yet
+        self.assertEqual(r.collected_at_sale, 5000)
+        self.assertEqual((r.collected_at_sale, r.refunded), (5000, 0))              # nothing returned yet
         sale_returns.post_return(self.con, self.admin, request_key="ret-nc-0001", sale_id=kept.id,
                                  lines=[ReturnLineIn(self.line_id(kept.id), 1, "sound")], reason="إرجاع",
                                  return_date="2026-11-12", old_goods_handling="value")
         r = self.row(kept.id)
         # "value" handling refunds the full 7,000 in cash (the shop keeps the old item instead of cash for its
-        # share), so more comes back out than this invoice itself ever took in - net_collected can go negative.
-        self.assertEqual(r.net_collected, 5000 - 7000)
+        # share), so more comes back out than this invoice itself ever took in - refunds can go negative.
+        self.assertEqual((r.collected_at_sale, r.refunded), (5000, 7000))
 
-    def test_net_collected_item_handling_refunds_only_the_cash_portion_of_the_invoice(self):
+    def test_refunds_item_handling_refunds_only_the_cash_portion_of_the_invoice(self):
         self.fund(10000)
         given_back = self.sell(price=7000, value=2000)
         sale_returns.post_return(self.con, self.admin, request_key="ret-nc-0002", sale_id=given_back.id,
                                  lines=[ReturnLineIn(self.line_id(given_back.id), 1, "sound")], reason="إرجاع",
                                  return_date="2026-11-12", old_goods_handling="item")
         r = self.row(given_back.id)
-        self.assertEqual(r.cash_paid, 5000)
-        self.assertEqual(r.net_collected, 0)                 # the 2,000 trade-in share went back as the item itself
+        self.assertEqual(r.collected_at_sale, 5000)
+        self.assertEqual((r.collected_at_sale, r.refunded), (5000, 5000))                 # the 2,000 trade-in share went back as the item itself
 
-    def test_net_collected_ignores_a_refund_dated_after_the_reports_own_end(self):
+    def test_refunds_ignores_a_refund_dated_after_the_reports_own_end(self):
         self.fund(10000)
         sale = self.sell(price=7000, value=2000)             # paid 5,000 cash
         sale_returns.post_return(self.con, self.admin, request_key="ret-nc-0003", sale_id=sale.id,
                                  lines=[ReturnLineIn(self.line_id(sale.id), 1, "sound")], reason="إرجاع",
                                  return_date="2026-12-15", old_goods_handling="value")
         r = self.row(sale.id, end="2026-11-30")              # the refund is dated after this cutoff
-        self.assertEqual(r.net_collected, 5000)              # unaffected - as of end, nothing was refunded yet
+        self.assertEqual((r.collected_at_sale, r.refunded), (5000, 0))              # unaffected - as of end, nothing was refunded yet
         r = self.row(sale.id, end="2026-12-31")              # now the refund is in view
-        self.assertEqual(r.net_collected, 5000 - 7000)
+        self.assertEqual((r.collected_at_sale, r.refunded), (5000, 7000))
 
-    def test_net_collected_aggregates_two_separate_return_documents_on_one_invoice(self):
+    def test_refunds_aggregates_two_separate_return_documents_on_one_invoice(self):
         self.n += 1
         sale = sales.post_sale(
             self.con, self.admin, request_key=f"sale-key-{self.n:04d}", customer_id=None, sale_date="2026-11-10",
@@ -406,7 +411,7 @@ class TradeinReportTest(unittest.TestCase):
             f"AND jl.account_code IN ({','.join('?' * len(codes))}) WHERE r.sale_id=?",
             (*codes, sale.id)).fetchone()[0]
         r = self.row(sale.id)
-        self.assertEqual(r.net_collected, 8000 - refunded)
+        self.assertEqual((r.collected_at_sale, r.refunded), (8000, refunded))
 
     def test_report_is_denied_to_a_user_without_cost_visibility(self):
         clerk = users.create_user(self.con, self.admin, "clerk1", "موظف", "Clerk12345", "cashier")
@@ -414,3 +419,125 @@ class TradeinReportTest(unittest.TestCase):
         self.sell(price=7000, value=2000)
         with self.assertRaises(reports.ReportError):
             reports.build_for(self.con, clerk, "tradein_profitability", "2026-11-01", "2026-11-30")
+
+
+class InvoiceProfitabilityTest(unittest.TestCase):
+    """Every sale kind side by side, against hand-worked figures: one unit costs 6,000, no tax."""
+
+    setUp, tearDown = TradeinReportTest.setUp, TradeinReportTest.tearDown
+    line_id, trade_in_id = TradeinReportTest.line_id, TradeinReportTest.trade_in_id
+
+    def post(self, qty, price, payments, customer=None, trade_ins=()):
+        self.n += 1
+        return sales.post_sale(
+            self.con, self.admin, request_key=f"inv-key-{self.n:04d}", customer_id=customer, sale_date="2026-11-10",
+            lines=[SaleLineIn(self.acc, qty, price)], payments=payments, trade_ins=list(trade_ins))
+
+    def give_back(self, sale, qty, key, day="2026-11-12", con=None, method=None):
+        con = con or self.con
+        sale_returns.post_return(con, self.admin, request_key=key, sale_id=sale.id,
+                                 lines=[ReturnLineIn(self.line_id(sale.id), qty, "sound")], reason="إرجاع",
+                                 return_date=day, refund_method=method)
+
+    def mixed_book(self):
+        cust = self.con.execute(
+            "INSERT INTO customers (name, name_norm, mobile, credit_limit, national_id, address) VALUES "
+            "('عميل وهمي','عميل وهمي','01000000011',500000,'29001011234567','عنوان وهمي') RETURNING id").fetchone()[0]
+        cash = self.post(1, 10000, [Payment("cash", 10000, received=10000)])
+        credit = self.post(1, 9000, [Payment("credit", 9000)], cust)
+        instalment = self.post(1, 12000, [Payment("installment", 12000)], cust)
+        installments.post_contract(
+            self.con, self.admin, request_key="contract-0001", sale_id=instalment.id, down=2000, rate_bp=2000,
+            months=6, first_due="2026-12-10", national_id="29001011234567", down_method="cash",
+            contract_date="2026-11-10")
+        split = self.post(2, 8000, [Payment("cash", 6000, received=6000), Payment("credit", 10000)], cust)
+        exchange = self.post(1, 7000, [Payment("cash", 5000, received=5000)],
+                             trade_ins=[TradeIn("battery", "بطارية قديمة", 1, 2000)])
+        old_goods.sell(self.con, self.admin, request_key="old-sale-0001",
+                       lines=[(self.trade_in_id(exchange.id), 1, 2600)], method="cash", sale_date="2026-11-15")
+        return cash, credit, instalment, split, exchange
+
+    def figures(self, exchange="all", start="2026-11-01", end="2026-11-30"):
+        return [(r.number, r.revenue, r.cost, r.invoice_profit, r.collected_at_sale, r.refunded)
+                for r in tradein_report.collect(self.con, start, end, exchange)]
+
+    def balance(self, account):
+        return self.con.execute("SELECT coalesce(sum(credit - debit), 0) FROM journal_lines WHERE account_code=?",
+                                (account,)).fetchone()[0]
+
+    def item_report_profit(self, start, end):
+        return sum(f.profit for f in profit_report.collect(self.con, start, end, "item").values())
+
+    def test_every_sale_kind_matches_the_hand_figures_the_ledger_and_the_item_report(self):
+        cash, credit, instalment, split, exchange = self.mixed_book()
+        self.assertEqual(self.figures(), [
+            (cash.number, 10000, 6000, 4000, 10000, 0),
+            (credit.number, 9000, 6000, 3000, 0, 0),
+            (instalment.number, 12000, 6000, 6000, 0, 0),      # the contract's 2,000 down is not on the invoice
+            (split.number, 16000, 12000, 4000, 6000, 0),
+            (exchange.number, 7000, 6000, 1600, 5000, 0)])     # items 1,000 + old battery 2,600 - 2,000
+        grand = reports.build(self.con, "tradein_profitability", "2026-11-01", "2026-11-30").rows[-1][1]
+        self.assertEqual(grand[3:12], (54000, 36000, 18000, 2000, 0, 600, 18600, 21000, 0))
+        self.assertEqual(self.item_report_profit("2026-11-01", "2026-11-30"), 18000)
+        self.assertEqual(self.balance("4160") + self.balance("5170"), 18000)
+        self.assertEqual(self.balance("4150") + self.balance("5130"), 600)
+
+    def test_the_exchange_filter_splits_the_invoices_without_overlap(self):
+        exchange = self.mixed_book()[-1]
+        self.assertEqual([r[0] for r in self.figures("with")], [exchange.number])
+        self.assertEqual(sorted(self.figures("with") + self.figures("without")), sorted(self.figures()))
+        plain = reports.build(self.con, "tradein_profitability", "2026-11-01", "2026-11-30", "without")
+        self.assertFalse([h for h in plain.headers if "القديم" in h or "التعادل" in h])
+        self.assertEqual(plain.rows[-1][1][6], 17000)          # displayed invoices' profit only
+        with self.assertRaises(reports.ReportError):
+            reports.build(self.con, "tradein_profitability", "2026-11-01", "2026-11-30", "bogus")
+
+    def test_old_goods_cells_are_blank_on_invoices_that_took_none(self):
+        self.mixed_book()
+        table = reports.build(self.con, "tradein_profitability", "2026-11-01", "2026-11-30")
+        at = table.headers.index("ربح القديم المباع")
+        self.assertEqual([cells[at] for kind, cells in table.rows if kind == "line"], [None] * 4 + [600])
+
+    def test_returns_reduce_their_invoice_and_a_credit_share_is_not_money_paid_back(self):
+        _cash, credit, _instalment, split, _exchange = self.mixed_book()
+        self.give_back(credit, 1, "ret-credit-0001")
+        self.give_back(split, 1, "ret-split-0001", method="cash")
+        rows = {r[0]: r[1:] for r in self.figures()}
+        self.assertEqual(rows[credit.number], (0, 0, 0, 0, 0))
+        self.assertEqual(rows[split.number][:4], (8000, 6000, 2000, 6000))
+        self.assertEqual(rows[split.number][4], -self.balance_of_return(split, "1110"))
+        self.assertEqual(sum(r[2] - (600 if r[1] == 6000 and r[3] == 5000 else 0) for r in rows.values()),
+                         self.item_report_profit("2026-11-01", "2026-11-30"))
+
+    def balance_of_return(self, sale, account):
+        return self.con.execute(
+            "SELECT coalesce(sum(jl.debit - jl.credit), 0) FROM sale_returns r JOIN journal_lines jl "
+            "ON jl.entry_id = r.journal_entry_id WHERE r.sale_id=? AND jl.account_code=?",
+            (sale.id, account)).fetchone()[0]
+
+    def test_a_later_return_is_the_whole_difference_from_the_item_report_of_its_own_period(self):
+        cash = self.post(1, 10000, [Payment("cash", 10000, received=10000)])
+        self.give_back(cash, 1, "ret-late-0001", day="2026-12-05")
+        self.assertEqual(self.figures()[0][3], 4000)                       # cut off before the return
+        self.assertEqual(self.figures(end="2026-12-31")[0][3], 0)          # the invoice carries it once known
+        self.assertEqual(self.figures(start="2026-12-01", end="2026-12-31"), [])
+        self.assertEqual(self.item_report_profit("2026-12-01", "2026-12-31"), -4000)
+
+    def test_a_return_committed_while_the_report_reads_cannot_split_its_figures(self):
+        sale = self.post(1, 10000, [Payment("cash", 10000, received=10000)])
+        writer = open_main_db(self.dir / "o.db")
+        real = tradein_report._cash_figures
+
+        def commit_then_read(con, start, end):
+            self.give_back(sale, 1, "ret-race-0001", con=writer)
+            return real(con, start, end)
+
+        try:
+            with mock.patch.object(tradein_report, "_cash_figures", commit_then_read):
+                table = reports.build(self.con, "tradein_profitability", "2026-11-01", "2026-11-30")
+        finally:
+            writer.close()
+        cells = table.rows[0][1]
+        self.assertEqual((cells[3], cells[-4], cells[-2]), (10000, 4000, 0))      # all from before it
+        after = self.figures()[0]
+        self.assertEqual((after[1], after[5]), (0, 10000))

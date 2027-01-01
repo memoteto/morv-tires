@@ -1402,6 +1402,9 @@ def _capture_tradein_report(win, app, out, tag, report):
     end = date.today().isoformat()
     _capture_whole_report(win, app, out, tag, report, "tradein_profitability", _seed_tradein, end, variant="notax")
     _capture_whole_report(win, app, out, tag, report, "tradein_profitability", _seed_tradein_taxed, end, variant="vat")
+    for choice in ("with", "without"):                   # the filter changes which columns exist
+        _capture_whole_report(win, app, out, tag, report, "tradein_profitability", _seed_tradein_taxed, end,
+                              choice, variant="vat")
 
 
 def _seed_installments(con, admin):
