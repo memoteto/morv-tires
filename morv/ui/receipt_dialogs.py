@@ -5,8 +5,9 @@ from datetime import date
 from PySide6.QtWidgets import QComboBox, QLineEdit
 
 from morv.core.money import MoneyError, fmt, parse_money
-from morv.infra import customer_receipts, ledger
+from morv.infra import customer_receipts, installments, ledger
 from morv.infra.customer_receipts import ReceiptError
+from morv.infra.installments import ContractError
 from morv.ui.modal import Modal
 from morv.ui import summary_widgets
 from morv.ui.adaptive_layout import AdaptiveFields
@@ -77,6 +78,29 @@ class ReverseReceiptDialog(Modal):
                 self.session.con, self.session.user, request_key=self._key, receipt_id=self.receipt_id,
                 reason=self.reason.text())
         except (ReceiptError, ledger.LedgerError) as e:
+            self.notice.show_message(str(e))
+            return
+        self.accept()
+
+
+class ReverseInstallmentReceiptDialog(Modal):
+    def __init__(self, session, payment_id: int, parent=None):
+        super().__init__("عكس تحصيل قسط", parent, size="small")
+        self.session, self.payment_id, self.saved = session, payment_id, None
+        self._key = uuid.uuid4().hex
+        self.body.addWidget(muted("يُسجَّل مستند عكس بتاريخ اليوم ويعود القسط مستحقًا، ويبقى الإيصال الأصلي كما هو."))
+        self.reason = QLineEdit()
+        self.reason.setPlaceholderText("اكتب السبب")
+        self.body.addWidget(field("سبب العكس *", self.reason))
+        self.add_footer("عكس التحصيل", self.save, danger=True)
+        self.reason.setFocus()
+
+    def save(self) -> None:
+        try:
+            self.saved = installments.reverse_payment(
+                self.session.con, self.session.user, request_key=self._key, payment_id=self.payment_id,
+                reason=self.reason.text())
+        except (ContractError, ledger.LedgerError) as e:
             self.notice.show_message(str(e))
             return
         self.accept()

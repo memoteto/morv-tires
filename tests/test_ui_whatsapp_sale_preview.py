@@ -27,6 +27,16 @@ class SaleWhatsAppPreviewTest(unittest.TestCase):
         users.set_permission(f.con, f.admin, f.cashier.id, "whatsapp.communicate", True)
         self.session = Session(f.con, f.cashier)
 
+    def test_the_party_name_is_shown_as_text_never_as_markup(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QLabel
+        from morv.ui.whatsapp_documents import SaleWhatsAppPreview
+
+        dlg = own_widget(self, SaleWhatsAppPreview(self.session, self.fixture.sale.id))
+        shown = [label for label in dlg.findChildren(QLabel) if label.text() == dlg.recipient.name]
+        self.assertEqual(len(shown), 1)
+        self.assertEqual(shown[0].textFormat(), Qt.TextFormat.PlainText)
+
     def test_preview_requires_selection_and_checks_current_consent_before_invoice(self):
         from morv.core.text import ltr
         from morv.infra import whatsapp_consents

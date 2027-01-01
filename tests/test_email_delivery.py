@@ -102,6 +102,20 @@ class EmailDeliveryTest(DeliveryFixture, unittest.TestCase):
         with patch.object(email_delivery, "_PROCESS", "new-process"):
             self.assertEqual(email_delivery.previous(self.con, data).status, "unknown")
 
+    def test_a_result_that_could_not_be_stored_can_be_resent_only_after_confirmation(self):
+        import sqlite3
+        data = self.prepare()
+        with patch("smtplib.SMTP") as smtp:
+            smtp.return_value.send_message.return_value = {}
+            with patch.object(email_delivery, "finish", side_effect=sqlite3.OperationalError("database is locked")):
+                with self.assertRaises(EmailError):
+                    self.send(data)
+            previous = email_delivery.previous(self.con, data)
+            self.assertEqual(previous.status, "unknown")
+            with self.assertRaises(EmailError):
+                self.send(data, previous)
+            self.assertEqual(self.send(data, previous, True).status, "accepted")
+
     def test_installment_attachments_are_bound_to_the_contract_buyer(self):
         from dataclasses import replace
         from morv.infra import installments, installment_view

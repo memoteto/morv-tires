@@ -6,7 +6,9 @@ import unittest
 from pathlib import Path
 
 from morv.core.sales_rules import Payment
-from morv.infra import installments, interest_recognition, interest_reversal, interest_review, ledger, sales, users
+from morv.core.text import ltr
+from morv.infra import (cash_closing, installments, interest_recognition, interest_reversal, interest_review, ledger,
+                        period_lock, profit, sales, treasury, users)
 from morv.infra.db.bootstrap import open_main_db
 from morv.infra.interest_reversal import ReversalError
 from morv.infra.sales import SaleLineIn
@@ -136,6 +138,51 @@ class InterestReversalTest(unittest.TestCase):
         with self.assertRaises(ReversalError):
             self.reverse(rec)
         self.assertEqual(interest_reversal.reversible(self.con), [])
+
+    def lock_july(self):
+        """July recognised on its last day, the till closed, and the period locked through it."""
+        rec = self.recognise("2025-07", "2025-07-31")
+        book = cash_closing.book_snapshot(self.con)[1]
+        cash_closing.close_day(self.con, self.admin, request_key="irs-close-0001", closing_date="2025-07-31",
+                               counted=book, expected_book=book)
+        period_lock.lock_period(self.con, self.admin, request_key="irs-lock-0001", through_date="2025-07-31")
+        return rec
+
+    def test_a_month_inside_a_locked_period_cannot_be_reversed(self):
+        rec = self.lock_july()
+        before = (self.balance("2410"), self.balance("4140"))
+        with self.assertRaises(ReversalError) as ctx:
+            self.reverse(rec)
+        self.assertIn("مقفلة", str(ctx.exception))
+        self.assertIn(ltr("2025-07-31"), str(ctx.exception))
+        self.assertEqual((self.balance("2410"), self.balance("4140")), before)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM interest_recognition_reversals").fetchone()[0], 0)
+        self.assertEqual(period_lock.blockers(self.con, "2025-07-31"), [])      # the closing stays valid
+
+    def test_the_distribution_of_a_locked_month_stays_valid(self):
+        rec = self.lock_july()
+        partner = treasury.add_partner(self.con, self.admin, "شريك وهمي").id
+        profit.set_shares(self.con, self.admin, request_key="irs-shares-0001", effective_from="2025-07-01",
+                          shares=[(partner, 10_000)], memo="محضر وهمي")
+        before = profit.preview(self.con, "2025-07-31")
+        with self.assertRaises(ReversalError):
+            self.reverse(rec)
+        self.assertEqual(profit.preview(self.con, "2025-07-31"), before)
+
+    def test_a_month_after_the_lock_can_still_be_reversed_and_opening_the_lock_is_the_way_out(self):
+        july = self.lock_july()
+        august = self.recognise("2025-08", "2025-08-31")
+        self.reverse(august)
+        period_lock.unlock_period(self.con, self.admin, request_key="irs-unlock-0001",
+                                  lock_id=period_lock.latest_lock(self.con)[0], memo="تصحيح فائدة")
+        self.reverse(july)
+        self.assertEqual(self.balance("4140"), 0)
+
+    def test_a_reversal_made_before_the_lock_still_replays_after_it(self):
+        rec = self.recognise("2025-07", "2025-07-31")
+        self.reverse(rec, key="irs-replay-0001")
+        self.lock_july()
+        self.assertTrue(self.reverse(rec, key="irs-replay-0001").replayed)
 
 
 if __name__ == "__main__":

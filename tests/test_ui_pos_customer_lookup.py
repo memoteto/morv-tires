@@ -221,3 +221,20 @@ class PosSelectedCustomerRefreshTest(PosFixture):
                 self.assertIsNone(p.posted)
                 self.assertEqual(tuple(self.con.iterdump()), before)
 
+
+
+@require_qt()
+class PosCustomerNoteTest(PosFixture):
+    def test_the_note_on_the_customer_card_is_shown_when_the_customer_is_picked(self):
+        from morv.infra import customers
+        from morv.infra.customers import Customer
+        by = self.session.user
+        warned = customers.create(self.con, by, Customer(None, "بكر الوهمي", "01000000012", notes="لا يُباع له آجل"))
+        plain = customers.create(self.con, by, Customer(None, "أحمد الوهمي", "01000000011"))
+        form = self.page()
+        form._pick_customer(customers.get_search_row(self.con, warned.id))
+        self.assertIn("لا يُباع له آجل", form.notice.text())
+        self.assertFalse(form.notice.isHidden())
+        form._pick_customer(customers.get_search_row(self.con, plain.id))
+        self.assertEqual(form.notice.text(), "")
+        self.assertTrue(form.notice.isHidden())

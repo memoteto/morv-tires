@@ -2,6 +2,7 @@
 from dataclasses import dataclass, replace
 import json
 
+from morv.core import item_kinds
 from morv.core.rfq import RfqError, decode_line, decode_terms, integer, text
 from morv.infra import settings
 from morv.infra.db.connection import transaction
@@ -156,6 +157,10 @@ def _share(total, units, lo, hi):
     return total * hi // units - total * lo // units
 
 
+def _allows_dot(con, item_id):
+    return item_kinds.BY_KEY[con.execute("SELECT kind FROM items WHERE id=?", (item_id,)).fetchone()[0]].allows_dot
+
+
 def _pieces(con, basket, receipts, dots):
     """Split each received range over the basket's price segments; shares follow the received units."""
     price = basket["price"]
@@ -183,6 +188,8 @@ def _pieces(con, basket, receipts, dots):
             offset += seg.qty
             if hi <= lo:
                 continue
+            if (seg.dot or dots.get(award_line)) and not _allows_dot(con, seg.item_id):
+                raise RfqError("لا يُسجَّل DOT لهذا النوع")
             out.append((award_line, PurchaseLine(
                 seg.item_id, hi - lo, seg.unit_cost, seg.dot or dots.get(award_line),
                 _share(seg.line_discount, seg.qty, lo, hi), None, seg.input_tax_rate, seg.input_tax_deductible)))

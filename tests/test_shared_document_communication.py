@@ -302,6 +302,8 @@ class SharedDocumentCommunicationTest(DeliveryFixture, unittest.TestCase):
                                 self.assertEqual(Decimal(str(cell.value)) * 100, value)
                             elif value in (None, ""):
                                 self.assertIn(cell.value, (None, ""))
+                            elif field == reports.DATE and report_export._date_cell(str(value)):
+                                self.assertNotIsInstance(cell.value, str)
                             else:
                                 self.assertEqual(cell.value, str(value))
                 finally:

@@ -157,6 +157,28 @@ class EmailDeliveryUiTest(DeliveryFixture, unittest.TestCase):
             invoke_record_action(actions["إرسال سند سداد"])
             opened.assert_called_once_with(page, restricted, email_documents.Ref("supplier_payment", payment.id))
 
+    def test_the_party_name_is_shown_as_text_never_as_markup(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QLabel
+        from morv.ui.email_documents import EmailComposeDialog
+        from morv.ui.session import Session
+
+        dialog = own_widget(self, EmailComposeDialog(Session(self.con, self.admin), self.ref))
+        shown = [label for label in dialog.findChildren(QLabel) if dialog.data.name in label.text()]
+        self.assertEqual(len(shown), 1)
+        self.assertEqual(shown[0].textFormat(), Qt.TextFormat.PlainText)
+
+    def test_a_confirmation_question_is_never_read_as_markup(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QLabel
+        from morv.ui.modal import Confirm
+
+        get_app()
+        question = "إرسال المستند إلى <b>شركة</b> — a@example.com؟"
+        box = own_widget(self, Confirm("تأكيد", question))
+        label = next(w for w in box.findChildren(QLabel) if w.text() == question)
+        self.assertEqual(label.textFormat(), Qt.TextFormat.PlainText)
+
     def test_preview_before_send_and_no_duplicate_click(self):
         from morv.infra import email_delivery
         from morv.ui import printing, workers

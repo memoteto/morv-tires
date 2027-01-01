@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from morv.core import eir
+from morv.infra import installments
 from morv.infra import interest_recognition as engine
 from morv.infra.schedule_cache import SHARED
 from morv.infra import ledger
@@ -71,6 +72,13 @@ def _contract_items(con: sqlite3.Connection, through: str, *, schedule_cache=Non
         "SELECT id, number, contract_date FROM installment_contracts "
         "WHERE contract_date <= ? ORDER BY id", (through,))
     for cid, number, start in contracts:
+        cancelled = installments.cancellation(con, cid)
+        if cancelled and cancelled[1] <= through:
+            continue            # settled by a full return on or before the end: nothing is left to recognise
+        # Until its cancellation date the contract counts as live; the engine refuses it, so its months before then
+        # block unless they were recognised in time.
+        recognised = {r[0] for r in con.execute("SELECT period FROM active_interest_recognitions WHERE contract_id=?",
+                                                (cid,))} if cancelled else ()
         last_due = con.execute("SELECT max(due_date) FROM installment_rows WHERE contract_id=?",
                                (cid,)).fetchone()[0] or start
         simulated: dict[str, int] = {}
@@ -78,6 +86,8 @@ def _contract_items(con: sqlite3.Connection, through: str, *, schedule_cache=Non
             end = month_end(period)
             if end.isoformat() > through:
                 break
+            if period in recognised:
+                continue
             try:
                 state = engine.evaluate(con, cid, period, end, simulated, _schedule_cache=schedules)
             except engine.RecognitionError as exc:

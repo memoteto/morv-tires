@@ -171,3 +171,34 @@ class RestoreTest(NrvBase):
         self.con.execute("UPDATE cost_allocations SET writedown_released = writedown_released + 1 "
                          "WHERE return_line_id IS NOT NULL")
         self.assertTrue(any("استعادة الانخفاض" in b for b in inventory.reconcile(self.con)))
+
+    def test_sound_return_after_a_full_writedown_posts_no_zero_cost_line(self):
+        self.writedown([self.layers[0]], 0)                       # W = 480000, so a sale releases all of its 120000
+        sale, line = self.sell(1, "sale-rst-0012", "2026-11-10")
+        self.give_back(sale, line, 1, "ret-rst-0012", "2026-11-12")
+        self.assertEqual(sorted(self.entry("sale_return")),
+                         [("1110", 0, 200000), ("1410", 120000, 0), ("1490", 0, 120000), ("4190", 200000, 0)])
+        self.assertEqual(self.layer(self.layers[0]), (4, 480000, 480000))
+        self.assertEqual(inventory.reconcile(self.con), [])
+
+    def test_unit_sold_before_a_valuation_returns_to_the_current_writedown(self):
+        sale, line = self.sell(1, "sale-rst-0013", "2026-11-03")             # r = 0: no valuation existed yet
+        self.writedown([self.layers[0]], 95000, key="nw-rst-0008")           # W = 75000 over the 3 units left
+        self.give_back(sale, line, 1, "ret-rst-0013", "2026-11-12")
+        self.assertEqual(sorted(self.entry("sale_return")),
+                         [("1110", 0, 200000), ("1410", 120000, 0), ("1490", 0, 25000), ("4190", 200000, 0),
+                          ("5110", 0, 120000), ("5150", 25000, 0)])
+        self.assertEqual(self.layer(self.layers[0]), (4, 480000, 100000))     # net 380000 = 4 x the 95000 NRV
+        self.assertEqual(self.requests(), [])
+        self.assertEqual(inventory.reconcile(self.con), [])
+
+    def test_unit_sold_before_a_stale_valuation_restores_nothing_and_asks_for_a_revaluation(self):
+        item = self.item("S-4")
+        layer = self.buy(item, 4, 120000, "2024", "stale-buy-0004", day="2026-10-01")
+        sale, line = self.sell(1, "sale-rst-0014", "2026-10-03", item=item)
+        self.writedown([layer], 95000, key="nw-rst-0009", day="2026-10-05")
+        self.give_back(sale, line, 1, "ret-rst-0014", "2026-11-12")
+        self.assertEqual(self.layer(layer), (4, 480000, 75000))
+        self.assertEqual(self.requests(), [(layer, 0, 0, "stale", "open")])
+        self.assertNotIn("5150", {r[0] for r in self.entry("sale_return")})
+        self.assertEqual(inventory.reconcile(self.con), [])

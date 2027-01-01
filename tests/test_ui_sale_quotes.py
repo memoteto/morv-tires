@@ -56,6 +56,32 @@ class SaleQuoteUiTest(_Fixture, unittest.TestCase):
         self.assertEqual(self.con.execute("SELECT count(*) FROM sales").fetchone()[0], 0)
         self.assertEqual(self.con.execute("SELECT count(*) FROM stock_issues").fetchone()[0], 0)
 
+    def test_revising_a_wholesale_customers_quote_prices_new_rows_at_the_customer_tier(self):
+        from morv.core.text import norm_ar
+        from morv.infra import customers, sale_quotes, users
+        from morv.ui.sale_quote_dialog import SaleQuoteDialog
+        from morv.ui.session import Session
+
+        item = self.con.execute(
+            "INSERT INTO items (kind, code, name, name_norm, price_retail, price_wholesale, price_super) "
+            "VALUES ('service','SV-T','خدمة بفئات',?,200000,150000,140000)", (norm_ar("خدمة بفئات"),)).lastrowid
+        customer = customers.create(self.con, self.admin,
+                                    customers.Customer(None, "ورشة وهمية", "01000000011", price_level="wholesale"))
+        user = users.create_user(self.con, self.admin, "staff", "Staff", "Cash12345", "cashier")
+        cashier = Session(self.con, user)
+        first = self.destroy_on_cleanup(SaleQuoteDialog(cashier))
+        first._pick_customer(customers.get_search_row(self.con, customer.id))
+        first._add_row(item, "service", "خدمة بفئات")
+        self.assertEqual(first._rows[0]["price"].text(), "1500.00")
+        first.save()
+        self.assertIsNotNone(first.saved, first.notice.text())
+        revised = self.destroy_on_cleanup(
+            SaleQuoteDialog(cashier, sale_quotes.get_quote(self.con, user, first.saved.quote_id)))
+        self.assertFalse(revised.tier.isEnabled(), "a cashier cannot move the tier by hand")
+        self.assertEqual(revised.tier.currentData(), "wholesale")
+        revised._add_row(item, "service", "خدمة بفئات")
+        self.assertEqual([row["price"].text() for row in revised._rows], ["1500.00", "1500.00"])
+
     def test_pending_name_blocks_save_and_registration_selects_customer(self):
         from unittest.mock import patch
 

@@ -292,7 +292,8 @@ def reviewed_snapshot(load):
     return doc, identity, review
 
 
-def open_reviewed_document(parent, session, load, *, email_ref=None, whatsapp_ref=None):
+def open_reviewed_document(parent, session, load, *, email_ref=None, whatsapp_ref=None, link=None):
+    """Preview a document; link is (label, callback) for a button that opens a related document."""
     from morv.infra.reports import Table
 
     try:
@@ -312,6 +313,10 @@ def open_reviewed_document(parent, session, load, *, email_ref=None, whatsapp_re
         return
     try:
         add_reviewed_sharing(dialog, session, review, email_ref=email_ref, whatsapp_ref=whatsapp_ref)
+        if link is not None:
+            button = QPushButton(link[0])
+            button.clicked.connect(link[1])
+            dialog.add_footer_widget(button)
         dialog.exec()
     finally:
         dialog.deleteLater()
@@ -328,6 +333,7 @@ def sale_document(sale, shop) -> print_doc.Document:
         ("الكاشير", sale.cashier_name),
         ("الموبايل", sale.customer_mobile),
         ("طريقة الدفع", paid or "—"),
+        ("أسعار الأصناف", sale.tax_basis_label if sale.tax_enabled else ""),
         ("عنوان العميل", sale.customer_address),
         ("رقم العميل الضريبي", sale.customer_tax_id),
         ("المركبة", sale.vehicle_plate),
@@ -339,10 +345,16 @@ def sale_document(sale, shop) -> print_doc.Document:
     # Only attach the time when it belongs to the displayed invoice date.
     if sale.recorded_at.startswith(date + " "):
         date += " " + sale.recorded_at[len(date) + 1:len(date) + 6]
-    payment_details = []
+    on_account = sum(amount for method, amount, _r, _x in sale.payments if method in ("credit", "installment"))
+    # Paid and remaining are essential and print even at zero; old goods only when received.
+    payment_details = [("المبلغ المسدد", fmt(sale.total - sale.old_goods_value - on_account)),
+                       ("المتبقي عند الفاتورة", fmt(on_account))]
+    if sale.old_goods:
+        # Old goods settle part of the due; the invoice total above is unchanged.
+        payment_details.append(("قديم مستلم (من المستحق)", fmt(sale.old_goods_value)))
     for method, amount, received, reference in sale.payments:
         label = PRINT_PAYMENT_LABELS.get(method, method)
-        if len(sale.payments) > 1 or sale.returned:
+        if len(sale.payments) > 1 or sale.returned or sale.old_goods:
             payment_details.append((label, fmt(amount)))
         if method == "cash" and received is not None and received != amount:
             payment_details.append(("المستلم نقدًا", fmt(received)))
@@ -353,13 +365,18 @@ def sale_document(sale, shop) -> print_doc.Document:
     lines = []
     for line in sale.lines:
         detail = line.tax_label if sale.tax_enabled else ""
+        if line.warranty_nos:
+            numbers = "، ".join(f"{no} (مرتجع)" if no in line.warranty_returned else no
+                                for no in line.warranty_nos)
+            detail = f"{detail} · ضمان {numbers}" if detail else f"ضمان {numbers}"
         lines.append(print_doc.Line(
-            line.item_name, detail, str(line.qty), line.unit_price, line.net_total,
+            line.item_name, detail, str(line.qty), line.unit_price,
+            line.net_total if sale.tax_enabled else line.qty * line.unit_price,
             discount=line.line_discount + line.invoice_share if sale.tax_enabled else None,
             tax_amount=line.tax_amount if sale.tax_enabled else None))
     totals = [("الإجمالي قبل الخصم" if sale.tax_enabled else "الإجمالي", fmt(sale.subtotal))]
     discount = sale.line_discount + sale.invoice_discount
-    if discount or sale.tax_enabled:
+    if discount:
         totals.append(("الخصم", fmt(discount)))
     if sale.tax_enabled:
         totals.extend([
@@ -382,12 +399,30 @@ def receipt_document(receipt) -> print_doc.Document:
     info = [("العميل", receipt.customer_name), ("طريقة الدفع", METHOD_LABELS[receipt.method])]
     if receipt.contract_number:
         info.append(("رقم العقد", receipt.contract_number))
+    reversal = receipt.kind == "installment_receipt_reversal"
+    reversed_original = receipt.kind == "installment_receipt" and bool(receipt.reversal_number)
+    if reversal:
+        info += [("الإيصال الأصلي", receipt.original_number), ("سبب العكس", receipt.reason)]
+    if reversed_original:
+        info += [("الحالة", "معكوس"), ("مستند العكس", receipt.reversal_number)]
+    title = {"customer_receipt": "سند قبض", "installment_receipt_reversal": "مستند عكس تحصيل قسط"}.get(
+        receipt.kind, "إيصال تحصيل قسط (معكوس)" if reversed_original else "إيصال تحصيل قسط")
+    note = ("عكس تحصيل بتاريخ العكس؛ الإيصال الأصلي يبقى كما صدر." if reversal
+            else "إيصال معكوس: لا يُحتسب تحصيلًا فعالًا؛ انظر مستند العكس المذكور." if reversed_original
+            else "إثبات تحصيل، وليس فاتورة ضريبية.")
     return print_doc.Document(
-        title="سند قبض" if receipt.kind == "customer_receipt" else "إيصال تحصيل قسط",
-        number=receipt.number, date=receipt.day, info=info,
-        totals=[("المبلغ المحصّل", f"{fmt(receipt.amount)} ج.م")],
+        title=title, number=receipt.number, date=receipt.day, info=info,
+        totals=[("المبلغ المعكوس" if reversal else "المبلغ المحصّل (معكوس)" if reversed_original
+                 else "المبلغ المحصّل", f"{fmt(receipt.amount)} ج.م")],
         payment_details=[(f"القسط {no} · {due}", fmt(amount)) for no, due, amount in receipt.allocations],
-        note="إثبات تحصيل، وليس فاتورة ضريبية.", contact_in_header=True)
+        note=note, contact_in_header=True)
+
+
+def _cancellation_info(contract) -> list[tuple[str, str]]:
+    if not contract.cancellation:
+        return []
+    number, day = contract.cancellation
+    return [("حالة العقد", f"ملغى بمرتجع كامل {number} بتاريخ {day}")]
 
 
 def installment_schedule_document(contract) -> print_doc.Document:
@@ -404,8 +439,8 @@ def installment_schedule_document(contract) -> print_doc.Document:
                  for i, r in enumerate(contract.rows))
     return print_doc.Document(
         title="جدول سداد الأقساط الشهرية", number=contract.number, date=contract.contract_date,
-        info=[("المشتري", contract.customer_name), ("فاتورة البيع", contract.sale_number),
-              ("مدة التقسيط (شهر)", str(contract.months))],
+        info=[*_cancellation_info(contract), ("المشتري", contract.customer_name),
+              ("فاتورة البيع", contract.sale_number), ("مدة التقسيط (شهر)", str(contract.months))],
         grid=print_doc.DocumentGrid(headers, widths, rows),
         totals=[("إجمالي الأقساط المجدولة", f"{fmt(contract.instalments_due)} ج.م")],
         note="هذا الجدول يوضح مواعيد الاستحقاق والأرصدة المجدولة الأصلية، وليس كشفًا بالمبالغ المحصلة.",
@@ -469,7 +504,7 @@ def installment_contract_document(contract, *, combined=False) -> print_doc.Docu
              ("جهة العمل", contract.work_place))
     guarantor = (("الاسم", contract.guarantor_name), ("الرقم القومي", contract.guarantor_nid),
                  ("الموبايل", contract.guarantor_mobile), ("الصلة", contract.guarantor_relation))
-    info = [("فاتورة البيع", contract.sale_number),
+    info = [*_cancellation_info(contract), ("فاتورة البيع", contract.sale_number),
             ("مدة التقسيط", f"{contract.months} شهر"),
             ("العائد عن كامل المدة", f"{contract.rate_bp // 100}.{contract.rate_bp % 100:02d}%")]
     if contract.rows:
@@ -953,13 +988,13 @@ class PrintPreview(_PagedPreview):
             self._review_current()
             send(self.shop, self.doc)
         except (ValueError, LookupError, DatabaseFailure, PrintError) as e:
-            self.print_btn.setText(str(e))
+            self.notice.show_message(str(e))
             return
         self.printed = True
         if self.close_after_print:
             self.accept()
         else:
-            self.notice.show_message("تمت طباعة المستند", "success")
+            self.notice.show_message("أُرسل المستند إلى الطابعة", "success")
 
 
 class ReviewedDocumentVariants(PrintPreview):
@@ -1190,7 +1225,7 @@ class AccountReportActionsMixin:
     def print_statement(self):
         try:
             if self.statement_report_actions().print_document():
-                self.notify("تمت طباعة المستند")
+                self.notify("أُرسل المستند إلى الطابعة")
         except (ValueError, LookupError, DatabaseFailure, PrintError) as error:
             self.notice.show_message(str(error))
 

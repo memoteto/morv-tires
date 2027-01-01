@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from morv.core import inventory_nrv
-from morv.infra import ledger, settings, users
+from morv.infra import ledger, settings, stock_asof, users
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit
 
@@ -82,25 +82,19 @@ def _movement_mark(con, layer_id: int) -> int:
     return con.execute("SELECT coalesce(max(id), 0) FROM cost_allocations WHERE layer_id=?", (layer_id,)).fetchone()[0]
 
 
-_LAST_MOVEMENT = (
-    "SELECT max(e.entry_date) FROM cost_allocations a "
-    "LEFT JOIN stock_issues si ON si.id = a.issue_id "
-    "LEFT JOIN sale_return_lines srl ON srl.id = a.return_line_id LEFT JOIN sale_returns sr ON sr.id = srl.return_id "
-    "LEFT JOIN purchase_return_lines prl ON prl.id = a.purchase_return_line_id "
-    "LEFT JOIN purchase_returns pr ON pr.id = prl.return_id "
-    "LEFT JOIN stock_adjustment_lines sal ON sal.id = a.adjustment_line_id "
-    "LEFT JOIN stock_adjustments sa ON sa.id = sal.adjustment_id "
-    "LEFT JOIN opening_balance_lines ob ON ob.id = a.opening_line_id "
-    "JOIN journal_entries e ON e.id = coalesce(si.journal_entry_id, sr.journal_entry_id, pr.journal_entry_id, "
-    "sa.journal_entry_id, ob.journal_entry_id) WHERE a.layer_id = ?")
 _LAST_VALUATION = ("SELECT max(w.valuation_date) FROM inventory_writedown_lines l "
                    "JOIN inventory_writedowns w ON w.id = l.writedown_id WHERE l.layer_id = ? AND w.status = 'posted'")
 
 
+def last_valuation(con, layer_id: int) -> str | None:
+    """Date of the newest posted valuation document of the layer, a voiding one included."""
+    return con.execute(_LAST_VALUATION, (layer_id,)).fetchone()[0]
+
+
 def _check_history(con, layer_id: int, received: str, day: str) -> None:
     """Movements or valuations dated after the valuation date make it describe a vanished state."""
-    moved = con.execute(_LAST_MOVEMENT, (layer_id,)).fetchone()[0]
-    valued = con.execute(_LAST_VALUATION, (layer_id,)).fetchone()[0]
+    moved = stock_asof.latest_layer_movement(con, layer_id)
+    valued = last_valuation(con, layer_id)
     for label, when in (("استلام الطبقة", received), ("حركة على الطبقة", moved), ("تقييم سابق للطبقة", valued)):
         if when and when > day:
             raise WritedownError(f"طبقة {layer_id}: {label} بتاريخ {when} بعد تاريخ التقييم {day}")

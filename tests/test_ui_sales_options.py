@@ -62,7 +62,7 @@ class SalesOptionsUiTest(_Fixture, unittest.TestCase):
         page = self.destroy_on_cleanup(PosPage(self.session))
         self.assertFalse(page.has_draft())
         self.assertTrue(page.tier_field.isHidden())
-        self.assertTrue(page.tier_chip.isHidden())
+        self.assertFalse(hasattr(page, "tier_chip"))                       # the tier is one field, not repeated as a chip
         self.assertTrue(page.split_btn.isHidden())
         self.assertEqual(page.pay1_method.count(), 1)
         self.assertEqual(page.pay1_method.currentData(), "wallet")

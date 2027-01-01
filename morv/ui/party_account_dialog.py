@@ -19,6 +19,9 @@ from morv.ui.table_sort import DateHeaderOrder
 from morv.ui.widgets import danger_button, field, icon_button, menu_button, muted
 from morv.ui.workers import run_async
 
+REVERSE_RIGHT = {"customer_receipt": "receipts.post", "customer_deposit": "receipts.post",
+                 "purchase_return": "purchases.post", "installment_receipt": "installments.manage"}
+
 
 def _operation(row):
     if not row.method or row.kind == "installment_contract":
@@ -258,6 +261,12 @@ class PartyAccountDialog(AccountFiltersMixin, printing.AccountReportActionsMixin
                 if self.send_button is not None:
                     self.send_button.setToolTip(scope)
             self.set_page_records(data.rows, "لا توجد عمليات مطابقة")
+            if data.diagnostics:
+                shown = "؛ ".join(f"قيد {ltr(str(entry))} · {ltr(day)} · {ltr(fmt(debit - credit))}"
+                                  for entry, day, debit, credit in data.diagnostics[:3])
+                more = " …" if len(data.diagnostics) > 3 else ""
+                self.notice.show_message("قيد غير منسوب إلى مستند في حساب التقسيط (لا يدخل في كشف أي عميل): "
+                                         + shown + more, "warn")
             if not self.offset and not data.has_more and data.rows:
                 self.count.setText(f"{len(data.rows)} عملية")
             self.next.setEnabled(data.has_more)
@@ -280,10 +289,10 @@ class PartyAccountDialog(AccountFiltersMixin, printing.AccountReportActionsMixin
         contract = bool(enabled and row.kind == "installment_contract")
         self.contract_button.setVisible(contract)
         self.contract_button.setEnabled(contract)
-        reversible = bool(row and row.kind in ("customer_receipt", "customer_deposit", "purchase_return"))
+        reversible = bool(row and row.kind in REVERSE_RIGHT)
         self.reverse_btn.setVisible(reversible)
-        permission = "purchases.post" if row and row.kind == "purchase_return" else "receipts.post"
-        self.reverse_btn.setEnabled(bool(enabled and row.reversible and self.session.can(permission)))
+        self.reverse_btn.setEnabled(bool(enabled and row.reversible and self.session.can(
+            REVERSE_RIGHT.get(row.kind, ""))))
 
     def preview_selected(self, _checked=False, *, contract_kind="installment_bundle"):
         row = self._selected_document()
@@ -331,18 +340,18 @@ class PartyAccountDialog(AccountFiltersMixin, printing.AccountReportActionsMixin
             return
         try:
             fresh = party_account.record(self.session.con, self.session.user, self.party, self.party_id, row.key)
-            permission = "purchases.post" if row.kind == "purchase_return" else "receipts.post"
-            if fresh != row or not fresh.reversible or not self.session.can(permission):
+            if fresh != row or not fresh.reversible or not self.session.can(REVERSE_RIGHT[row.kind]):
                 raise ValueError("تغير المستند أو صلاحية عكسه؛ حدّث الحساب")
         except (ValueError, DatabaseFailure) as error:
             self.notice.show_message(str(error))
             return
         from morv.ui.deposit_dialogs import ReverseDepositDialog
         from morv.ui.purchase_return_dialogs import ReversePurchaseReturnDialog
-        from morv.ui.receipt_dialogs import ReverseReceiptDialog
+        from morv.ui.receipt_dialogs import ReverseInstallmentReceiptDialog, ReverseReceiptDialog
 
         factory = {"customer_receipt": ReverseReceiptDialog, "customer_deposit": ReverseDepositDialog,
-                   "purchase_return": ReversePurchaseReturnDialog}[row.kind]
+                   "purchase_return": ReversePurchaseReturnDialog,
+                   "installment_receipt": ReverseInstallmentReceiptDialog}[row.kind]
         dialog = factory(self.session, row.id, self)
         try:
             if dialog.exec() == QDialog.DialogCode.Accepted:

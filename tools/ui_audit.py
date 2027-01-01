@@ -134,7 +134,7 @@ def _dialog_lot(session, item_id):
 
 # Tabs holding a table or form of their own, which a shot of the page's first tab never shows
 EXTRA_TABS = {"inventory": (("lots", "الدفعات (DOT)"), ("stock", "الجرد والتسويات"),
-                            ("defective", "المخزون المعيب"))}
+                            ("defective", "المخزون المعيب"), ("old_goods", "المخزون القديم"))}
 
 
 def _open_first_preview(page, app) -> bool:
@@ -463,6 +463,329 @@ def _capture_pos_vat(win, page, session, app, out, tag, report):
         _settle(app)
 
 
+def _audit_accessory(con, admin) -> tuple:
+    """The audit accessory with stock, created once: (id, kind, name)."""
+    from morv.core.text import norm_ar
+    from morv.infra import purchasing
+
+    row = con.execute("SELECT id,kind,name FROM items WHERE code='AUDIT-ACC-1'").fetchone()
+    if row:
+        return row
+    name = "دعاسة أرضية تجريبية"
+    item_id = con.execute(
+        "INSERT INTO items (kind, code, name, name_norm, brand, price_retail, price_wholesale, price_super, min_qty) "
+        "VALUES ('accessory','AUDIT-ACC-1',?,?, 'Generic', 90000, 85000, 80000, 2)", (name, norm_ar(name))).lastrowid
+    supplier_id = con.execute("SELECT id FROM suppliers ORDER BY id LIMIT 1").fetchone()[0]
+    purchasing.post_invoice(con, admin, request_key="audit-accessory-stock", supplier_id=supplier_id,
+                            supplier_invoice_no="AUDIT-ACC", invoice_date="2026-11-01",
+                            lines=[purchasing.PurchaseLine(item_id, 10, 50000)])
+    return item_id, "accessory", name
+
+
+def _capture_pos_accessory(win, page, session, app, out, tag, report):
+    """An accessory in the real sale invoice: no DOT or lot picker, stock shown, price and total filled."""
+    if page._rows:
+        raise RuntimeError("audit: POS accessory requires an empty audit draft")
+    item_id, kind, name = _audit_accessory(session.con, session.user)
+    try:
+        page.kind_tabs["accessory"].click()
+        _settle(app)
+        page._add_row(item_id, kind, name)
+        row = page._rows[-1]
+        row["qty_spin"].setValue(2)
+        row["qty_spin"].editingFinished.emit()
+        _settle(app)
+        if len(page._rows) != 1 or not row["widget"].isVisible():
+            raise RuntimeError("audit: accessory row missing in the sale invoice")
+        _capture_checked(win, app, out, f"page_pos_accessory_{tag}", report)
+    finally:
+        page.kind_tabs[None].click()
+        page._reset_after_post()
+        _flush_deleted(app)
+        _settle(app)
+
+
+def _audit_battery(con, admin) -> tuple:
+    """The audit battery with stock, created once: (id, kind, name)."""
+    from morv.core.text import norm_ar
+    from morv.infra import purchasing
+
+    row = con.execute("SELECT id,kind,name FROM items WHERE code='AUDIT-BAT-1'").fetchone()
+    if row:
+        return row
+    name = "بطارية تجريبية 65 أمبير"
+    item_id = con.execute(
+        "INSERT INTO items (kind, code, name, name_norm, brand, price_retail, price_wholesale, price_super, min_qty) "
+        "VALUES ('battery','AUDIT-BAT-1',?,?, 'Generic', 300000, 290000, 280000, 2)", (name, norm_ar(name))).lastrowid
+    supplier_id = con.execute("SELECT id FROM suppliers ORDER BY id LIMIT 1").fetchone()[0]
+    purchasing.post_invoice(con, admin, request_key="audit-battery-stock", supplier_id=supplier_id,
+                            supplier_invoice_no="AUDIT-BAT", invoice_date="2026-11-01",
+                            lines=[purchasing.PurchaseLine(item_id, 10, 200000)])
+    return item_id, "battery", name
+
+
+def _capture_pos_old_battery(win, page, session, app, out, tag, report, screen_h):
+    """The old-battery receipt row, empty and filled, and the forgotten-battery question."""
+    from morv.ui.trade_in_dialog import ForgottenOldBatteryDialog
+
+    if page._rows:
+        raise RuntimeError("audit: POS old-battery row requires an empty audit draft")
+    item_id, kind, name = _audit_battery(session.con, session.user)
+    try:
+        page._add_row(item_id, kind, name)
+        _settle(app)
+        if page.old_rows:
+            raise RuntimeError("audit: an old-goods row must never exist until it is asked for")
+        old = page.add_old_row("battery")
+        _settle(app)
+        if old is None or not old.isVisible():
+            raise RuntimeError("audit: old-battery row is not shown under the battery line")
+        _capture_checked(win, app, out, f"page_pos_old_battery_empty_{tag}", report)
+        old.qty.setText("2")
+        old.unit_value.setText("150")
+        old.description.setText("بطارية قديمة 65 أمبير")
+        _settle(app)
+        _capture_checked(win, app, out, f"page_pos_old_battery_filled_{tag}", report)
+        old.clear_btn.click()
+        dlg = ForgottenOldBatteryDialog(win)
+        try:
+            dlg.show()
+            _settle(app)
+            _capture_checked(dlg, app, out, f"dlg_forgotten_old_battery_{tag}", report, dialog=True,
+                             screen_h=screen_h)
+        finally:
+            dlg.close()
+            dlg.deleteLater()
+            _settle(app)
+    finally:
+        page._reset_after_post()
+        _flush_deleted(app)
+        _settle(app)
+
+
+def _capture_pos_trade_in(win, page, session, app, out, tag, report, screen_h):
+    """Capture the POS invoice with a battery and a tire received as table rows, and seed old-goods stock."""
+    from morv.core.old_goods import TradeIn
+    from morv.core.sales_rules import Payment
+    from morv.infra import sales, settings
+    from morv.infra.sales import SaleLineIn
+
+    if page._rows:
+        raise RuntimeError("audit: POS trade-in requires an empty audit draft")
+    item_id, kind, name = _audit_accessory(session.con, session.user)
+    try:
+        page._add_row(item_id, kind, name)
+        row = page._rows[-1]
+        row["qty_spin"].setValue(2)
+        row["qty_spin"].editingFinished.emit()
+        _settle(app)
+        for category, text, value in (("battery", "بطارية قديمة 65 أمبير", "200"), ("tire", "إطار قديم", "100")):
+            old = page.add_old_row(category)
+            old.description.setText(text)
+            old.unit_value.setText(value)
+        page._refresh_change()
+        _settle(app)
+        if len(page.old_rows) != 2 or not all(r.isVisible() for r in page.old_rows):
+            raise RuntimeError("audit: old-goods rows are hidden")
+        _capture_checked(win, app, out, f"page_pos_trade_in_{tag}", report)
+    finally:
+        page._reset_after_post()
+        _flush_deleted(app)
+        _settle(app)
+    basis = True if settings.get(session.con, "tax.enabled", "0") == "1" else None
+    sales.post_sale(session.con, session.user, request_key="audit-trade-in-sale", customer_id=None,
+                    lines=[SaleLineIn(item_id, 1, 90000)], payments=[Payment("cash", 70000, received=70000)],
+                    prices_tax_inclusive=basis, trade_ins=[TradeIn("tire", "إطار قديم 15", 4, 20000)])
+
+
+def _capture_sale_print_old_goods(win, session, app, out, tag, report, screen_h):
+    """Capture the printed sale invoice with and without received old goods."""
+    from morv.infra import sale_view, shop
+    from morv.ui import printing
+
+    con = session.con
+    shop_data = shop.load(con)
+    queries = (("with_old_goods", "IN"), ("without_old_goods", "NOT IN"))
+    for name, op in queries:
+        row = con.execute(f"SELECT id FROM sales WHERE id {op} (SELECT sale_id FROM sale_trade_ins) "
+                          "ORDER BY id DESC LIMIT 1").fetchone()
+        if row is None:
+            raise RuntimeError(f"audit: no sale {name.replace('_', ' ')} to print")
+        doc = printing.sale_document(sale_view.get_sale(con, row[0]), shop_data)
+        dlg = printing.PrintPreview(win, shop_data, doc, allow_export=True)
+        try:
+            dlg.show()
+            _settle(app)
+            _capture_checked(dlg, app, out, f"dlg_sale_print_{name}_{tag}", report, dialog=True, screen_h=screen_h)
+        finally:
+            dlg.close()
+            dlg.deleteLater()
+            _settle(app)
+
+
+def _capture_reversals(win, session, app, out, tag, report, screen_h):
+    """Old-goods resale history with its reverse dialog, and the instalment receipt reversal dialog."""
+    from morv.infra import old_goods
+    from morv.ui.receipt_dialogs import ReverseInstallmentReceiptDialog
+    from morv.ui.trade_in_dialog import OldGoodsHistoryDialog, ReverseOldGoodsSaleDialog
+    from morv.ui.widgets import dispose
+
+    con = session.con
+    held = old_goods.stock(con)
+    if not held:
+        raise RuntimeError("audit: no held old goods to resell")
+    done = old_goods.sell(con, session.user, request_key=f"audit-og-resale-{tag}", lines=[(held[0].id, 1, 90000)],
+                          method="cash")
+    payment = con.execute("SELECT coalesce(max(id), 1) FROM installment_payments").fetchone()[0]
+    for slug, make in (("history", lambda: OldGoodsHistoryDialog(session, win)),
+                       ("reverse", lambda: ReverseOldGoodsSaleDialog(session, done.id, win)),
+                       ("instalment_reverse", lambda: ReverseInstallmentReceiptDialog(session, payment, win))):
+        dlg = make()
+        try:
+            dlg.show()
+            _settle(app)
+            _capture_checked(dlg, app, out, f"dlg_reversal_{slug}_{tag}", report, dialog=True, screen_h=screen_h)
+        finally:
+            dispose(dlg, app)
+
+
+def _capture_return_old_goods(win, session, app, out, tag, report, screen_h):
+    """The return dialog of an invoice that took old goods: the extra choice, whole-invoice and partial."""
+    from morv.infra import sale_view
+    from morv.ui.sale_return_dialog import SaleReturnDialog
+
+    con = session.con
+    row = con.execute("SELECT sale_id FROM sale_trade_ins ORDER BY id LIMIT 1").fetchone()
+    if row is None:
+        raise RuntimeError("audit: no invoice with old goods to return")
+    dlg = SaleReturnDialog(session, sale_view.get_sale(con, row[0]), sale_view.returnable_lines(con, row[0]),
+                           sale_view.refund_methods(con, row[0]), win)
+    try:
+        dlg.reason.setCurrentText("طلب العميل")
+        dlg.model.select_all()
+        dlg.show()
+        _settle(app)
+        if dlg.old_goods is None or not dlg.old_goods.isVisible() or _clipped_buttons(dlg):
+            raise RuntimeError("audit: old-goods choice missing or clipped in the return dialog")
+        _capture_checked(dlg, app, out, f"dlg_sale_return_old_goods_{tag}", report, dialog=True, screen_h=screen_h)
+    finally:
+        dlg.close()
+        dlg.deleteLater()
+        _settle(app)
+
+
+def _capture_quantity_corrections(win, session, app, out, tag, report, screen_h):
+    """The simplified sale and purchase quantity-correction dialogs, and their reversal dialogs."""
+    from morv.core.sales_rules import Payment
+    from morv.infra import purchasing, quantity_corrections, purchase_view, sale_view, sales, suppliers
+    from morv.infra.sales import SaleLineIn
+    from morv.ui.purchase_quantity_correction_dialog import (
+        PurchaseQuantityCorrectionDialog, PurchaseQuantityReversalDialog)
+    from morv.ui.sale_quantity_correction_dialog import SaleQuantityCorrectionDialog, SaleQuantityReversalDialog
+
+    con = session.con
+    # A fresh item per call (never reused across sizes/themes): sharing one item's FIFO stock across
+    # several correction/sale cycles can make a later call's sale draw on an earlier call's already-
+    # corrected layer, which the backdating guard then (correctly) refuses as it would for real data.
+    code = f"AUDIT-QC-TIRE-{tag}"
+    row = con.execute("SELECT id FROM items WHERE code=?", (code,)).fetchone()
+    if row:
+        item_id = row[0]
+    else:
+        item_id = con.execute(
+            "INSERT INTO items (kind, code, name, name_norm, price_retail, price_wholesale, price_super) "
+            "VALUES ('tire',?,'إطار تدقيق التصحيح','اطار تدقيق التصحيح',300000,280000,260000) "
+            "RETURNING id", (code,)).fetchone()[0]
+    supplier_row = con.execute("SELECT id FROM suppliers ORDER BY id LIMIT 1").fetchone()
+    supplier_id = (supplier_row[0] if supplier_row else
+                  suppliers.create(con, session.user, suppliers.Supplier(None, "مورد تدقيق التصحيح",
+                                                                         "01099997777")).id)
+    purchasing.post_invoice(con, session.user, request_key=f"audit-qc-sale-buy-{tag}",
+                                      supplier_id=supplier_id, supplier_invoice_no=f"AUDIT-QC-SALE-{tag}",
+                                      invoice_date="2026-11-01",
+                                      lines=[purchasing.PurchaseLine(item_id, 5, 10000000, "2424")])
+    sale = sales.post_sale(con, session.user, request_key=f"audit-qc-sale-{tag}", customer_id=None,
+                           lines=[SaleLineIn(item_id, 1, 500000)],
+                           payments=[Payment("cash", 500000, received=500000)], sale_date="2026-11-10")
+    purchase_inv = purchasing.post_invoice(con, session.user, request_key=f"audit-qc-purchase-{tag}",
+                                           supplier_id=supplier_id, supplier_invoice_no=f"AUDIT-QC-PURCHASE-{tag}",
+                                           invoice_date="2026-11-01",
+                                           lines=[purchasing.PurchaseLine(item_id, 10, 10000000, "2424")])
+
+    def sale_correction():
+        dlg = SaleQuantityCorrectionDialog(session, sale_view.get_sale(con, sale.id), win)
+        dlg.qty.setValue(2)
+        return dlg
+
+    def sale_reversal():
+        line_id = sale_view.get_sale(con, sale.id).lines[0].sale_line_id
+        p = quantity_corrections.preview_direct(con, line_id, 2)
+        quantity_corrections.post_direct_correction(
+            con, session.user, request_key=f"audit-qc-sale-correct-{tag}", sale_line_id=line_id,
+            target_qty=2, reason="تدقيق بصري", expected_amount=p.amount,
+            expected_direction=p.direction,
+            expected_effective_before=p.effective_before, expected_entry_lines=p.entry_lines, posting_date=p.posting_date,
+            period_effect_confirmed=True)
+        return SaleQuantityReversalDialog(session, sale_view.get_sale(con, sale.id), win)
+
+    def purchase_correction():
+        dlg = PurchaseQuantityCorrectionDialog(session, purchase_view.get_invoice(con, purchase_inv.id), win)
+        dlg.qty.setValue(12)
+        return dlg
+
+    def purchase_reversal():
+        line_id = con.execute("SELECT id FROM purchase_lines WHERE invoice_id=?", (purchase_inv.id,)).fetchone()[0]
+        p = quantity_corrections.preview_purchase(con, line_id, 12)
+        quantity_corrections.post_purchase_correction(
+            con, session.user, request_key=f"audit-qc-purchase-correct-{tag}", purchase_line_id=line_id, new_qty=12,
+            reason="تدقيق بصري", expected_cost_total=p.cost_total, expected_recorded_qty=p.recorded_qty,
+            posting_date=p.posting_date, period_effect_confirmed=True)
+        return PurchaseQuantityReversalDialog(session, purchase_view.get_invoice(con, purchase_inv.id), win)
+
+    for slug, make in (("sale_correct", sale_correction), ("sale_reverse", sale_reversal),
+                       ("purchase_correct", purchase_correction), ("purchase_reverse", purchase_reversal)):
+        dlg = make()
+        try:
+            dlg.show()
+            _settle(app)
+            if _clipped_buttons(dlg):
+                raise RuntimeError(f"audit: {slug} dialog has clipped controls")
+            _capture_checked(dlg, app, out, f"dlg_qty_correction_{slug}_{tag}", report, dialog=True,
+                            screen_h=screen_h)
+        finally:
+            dlg.close()
+            dlg.deleteLater()
+            _settle(app)
+
+
+def _capture_purchase_accessory(win, page, session, app, out, tag, report):
+    """An accessory in the real purchase invoice: the DOT editor stays hidden."""
+    from morv.ui.purchases_page import PurchaseForm
+
+    item_id, kind, name = _audit_accessory(session.con, session.user)
+    stack, form = page.invoice_stack, None
+    if page.form_page is not None or page.currentWidget() is not page.list_page:
+        raise RuntimeError("audit: purchase accessory requires the idle invoice list")
+    try:
+        form = PurchaseForm(session, page)
+        stack.addWidget(form)
+        page.setCurrentWidget(form)
+        _settle(app)
+        form._add_row(item_id, kind, name)
+        row = form._rows[-1]
+        row["cost_edit"].setText("500")
+        _settle(app)
+        if not row["dot_edit"].isHidden():
+            raise RuntimeError("audit: accessory purchase row must not show a DOT editor")
+        _capture_checked(win, app, out, f"form_purchase_accessory_{tag}", report)
+    finally:
+        if form is not None:
+            page.setCurrentWidget(page.list_page)
+            stack.removeWidget(form)
+            form.deleteLater()
+        _settle(app)
+
+
 def _capture_sale_quote(win, session, app, out, tag, report, screen_h):
     from morv.infra import settings
     from morv.ui.sale_quote_dialog import SaleQuoteDialog
@@ -503,6 +826,107 @@ def _capture_sale_quote(win, session, app, out, tag, report, screen_h):
             dispose(dlg, app)
         settings.put(con, "tax.enabled", previous)
         settings.put(con, "tax.rate", rate)
+
+
+def _capture_offer_search(win, session, app, out, tag, report, screen_h):
+    """Supplier offers page with live suggestions open, then narrowed by a chosen size."""
+    import time
+    from datetime import date, timedelta
+
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    from morv.core.rfq import QuoteLine, QuoteTerms
+    from morv.infra import rfq
+
+    con = session.con
+    today = date.today()
+    people = [con.execute("INSERT INTO suppliers(name,name_norm,mobile) VALUES(?,?,?)",
+                          (name, name, f"0100{con.execute('SELECT count(*) FROM suppliers').fetchone()[0]:07d}")).lastrowid
+              for n, name in enumerate((f"محمد محمود علي {tag}", f"أحمد محمد حسن {tag}", f"سعيد إبراهيم {tag}"))]
+    goods = []
+    for n, (kind, name, field, value) in enumerate((("tire", "إطار ميشلان", "size", "205/55R16"),
+                                                    ("tire", "إطار بريدجستون", "size", "215/60R17"),
+                                                    ("battery", "بطارية فارتا", "ah", "70"))):
+        item = con.execute("INSERT INTO items(kind,code,name,name_norm,brand,min_qty,price_retail,price_wholesale,price_super)"
+                           " VALUES(?,?,?,?,?,0,100,100,100)",
+                           (kind, f"OS-{tag}-{n}", name, name, name.split()[-1])).lastrowid
+        con.execute("INSERT INTO item_attrs(item_id,field_key,value) VALUES(?,?,?)", (item, field, value))
+        goods.append(item)
+    for n, (who, item) in enumerate(((0, 0), (1, 1), (2, 2), (0, 1))):
+        rfq.save_quote(con, session.user, request_key=f"audit-offer-search-{tag}-{n}", rfq_revision_id=None,
+                       supplier_id=people[who], reference=f"IN-{n + 1}00", issued=today.isoformat(),
+                       expires=(today + timedelta(days=30)).isoformat(), terms=QuoteTerms(price_mode="none"),
+                       lines=(QuoteLine(None, "lot", 5, 9000, offered_item_id=goods[item]),))
+    win.go_key("purchases")
+    page = win.stack.currentWidget()
+    page.tabs.setCurrentIndex(2)
+    offers = page.rfq_page
+    _settle(app)
+    offers.search.setFocus()
+    QTest.keyClicks(offers.search, "2")
+    popup = offers.search.completer().popup()
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and not (popup.isVisible() and popup.model().rowCount() > 1):
+        _wait_for_events()
+    _settle(app)
+    if not popup.isVisible() or popup.model().rowCount() < 2:
+        raise RuntimeError("audit: offer suggestions did not open")
+    win.grab().save(str(out / f"page_offer_search_{tag}.png"))
+    report["pages"][f"page_offer_search_{tag}"] = _measure(win)
+    if not popup.grab().save(str(out / f"popup_offer_search_{tag}.png")):
+        raise RuntimeError("audit: cannot capture the suggestion list")
+    report["pages"][f"popup_offer_search_{tag}"] = {**_measure(popup), "rows": popup.model().rowCount()}
+    model = popup.model()
+    row = next(i for i in range(model.rowCount()) if model.index(i, 0).data(Qt.ItemDataRole.UserRole + 1)[0][0] == "size")
+    offers.search.completer().activated[type(model.index(row, 0))].emit(model.index(row, 0))
+    popup.hide()
+    _settle(app)
+    _capture_checked(win, app, out, f"page_offer_search_chosen_{tag}", report)
+    from morv.infra import supplier_offers
+    from morv.ui.rfq_decision import DecisionDialog
+
+    found = supplier_offers.offers_for_item(con, session.user, goods[1])
+    dlg = DecisionDialog(session, found, win, advisory=True, item=dict(id=goods[1], name="إطار بريدجستون"))
+    try:
+        dlg.show()
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and not (dlg.data is not None and dlg.ready_serial == dlg.serial):
+            _wait_for_events()
+        if dlg.data is None or dlg.matrix.rowCount() != 1 or len(found) != 2:
+            raise RuntimeError("audit: the one-item comparison did not load")
+        _capture_checked(dlg, app, out, f"dlg_offer_item_compare_{tag}", report, dialog=True, screen_h=screen_h)
+    finally:
+        dlg.close()
+        dlg.deleteLater()
+        _settle(app)
+    _capture_offer_text(win, session, app, out, tag, report, screen_h)
+    page.tabs.setCurrentIndex(0)
+
+
+def _capture_offer_text(win, session, app, out, tag, report, screen_h):
+    from morv.ui.offer_text_dialog import OfferTextDialog
+    from morv.ui.supplier_quote_dialog import SupplierQuoteDialog
+
+    editor = SupplierQuoteDialog(session, parent=win)
+    editor.show()
+    dlg = OfferTextDialog(session, editor)
+    try:
+        dlg.source.setPlainText('205/55R16 ميشلان 2500\n215/60R17 بريدجستون 3100\n'
+                                '70 أمبير فارتا 2700\nعبارة غير واضحة')
+        dlg.show()
+        _capture_checked(dlg, app, out, f"dlg_offer_text_paste_{tag}", report, dialog=True, screen_h=screen_h)
+        dlg.analyze()
+        if len(dlg.model.rows) != 4:
+            raise RuntimeError("audit: the offer text review did not load every source line")
+        _capture_checked(dlg, app, out, f"dlg_offer_text_review_{tag}", report, dialog=True, screen_h=screen_h,
+                         stable_table=dlg.table)
+    finally:
+        dlg.close()
+        dlg.deleteLater()
+        editor.close()
+        editor.deleteLater()
+        _settle(app)
 
 
 def _capture_sale_returns(win, session, app, out, tag, report, screen_h):
@@ -612,6 +1036,60 @@ def _capture_purchase_requests(win, session, app, out, tag, report, screen_h):
     finally:
         dispose(preview, app)
     page.tabs.setCurrentIndex(0)
+
+
+def _capture_ux_features(win, session, app, out, tag, report, screen_h):
+    """Capture the drafts, warranty, suggested-list and item-card screens plus the invoice header actions."""
+    from PySide6.QtCore import QRect
+    from morv.infra import drafts
+    from morv.ui import draft_ui
+    from morv.ui.reorder_list_dialog import ReorderListDialog
+    from morv.ui.warranty_dialogs import WarrantySearchDialog
+    from morv.ui.widgets import dispose
+
+    con = session.con
+    for n, name in enumerate(("إطار Michelin 205/55R16", "بطارية Varta 70 أمبير")):
+        con.execute("INSERT INTO items(kind,code,name,name_norm,min_qty,price_retail,price_wholesale,price_super)"
+                    " VALUES(?,?,?,?,?,100,100,100)",
+                    ("battery" if n else "tire", f"AUDIT-REORDER-{tag}-{n}", name, name, 6 + n))
+    win.go_key("pos")
+    pos = win.pages["sales"].form_page
+    win.go_key("purchases")
+    purchases = win.pages["purchases"]
+    purchases.open_form()
+    form = purchases.form_page
+    saved = [(kind, drafts.save(con, session.user, kind=kind, payload={"schema": 1}, title=f"{title} · ٢ سطر",
+                                request_key=f"audit-draft-{kind}-{tag}-{n}"))
+             for kind, title in (("sale", "عميل نقدي"), ("purchase", "مورد تجريبي")) for n in range(2)]
+    pos.drafts.refresh_badge()
+    form.drafts.refresh_badge()
+    try:
+        _capture_checked(win, app, out, f"page_purchase_form_drafts_{tag}", report)
+        win.go_key("pos")
+        _capture_checked(win, app, out, f"page_pos_drafts_{tag}", report)
+        for name, make in (
+                ("dlg_drafts_list", lambda: draft_ui.DraftListDialog(pos.drafts, pos)),
+                ("dlg_warranty_search", lambda: WarrantySearchDialog(session)),
+                ("dlg_reorder_list", lambda: ReorderListDialog(session, win))):
+            dlg = make()
+            try:
+                dlg.show()
+                _capture_checked(dlg, app, out, f"{name}_{tag}", report, dialog=True, screen_h=screen_h)
+                if _clipped_buttons(dlg) or not dlg.screen().availableGeometry().contains(dlg.frameGeometry()):
+                    raise RuntimeError(f"audit: {name} controls are clipped")
+            finally:
+                dispose(dlg, app)
+        item_id = con.execute("SELECT id FROM items WHERE code LIKE 'AUDIT-REORDER-%' ORDER BY id LIMIT 1").fetchone()[0]
+        pos.quick_card.open(item_id, QRect(40, 120, 300, 40))
+        _capture_checked(pos.quick_card, app, out, f"dlg_item_quick_card_{tag}", report, dialog=True,
+                         screen_h=screen_h)
+        pos.quick_card.hide()
+    finally:
+        for kind, info in saved:
+            drafts.delete(con, session.user, info.id, kind, info.version)
+        pos.drafts.refresh_badge()
+        form.drafts.refresh_badge()
+        purchases.back_to_list()
 
 
 def _capture_purchase_returns(win, session, app, out, tag, report, screen_h):
@@ -1081,6 +1559,34 @@ def _capture_vat_print_preview(win, app, out, tag, report, screen_h):
         _settle(app)
 
 
+def _capture_item_cards(win, session, app, out, tag, report, screen_h):
+    """Capture the item card for every kind (add mode) and measure how much of it needs scrolling."""
+    from morv.core import item_kinds
+    from morv.ui.inventory_page import ItemDialog
+
+    for kind in item_kinds.KEYS:
+        dlg = ItemDialog(session, None, win)
+        try:
+            dlg.set_kind(kind)
+            dlg.show()
+            _settle(app)
+            name = f"dlg_item_card_{kind}_{tag}"
+            _capture_checked(dlg, app, out, name, report, dialog=True, screen_h=screen_h)
+            bar = dlg.scroll.verticalScrollBar()
+            report["dialogs"][name]["scroll_range"] = bar.maximum()
+            report["dialogs"][name]["content_height"] = dlg.scroll.widget().height()
+            fold = getattr(dlg, "fold_toggle", None)
+            if kind == "tire" and fold is not None:
+                fold.setChecked(True)
+                _settle(app)
+                _capture_checked(dlg, app, out, f"dlg_item_card_tire_extras_{tag}", report, dialog=True,
+                                 screen_h=screen_h)
+        finally:
+            dlg.close()
+            dlg.deleteLater()
+            _settle(app)
+
+
 def _capture_item_vat(win, session, app, out, tag, report, screen_h):
     from morv.infra import items, settings
     from morv.ui.inventory_page import ItemDialog
@@ -1095,6 +1601,11 @@ def _capture_item_vat(win, session, app, out, tag, report, screen_h):
             dlg = ItemDialog(session, items.get(con, item_id), win)
             try:
                 dlg.show()
+                _settle(app)
+                if dlg.fold_toggle is not None:
+                    dlg.fold_toggle.setChecked(True)       # tax controls live in the extra-data section
+                    _settle(app)
+                dlg.tax_treatment.setCurrentIndex(dlg.tax_treatment.findData("special"))
                 _settle(app)
                 if (dlg.kind != kind or not dlg.tax_treatment.isVisible()
                         or not dlg.tax_rate.isVisible()):
@@ -1120,7 +1631,6 @@ def _capture_item_vat(win, session, app, out, tag, report, screen_h):
 def _capture_purchase_vat(win, page, session, supplier_records, app, out, tag, report, screen_h):
     """Populate an isolated draft in the real purchase workspace, without posting."""
     from morv.infra import settings
-    from morv.ui.purchase_vat import PurchaseVatDialog
     from morv.ui.purchases_page import PurchaseForm
     from morv.ui.suppliers_page import SupplierDialog
 
@@ -1158,7 +1668,7 @@ def _capture_purchase_vat(win, page, session, supplier_records, app, out, tag, r
                 _settle(app)
                 expected_tax = "280.00" if mode == "exclusive" else "245.62"
                 # Freight is untaxed in this fixture; two lines of 1000 each.
-                if (form._vat_mode != mode or form.tax_row.isHidden()
+                if (form.vat_mode.currentData() != mode or form.vat_mode.isHidden() or form.tax_row.isHidden()
                         or expected_tax not in form.tax.text()
                         or form.freight_basis_field.isHidden() != (amount == "0")):
                     raise RuntimeError(f"audit: wrong purchase VAT state {mode}/{freight}")
@@ -1169,22 +1679,18 @@ def _capture_purchase_vat(win, page, session, supplier_records, app, out, tag, r
                 # A stacked or short layout may put the summary below the initial viewport.
                 area.ensureWidgetVisible(form.freight_basis_field if amount != "0" else form.ship)
                 _capture_checked(win, app, out, f"form_purchase_vat_{mode}_{freight}_summary_{tag}", report)
-        # Instantiate exactly the production detail dialog with the populated draft.
-        dlg = PurchaseVatDialog(form._vat_mode, form._vat_freight, form._rows,
-                                form._default_vat_rate(), form)
-        try:
-            dlg.show()
-            _settle(app)
-            if len(dlg.editors) != 2 or not dlg.line_box.isVisible():
-                raise RuntimeError("audit: missing VAT line editors")
-            _capture_checked(dlg, app, out, f"dlg_purchase_vat_{tag}", report,
-                             dialog=True, screen_h=screen_h)
-            dlg.scroll.ensureWidgetVisible(dlg.editors[-1][1])
-            _capture_checked(dlg, app, out, f"dlg_purchase_vat_lines_{tag}", report,
-                             dialog=True, screen_h=screen_h)
-        finally:
-            dlg.close()
-            dlg.deleteLater()
+        form.extra_toggle.setChecked(True)
+        form.vat_details_btn.click()
+        _settle(app)
+        panel = form._vat_details
+        if panel is None or len(panel.editors) != 2 or not panel.isVisibleTo(form) or panel.window() is not win:
+            raise RuntimeError("audit: missing inline VAT line editors")
+        form.invoice_layout.primary_area.ensureWidgetVisible(panel)
+        _capture_checked(win, app, out, f"form_purchase_vat_details_{tag}", report)
+        panel.scroll.ensureWidgetVisible(panel.editors[-1][2])
+        _capture_checked(win, app, out, f"form_purchase_vat_detail_lines_{tag}", report)
+        form._close_vat_details()
+        form.party_tabs.show_details(False)
         # The registered supplier opens expanded; scroll to the real VAT controls.
         dlg = SupplierDialog(session, supplier_records[0], win)
         try:
@@ -1256,6 +1762,9 @@ def _capture_guidance(win, app, out, tag, report, screen_h):
         ("guidance_old_confirm", Confirm("تأكيد الحركة", "• رصيد الحساب الدافع لا يكفي: «الصندوق» رصيده 3,500.00 "
                                          "والمطلوب 5,000.00 والعجز 1,500.00؛ ألغِ واختر حسابًا آخر أو عدّل المبلغ، أو "
                                          "تابع ليصبح الرصيد سالبًا\n\nهل تريد المتابعة؟", win, danger=True)),
+        ("restore_draft_confirm", Confirm(
+            "فواتير غير مرحّلة", "توجد فاتورة غير مرحّلة. الاستعادة تُغلق البرنامج وتُعيد تشغيله فتضيع مدخلاتها "
+            "نهائيًا. هل تريد المتابعة؟", win, danger=True)),
     ]
     for name, dlg in cases:
         try:
@@ -1801,6 +2310,40 @@ def _capture_license(win, app, out, tag, report, height):
                 dispose(dlg, app)
 
 
+def _capture_damaged_restore(win, app, out, tag, report, height):
+    from datetime import datetime
+
+    from morv.core.text import ltr
+    from morv.infra import backup
+    from morv.ui.damaged_restore import DamagedRestoreDialog
+    from morv.ui.widgets import dispose
+
+    folder = Path(tempfile.mkdtemp(prefix="morv-audit-restore-"))
+    items = [backup.BackupInfo(folder / f"morv_tires_20261224_09{n}000_000001_{kind}.mtb",
+                               datetime(2026, 12, 24, 9, n), kind, True, 4_200_000 + n)
+             for n, kind in ((30, "daily"), (15, "manual"), (0, "pre_migration"))]
+    for state in ("list", "error", "identity", "empty"):
+        dlg = DamagedRestoreDialog(folder / "morv_tires.db", "الملف ليس قاعدة بيانات سليمة")
+        try:
+            dlg.model.beginResetModel()
+            dlg.model.items = items if state != "empty" else []
+            dlg.model.endResetModel()
+            first = dlg.selected_path()
+            dlg.chosen.setText("" if first is None else
+                               f"{ltr(first.name)} · نسخة من {ltr('2026-12-24 09:30:00')} · سليمة · ترقية 80 · 99 جدول")
+            if state == "error":
+                dlg.notice.show_message("لم تتم الاستعادة ولم يتغيّر شيء في بياناتك: كلمة المرور أو مفتاح الاسترداد غير صحيح")
+            if state == "identity":     # The unmatched-identity warning and the second explicit button
+                dlg.identity_warning.show_message(backup.IDENTITY_UNMATCHED, "warn")
+                dlg.restore_btn.setText(dlg.CONFIRM_TEXT)
+            dlg.show()
+            _capture_checked(dlg, app, out, f"dlg_damaged_restore_{state}_{tag}", report, dialog=True, screen_h=height)
+        finally:
+            dlg.close()
+            dispose(dlg, app)
+    shutil.rmtree(folder, ignore_errors=True)
+
+
 def _close_audit_window(win, app) -> None:
     from morv.ui.widgets import dispose
 
@@ -1880,6 +2423,9 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                             report["pages"][shot] = _measure(win)
                             _capture_item_search(page, app, out, f"popup_pos_search_{w}x{h}_{mode}", 5, report)
                             _capture_pos_vat(win, page, session, app, out, f"{w}x{h}_{mode}", report)
+                            _capture_pos_accessory(win, page, session, app, out, f"{w}x{h}_{mode}", report)
+                            _capture_pos_old_battery(win, page, session, app, out, f"{w}x{h}_{mode}", report, h)
+                            _capture_pos_trade_in(win, page, session, app, out, f"{w}x{h}_{mode}", report, h)
                             _capture_pos_lots(win, page, session, app, out, f"{w}x{h}_{mode}", report, h)
                             win.pages["sales"].show_invoice_list()
                             _settle(app)
@@ -1895,6 +2441,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                             _settle(app)
                             _capture_purchase_vat(win, page, session, supplier_records, app, out,
                                                   f"{w}x{h}_{mode}", report, h)
+                            _capture_purchase_accessory(win, page, session, app, out, f"{w}x{h}_{mode}", report)
                         if _open_first_preview(win.stack.currentWidget(), app):
                             shot = f"page_{key}_preview_{w}x{h}_{mode}"
                             print(f"audit: preview {key} {mode}", flush=True)
@@ -1948,7 +2495,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                             print(f"audit: tab {key}/{tab_name} {mode}", flush=True)
                             win.grab().save(str(out / f"{tab_shot}.png"))
                             report["pages"][tab_shot] = _measure(win)
-                            if tab_name == "defective" and _open_first_preview(tabs.currentWidget(), app):
+                            if tab_name in ("defective", "old_goods") and _open_first_preview(tabs.currentWidget(), app):
                                 win.grab().save(str(out / f"{tab_shot}_preview.png"))
                                 report["pages"][f"{tab_shot}_preview"] = _measure(win)
                             tabs.setCurrentIndex(0)
@@ -1956,13 +2503,21 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                     if not documents_only:
                         _capture_login(win, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_license(win, app, out, f"{w}x{h}_{mode}", report, h)
+                        _capture_damaged_restore(win, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_global_search(win, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_item_vat(win, session, app, out, f"{w}x{h}_{mode}", report, h)
+                        _capture_item_cards(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_vat_print_preview(win, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_sale_quote(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_sale_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
+                        _capture_sale_print_old_goods(win, session, app, out, f"{w}x{h}_{mode}", report, h)
+                        _capture_return_old_goods(win, session, app, out, f"{w}x{h}_{mode}", report, h)
+                        _capture_reversals(win, session, app, out, f"{w}x{h}_{mode}", report, h)
+                        _capture_quantity_corrections(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_purchase_returns(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_purchase_requests(win, session, app, out, f"{w}x{h}_{mode}", report, h)
+                        _capture_ux_features(win, session, app, out, f"{w}x{h}_{mode}", report, h)
+                        _capture_offer_search(win, session, app, out, f"{w}x{h}_{mode}", report, h)
                         _capture_vat_report(win, app, out, f"{w}x{h}_{mode}", report)
                         _capture_balance_sheet(win, app, out, f"{w}x{h}_{mode}", report)
                         _capture_cash_flow(win, app, out, f"{w}x{h}_{mode}", report)
@@ -2037,10 +2592,18 @@ def validate_capture_report(out, report, size, *, documents_only=False):
         if not documents_only:
             for state in ("normal", "error"):
                 required.add(f"dlg_login_{state}_{tag}")
+            for state in ("list", "error", "identity", "empty"):
+                required.add(f"dlg_damaged_restore_{state}_{tag}")
             for state in ("empty", "results", "no_match"):
                 required.add(f"dlg_global_search_{state}_{tag}")
             for state in ("empty", "one", "many", "end"):
                 required.add(f"dlg_sale_quote_{state}_{tag}")
+            required.update((f"page_offer_search_{tag}", f"popup_offer_search_{tag}", f"page_offer_search_chosen_{tag}",
+                             f"dlg_offer_item_compare_{tag}", f"dlg_offer_text_paste_{tag}", f"dlg_offer_text_review_{tag}"))
+            required.update((f"form_purchase_vat_details_{tag}", f"form_purchase_vat_detail_lines_{tag}"))
+            required.update(f"{name}_{tag}" for name in (
+                "page_purchase_form_drafts", "page_pos_drafts", "dlg_drafts_list", "dlg_warranty_search",
+                "dlg_reorder_list", "dlg_item_quick_card"))
             for mode_name in ("exclusive", "inclusive"):
                 for freight in ("no_freight", "freight"):
                     required.add(f"form_purchase_vat_{mode_name}_{freight}_{tag}")
@@ -2330,7 +2893,7 @@ def benchmark_documents(out: Path):
             from types import SimpleNamespace
             from morv.infra import opening_balances
             from morv.infra.opening_balances import OpeningLine
-            from morv.infra.stock_adjustments import AdjustLine
+            from morv.infra.stock_adjustments import AdjustLine, Priced
             from morv.ui.opening_dialogs import OpeningBalancesDialog
             from morv.ui.stock_adjustment_dialogs import StockAdjustmentDialog
 
@@ -2339,7 +2902,8 @@ def benchmark_documents(out: Path):
                 items = [(i, f"IT-{i}", "اسم صنف عربي طويل لاختبار العرض", 100)
                          for i in range(max(1, count))]
                 loss_lines = [AdjustLine(i, "loss", 1) for i in range(count)]
-                priced = [SimpleNamespace(line=line, value=10000, cost_source="fifo") for line in loss_lines]
+                priced = [Priced(line, 10000, "fifo", None, None, ((i + 1, 1, 10000),), {}, None)
+                          for i, line in enumerate(loss_lines)]
                 opening_lines = [OpeningLine("customer", 10000, customer_id=i + 1) for i in range(count)]
                 quote = SimpleNamespace(planned=[SimpleNamespace(side="asset", line=line) for line in opening_lines],
                                         assets=count * 10000, liabilities=0, equity=0, difference=count * 10000)

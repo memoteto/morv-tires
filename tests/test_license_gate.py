@@ -106,6 +106,13 @@ class LicenseWriteGateTest(unittest.TestCase):
             open_db(missing_db, create=True, license_gate=self.gate)
         self.assertFalse(missing_db.exists())
 
+    def test_a_closing_failure_is_still_recorded_after_expiry(self):
+        from morv.infra import backup, settings
+        self.expire()
+        backup.record_closing_failure(self.con)
+        self.assertTrue(settings.get(self.con, backup._CLOSING_FAILED_AT, ""))
+        self.assertEqual(1, self.con.execute("SELECT count(*) FROM backup_runs WHERE status='failed'").fetchone()[0])
+
     def test_maintenance_cannot_admit_business_transaction(self):
         from morv.infra.db.connection import NestedTransaction, _license_maintenance
         before = list(self.con.iterdump())

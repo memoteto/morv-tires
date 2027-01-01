@@ -161,7 +161,8 @@ class UsersTest(unittest.TestCase):
         c = users.create_user(self.con, self.admin, "karim", "كريم", "Karim12345", "cashier")
         self.assertEqual(users.permissions(self.con, self.admin), set(security.PERMISSIONS))
         self.assertEqual(users.permissions(self.con, c), {"customers.manage", "sales.post", "purchases.rfq.view",
-                                                          "purchases.rfq.approve", "sales.quote.view", "sales.quote.manage"})
+                                                          "purchases.rfq.approve", "sales.quote.view", "sales.quote.manage",
+                                                          "sales.trade_in"})
         users.set_permission(self.con, self.admin, c.id, "backup.restore", True)
         self.assertTrue(users.has_permission(self.con, c, "backup.restore"))
         users.set_permission(self.con, self.admin, c.id, "backup.restore", False)

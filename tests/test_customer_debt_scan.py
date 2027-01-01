@@ -46,7 +46,7 @@ class DebtMovementsScanTest(unittest.TestCase):
         """Random multi-customer history: credit sales, returns, receipts, reversals, deposits, opening."""
         first = opening_balances.post_opening(
             self.con, self.admin, request_key=self.key("open"), opening_date="2026-01-01",
-            lines=[OpeningLine("customer", 50000, customer_id=self.customers[0]), OpeningLine("retained", 50000)])
+            lines=[OpeningLine("customer", 50000, customer_id=self.customers[3]), OpeningLine("account", 50000, account="2310")])
         opening_balances.reverse_opening(self.con, self.admin, request_key=self.key("orev"),
                                          opening_id=first.id, reason="تصحيح قبل التشغيل")
         opening_balances.post_opening(

@@ -3,7 +3,7 @@ import random
 from datetime import date
 
 from morv.core.sales_rules import Payment
-from morv.infra import customer_receipts, reports, sale_returns, sales
+from morv.infra import business_alerts, customer_receipts, opening_balances, reports, sale_returns, sales, treasury
 from morv.infra.sale_returns import ReturnError
 from morv.infra.sale_returns import ReturnLineIn
 from morv.infra.sales import SaleLineIn
@@ -40,6 +40,20 @@ class CreditAgingTest(_Base):
         t = reports.credit_aging(self.con, "2026-11-20")
         self.assertEqual(self.line(t), [("عميل وهمي", 50000, 0, 100000, 0, 0, 150000)])
         self.assertIn("يطابق الدفتر", t.subtitle)
+
+    def test_two_customers_with_one_name_are_two_lines_and_the_alerts_survive(self):
+        partner = treasury.add_partner(self.con, self.admin, "الشريك الأول")
+        twin = self.customer("01000000012", 30)         # same name as self.cust
+        opening_balances.post_opening(
+            self.con, self.admin, request_key=self.key("open"), opening_date="2026-09-01",
+            lines=[opening_balances.OpeningLine("customer", 100000, customer_id=twin),
+                   opening_balances.OpeningLine("partner_capital", 100000, partner_id=partner.id)])
+        self.credit("2026-09-01", 200000)
+        t = reports.credit_aging(self.con, "2026-11-20")
+        self.assertEqual(sorted(self.line(t)), [("عميل وهمي", 0, 0, 100000, 0, 0, 100000),
+                                                ("عميل وهمي", 0, 0, 200000, 0, 0, 200000)])
+        self.assertIn("يطابق الدفتر", t.subtitle)
+        self.assertIn("credit_due", {a.kind for a in business_alerts.active(self.con, self.admin, "2026-11-20")})
 
     def test_receipts_settle_the_oldest_invoice_first(self):
         self.credit("2026-09-01", 100000)

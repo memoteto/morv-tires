@@ -57,6 +57,7 @@ FEATURE_SLOT = {
     "inventory.adjust.history": "record_actions",
     "installment.collect": "record_actions",
     **{f"purchase.request.{name}": "record_actions" for name in ("edit", "print")},
+    "purchase.request.suggested": "page_actions",
     "home.search.open": "page_actions",
     **{f"purchase.rfq.{name}": "record_actions" for name in ("edit", "quote", "compare", "receive", "withdraw", "cancel", "history", "documents")},
     "purchase.rfq.prices": "page_actions",
@@ -67,7 +68,13 @@ FEATURE_SLOT = {
     "purchase.acquisition_cost.history": "record_actions",
     "purchase.preview": "record_actions",
     "purchase.return.create": "record_actions",
+    "purchase.qty_correction.create": "record_actions",
+    "purchase.qty_correction.reverse": "record_actions",
     "sale.return.create": "record_actions",
+    "sale.qty_correction.create": "record_actions",
+    "sale.qty_correction.reverse": "record_actions",
+    "sale.warranty.search": "page_actions",
+    "sale.warranty.record": "record_actions",
     "sale.quote.edit": "record_actions",
     **{f"sale.quote.storage.{name}": "record_actions" for name in ("trash", "archive", "active")},
     **{f"sale.quote.{name}": "record_actions" for name in ("document", "history", "sent", "accepted", "rejected", "cancelled")},
@@ -95,6 +102,7 @@ FEATURE_SLOT = {
     "inventory.valuation.reverse": "record_actions",
     "inventory.reconcile": "page_actions",
     "inventory.lot_price.set": "record_actions",
+    "inventory.lot_dot.correct": "record_actions",
     "report.document.print": "page_actions",
     "report.document.share": "page_actions",
     "report.document.xlsx": "page_actions",
@@ -105,6 +113,8 @@ FEATURE_SLOT = {
     "treasury.personal_claims.view": "page_actions",
     "treasury.supplier_payment.document": "record_actions",
     "treasury.internal_voucher.document": "record_actions",
+    "treasury.expense.reclassify": "record_actions",
+    "treasury.expense.reclassify.reverse": "record_actions",
     "inventory.defective.history": "page_actions",
     "inventory.defective.classify": "record_actions",
     "inventory.defective.impair": "record_actions",
@@ -112,6 +122,10 @@ FEATURE_SLOT = {
     "inventory.defective.repair": "record_actions",
     "inventory.defective.sell": "record_actions",
     "inventory.defective.supplier_return": "record_actions",
+    "inventory.old_goods.sell": "record_actions",
+    "inventory.old_goods.history": "page_actions",
+    "pos.trade_in.receive": "invoice_fields",
+    "sale.return.old_goods": "dialog_fields",
 }
 
 # ListPage subclasses, including the actual owners inside stacked and tabbed sections.
@@ -125,6 +139,7 @@ LIST_HOSTS = {
     ("stock_pages", "LotsPage"): "inventory",
     ("stock_pages", "StockPage"): "inventory",
     ("defective_page", "DefectivePage"): "inventory",
+    ("old_goods_page", "OldGoodsPage"): "inventory",
     ("customers_page", "CustomersPage"): "customers",
     ("suppliers_page", "SuppliersPage"): "suppliers",
     ("installments_page", "ContractsPage"): "installments",
@@ -134,6 +149,10 @@ LIST_HOSTS = {
 
 FEATURE_HOST = {
     "sale.preview": ("sales_page", "SalesPage"),
+    "sale.warranty.search": ("sales_page", "SalesPage"),
+    "sale.warranty.record": ("sales_page", "SalesPage"),
+    "sale.qty_correction.create": ("sales_page", "SalesPage"),
+    "sale.qty_correction.reverse": ("sales_page", "SalesPage"),
     "customer.edit": ("customers_page", "CustomersPage"),
     "customer.toggle": ("customers_page", "CustomersPage"),
     "customer.receipt.create": ("customers_page", "CustomersPage"),
@@ -150,9 +169,11 @@ FEATURE_HOST = {
     "inventory.adjust.history": ("stock_pages", "StockPage"),
     "installment.collect": ("installments_page", "ContractsPage"),
     **{f"purchase.request.{name}": ("purchase_requests_page", "PurchaseRequestsPage")
-       for name in ("edit", "print")},
+       for name in ("edit", "print", "suggested")},
     "purchase.preview": ("purchases_page", "PurchasesListPage"),
     "purchase.return.history": ("purchases_page", "PurchasesListPage"),
+    "purchase.qty_correction.create": ("purchases_page", "PurchasesListPage"),
+    "purchase.qty_correction.reverse": ("purchases_page", "PurchasesListPage"),
     "supplier.email.documents": ("suppliers_page", "SuppliersPage"),
     "supplier.payment.documents": ("suppliers_page", "SuppliersPage"),
     "installment.email.documents": ("installments_page", "ContractsPage"),
@@ -172,9 +193,12 @@ FEATURE_HOST = {
     "inventory.valuation.create_for_item": ("stock_pages", "StockPage"),
     "inventory.valuation.history": ("stock_pages", "StockPage"),
     "inventory.lot_price.set": ("stock_pages", "LotsPage"),
+    "inventory.lot_dot.correct": ("stock_pages", "LotsPage"),
     "treasury.personal_claims.view": ("treasury_page", "TreasuryPage"),
     "treasury.supplier_payment.document": ("treasury_page", "TreasuryPage"),
     "treasury.internal_voucher.document": ("treasury_page", "TreasuryPage"),
+    "treasury.expense.reclassify": ("treasury_page", "TreasuryPage"),
+    "treasury.expense.reclassify.reverse": ("treasury_page", "TreasuryPage"),
     "report.document.print": ("reports_page", "ReportsPage"),
     "report.document.share": ("reports_page", "ReportsPage"),
     "report.document.xlsx": ("reports_page", "ReportsPage"),
@@ -182,6 +206,19 @@ FEATURE_HOST = {
     **{f"inventory.defective.{name}": ("defective_page", "DefectivePage")
        for name in ("history", "classify", "impair", "recover", "repair", "sell", "supplier_return")},
 }
+
+
+# Header actions of the invoice screens (not ListPages): feature -> the one form class allowed to host it.
+FORM_ACTION_HOST = {
+    "pos.draft.suspend": ("pos_page", "PosPage"), "pos.draft.list": ("pos_page", "PosPage"),
+    "purchase.draft.suspend": ("purchases_page", "PurchaseForm"),
+    "purchase.draft.list": ("purchases_page", "PurchaseForm"),
+}
+
+
+def validate_form_action(feature: str, module: str, page: str) -> None:
+    if FORM_ACTION_HOST.get(feature) != (module, page):
+        raise ValueError(f"Unapproved form action placement: {feature} at {module}.{page}")
 
 
 def list_action_host(cls) -> tuple[str, str]:

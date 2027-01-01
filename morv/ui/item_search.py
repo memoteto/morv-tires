@@ -7,15 +7,17 @@ from PySide6.QtWidgets import (
     QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
 )
 
+from morv.core import item_kinds
 from morv.core.money import fmt
 from morv.core.text import ltr, norm_ar
 from morv.infra import inventory, items
 from morv.ui import icons
 from morv.ui.inventory_page import ItemDialog
 from morv.ui.invoice_lines import wrapping_line_label
-from morv.ui.widgets import ICON_MUTED, chip, muted, trail_icon
+from morv.ui.widgets import (ICON_MUTED, SEARCH_RESULTS, PopupEscape, PressTracking, chip, more_results_hint, muted,
+                             trail_icon)
 
-KIND_ICON = {"tire": "tire", "battery": "battery", "service": "service"}
+KIND_ICON = {key: key for key in item_kinds.KEYS}
 
 
 def _extra_spec(name, spec):
@@ -26,7 +28,7 @@ def _extra_spec(name, spec):
     return "" if re.search(r"(?<![a-z0-9])" + pattern + r"(?![a-z0-9])", norm_ar(name)) else spec
 
 
-class _ItemPopup(QFrame):
+class _ItemPopup(PressTracking, QFrame):
     """Floating list that appears under the item search field."""
 
     def __init__(self, parent=None):
@@ -49,13 +51,19 @@ class _ItemPopup(QFrame):
         self._layout.setSpacing(2)
         self._result_count = 0
 
-    def show_results(self, rows, on_pick, on_new, query: str, *, sale_price=None, balances=None) -> None:
+    def show_results(self, rows, on_pick, on_new, query: str, *, sale_price=None, balances=None,
+                     extra=None) -> None:
         while self._layout.count():
             item = self._layout.takeAt(0)
             if item.widget():
                 item.widget().deleteLater()
+        self.pressing = False
         price_labels, stock_labels = [], []
-        for row in rows[:8]:
+        if extra is not None:
+            extra_button = self._extra_button(*extra)
+            self.track_press(extra_button)
+            self._layout.addWidget(extra_button)
+        for row in rows[:SEARCH_RESULTS]:
             item_id, kind, _code, name = row[0], row[1], row[2], row[3]
             spec = _extra_spec(name, row[4])
             btn = QPushButton()
@@ -64,6 +72,7 @@ class _ItemPopup(QFrame):
             btn.setFixedHeight(50)
             btn.setObjectName("itemResult")
             btn.setCheckable(True)
+            btn.setProperty("item_id", item_id)
             inner = QHBoxLayout(btn)
             inner.setContentsMargins(8, 4, 8, 4)
             ic = QLabel()
@@ -84,7 +93,7 @@ class _ItemPopup(QFrame):
                 price_labels.append(price)
                 stock = QLabel()
                 stock.setAlignment(Qt.AlignmentFlag.AlignCenter)
-                if kind in ("tire", "battery"):
+                if kind in item_kinds.STOCKED:
                     qty = balances.get(item_id, 0)
                     stock.setText(f"متوفر: {ltr(qty)}")
                     stock.setObjectName("pillDanger" if qty <= 0 else
@@ -94,6 +103,7 @@ class _ItemPopup(QFrame):
                 inner.addWidget(stock, 0, Qt.AlignmentFlag.AlignVCenter)
                 inner.addWidget(price, 0, Qt.AlignmentFlag.AlignVCenter)
             btn.clicked.connect(lambda _, iid=item_id, ik=kind, iname=name: on_pick(iid, ik, iname))
+            self.track_press(btn)
             self._layout.addWidget(btn)
         for labels in (price_labels, stock_labels):
             for label in labels:
@@ -101,15 +111,39 @@ class _ItemPopup(QFrame):
             width = max((label.sizeHint().width() for label in labels), default=0)
             for label in labels:
                 label.setFixedWidth(width)
+        self._result_count = min(SEARCH_RESULTS, len(rows)) + (extra is not None)
+        if len(rows) > SEARCH_RESULTS:
+            self._layout.addWidget(more_results_hint())
         if on_new is not None:
             new_btn = QPushButton(f"+ صنف جديد سريع: {query}" if query else "+ صنف جديد سريع")
             new_btn.setObjectName("primary")
             new_btn.setFlat(True)
             new_btn.setFixedHeight(38)
             new_btn.clicked.connect(on_new)
+            self.track_press(new_btn)
             self._layout.addWidget(new_btn)
         self.selected = -1
-        self._result_count = min(8, len(rows))
+
+    @staticmethod
+    def _extra_button(label, on_click):
+        """A non-item result (for example receiving old goods) shaped like an item row."""
+        btn = QPushButton()
+        btn.setFlat(True)
+        btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        btn.setFixedHeight(50)
+        btn.setObjectName("itemResult")
+        btn.setCheckable(True)
+        inner = QHBoxLayout(btn)
+        inner.setContentsMargins(8, 4, 8, 4)
+        ic = QLabel()
+        ic.setPixmap(icons.icon("inventory", ICON_MUTED, 18).pixmap(18, 18))
+        name_lbl = wrapping_line_label(label)
+        name_lbl.setObjectName("cardTitle")
+        name_lbl.setTextFormat(Qt.TextFormat.PlainText)
+        inner.addWidget(ic, 0, Qt.AlignmentFlag.AlignVCenter)
+        inner.addWidget(name_lbl, 1)
+        btn.clicked.connect(on_click)
+        return btn
 
     def _row_metrics(self, button):
         inner = button.layout()
@@ -191,6 +225,11 @@ class _ItemPopup(QFrame):
                 index == self.selected)
         self._scroll.ensureWidgetVisible(self._layout.itemAt(self.selected).widget(), 0, 0)
 
+    def highlighted_item_id(self) -> int | None:
+        """The highlighted result's item, else the first result; None for a non-item entry."""
+        index = max(self.selected, 0)
+        return self._layout.itemAt(index).widget().property("item_id") if index < self._result_count else None
+
     def choose(self):
         if self.selected < 0:
             return False
@@ -198,9 +237,10 @@ class _ItemPopup(QFrame):
         return True
 
 
-class ItemSearch(QLineEdit):
-    def __init__(self, form, kinds, icon_size=16, *, sale_price=None, on_pick=None, allow_new=True):
+class ItemSearch(PopupEscape, QLineEdit):
+    def __init__(self, form, kinds, icon_size=16, *, sale_price=None, on_pick=None, allow_new=True, extra=None):
         super().__init__(form)
+        self.extra = extra         # (keyword, label, callback) for a non-item result such as old goods
         self.form = form
         self.on_pick = on_pick
         self.allow_new = allow_new
@@ -216,7 +256,7 @@ class ItemSearch(QLineEdit):
         self.timer = QTimer(self, singleShot=True, interval=200)
         self.timer.timeout.connect(self.search)
         self.close_timer = QTimer(self, singleShot=True, interval=150)
-        self.close_timer.timeout.connect(self.popup.hide)
+        self.close_timer.timeout.connect(self.close_unless_pressed)
         self.textChanged.connect(self._changed)
 
     def _changed(self, text):
@@ -237,17 +277,27 @@ class ItemSearch(QLineEdit):
         rows = []
         for kind in self.kinds():
             rows.extend(items.search(self.form.session.con, query,
-                                     kind=kind, limit=8 - len(rows)))
-            if len(rows) == 8:
+                                     kind=kind, limit=SEARCH_RESULTS + 1 - len(rows)))
+            if len(rows) > SEARCH_RESULTS:
                 break
         balances = (inventory.on_hand_many(self.form.session.con,
-                                           (row[0] for row in rows if row[1] in ("tire", "battery")))
+                                           (row[0] for row in rows if row[1] in item_kinds.STOCKED))
                     if self.sale_price is not None else {})
+        extra = self._extra_result(query)
         self.popup.show_results(rows, self.pick, self.new_item if self.allow_new else None, query,
-                                sale_price=self.sale_price, balances=balances)
-        if not rows and not self.allow_new:
+                                sale_price=self.sale_price, balances=balances, extra=extra)
+        if not rows and not self.allow_new and extra is None:
             return
         self.popup.place_below_or_above(self)
+
+    def _extra_result(self, query):
+        if self.extra is None:
+            return None
+        keyword, label, callback = self.extra
+        word, text = norm_ar(keyword), norm_ar(query)
+        if len(text) < 2 or not (word.startswith(text) or text.startswith(word)):
+            return None
+        return label, lambda: (self.clear(), self.close_results(), callback())
 
     def pick(self, item_id, kind, name):
         self.clear()

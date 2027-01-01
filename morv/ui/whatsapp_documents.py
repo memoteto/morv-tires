@@ -45,7 +45,7 @@ class _AttachmentWhatsAppPreview(Modal):
         self.phone.addItem("اختر رقم المستلم", None)
         for number in self.recipient.phones:
             self.phone.addItem(ltr(number), number)
-        self.body.addWidget(muted(self.recipient.name))
+        self.body.addWidget(muted(self.recipient.name, plain=True))
         self._extra_fields()
         self.body.addWidget(field("رقم واتساب", self.phone))
         self.message = QPlainTextEdit()
@@ -269,7 +269,7 @@ def return_table(doc):
                      (label + (" المعكوس" if doc.state == "مستند عكس" else ""), "", "", amount)))
     return Table(doc.kind, f"{title} — {doc.number}", " · ".join(details),
                  ("الصنف / البيان", "الفاتورة / DOT", "الكمية", "المبلغ (ج.م)"),
-                 (TEXT, CODE, TEXT, MONEY), tuple(rows))
+                 (TEXT, CODE, TEXT, MONEY), tuple(rows), centered=(1, 2))
 
 
 class ReturnWhatsAppPreview(_AttachmentWhatsAppPreview):

@@ -36,8 +36,16 @@ _AR101 = {
 }
 
 
+# Direction and zero-width marks: tables show codes inside isolates, and copying them keeps the invisible marks
+_MARKS = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]")
+
+
+def strip_marks(text: str) -> str:
+    return _MARKS.sub("", text or "")
+
+
 def scanner_fix(code: str) -> str:
-    s = to_latin(code or "").strip().replace("لا", "b")  # One Arabic ligature sits alone on the B key
+    s = to_latin(strip_marks(code)).strip().replace("لا", "b")  # One Arabic ligature sits alone on the B key
     return "".join(_AR101.get(ch, ch) for ch in s).upper()
 
 

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from morv.core.money import fmt
 from morv.core.whatsapp import WhatsAppError
 from morv.core.whatsapp_policy import configured_message, require_enabled
-from morv.infra import shop, users, whatsapp, whatsapp_consents
+from morv.infra import items, old_goods, shop, users, whatsapp, whatsapp_consents
 from morv.infra.db.connection import read_snapshot
 from morv.infra.whatsapp_receipts import METHOD_LABELS
 
@@ -41,6 +41,8 @@ class ReturnDocument:
     refunds: tuple[tuple[str, int], ...] = ()
     credit_note: str = ""
     state: str = ""
+    old_goods_handling: str = ""
+    old_goods_value: int = 0
 
 
 @dataclass(frozen=True)
@@ -82,13 +84,14 @@ def _sale_document(con, document_id, *, historical=False):
         raise WhatsAppError("مرتجع البيع غير موجود أو لا يخص عميلًا مسجلًا ونشطًا")
     identity, number, party_id, name, day, total, tax, invoice, method, credit = row
     lines = tuple(ReturnItem(*r) for r in con.execute(
-        "SELECT i.name,l.qty,s.number,l.tax_amount,l.value "
+        f"SELECT {items.name_sql(con, 'sale_return_lines', 'l', 'i')},l.qty,s.number,l.tax_amount,l.value "
         "FROM sale_return_lines l JOIN sale_lines sl ON sl.id=l.sale_line_id "
         "JOIN items i ON i.id=sl.item_id JOIN sales s ON s.id=sl.sale_id "
         "WHERE l.return_id=? ORDER BY l.line_no", (document_id,)))
     if not lines or sum(line.value for line in lines) != total or sum(line.tax for line in lines) != tax:
         raise WhatsAppError("تفاصيل مرتجع البيع لا تطابق المستند المرحّل")
     contract, markup, cancelled, refunds = "", 0, 0, ()
+    old_handling, old_value = "", 0
     if method == "installment":
         adjustment = con.execute(
             "SELECT c.number,a.principal,a.markup,a.refunded,a.receivable_reduced "
@@ -108,12 +111,20 @@ def _sale_document(con, document_id, *, historical=False):
         credit = total if method == "credit" else credit
         if not 0 <= credit <= total:
             raise WhatsAppError("تسوية مرتجع البيع غير صالحة")
-        if total > credit:
-            refunds = ((method, total - credit),)
+        held = con.execute("SELECT handling, value FROM sale_return_trade_ins WHERE return_id=?",
+                           (document_id,)).fetchone() if old_goods.enabled(con) else None
+        old_handling, old_value = held or ("", 0)
+        # Returning the old item itself means that part of the total goes back as goods, not money.
+        money = total - credit - (old_value if old_handling == "item" else 0)
+        if money < 0:
+            raise WhatsAppError("تسوية مرتجع البيع غير صالحة")
+        if money:
+            refunds = ((method, money),)
     if any(method not in METHOD_LABELS or amount <= 0 for method, amount in refunds):
         raise WhatsAppError("وسيلة رد مبلغ المرتجع غير صالحة")
     return ReturnDocument("sale_return", identity, number, party_id, name, day, total, tax, lines,
-                          invoice, credit, contract, markup, cancelled, refunds)
+                          invoice, credit, contract, markup, cancelled, refunds,
+                          old_goods_handling=old_handling, old_goods_value=old_value)
 
 
 def _purchase_document(con, document_id, *, historical=False):
@@ -128,7 +139,8 @@ def _purchase_document(con, document_id, *, historical=False):
         raise WhatsAppError("مرتجع المشتريات غير موجود أو معكوس أو المورد موقوف")
     identity, number, party_id, name, day, amount, tax, credit_note, kind, reversed_ = row
     lines = tuple(ReturnItem(*r) for r in con.execute(
-        "SELECT i.name,l.qty,coalesce(nullif(p.supplier_invoice_no,''),p.number),l.tax_amount,NULL,coalesce(pl.dot,'') "
+        f"SELECT {items.name_sql(con, 'purchase_return_lines', 'l', 'i')},l.qty,"
+        "coalesce(nullif(p.supplier_invoice_no,''),p.number),l.tax_amount,NULL,coalesce(pl.dot,'') "
         "FROM purchase_return_lines l JOIN purchase_lines pl ON pl.id=l.purchase_line_id "
         "JOIN purchase_invoices p ON p.id=pl.invoice_id JOIN items i ON i.id=pl.item_id "
         "WHERE l.return_id=? ORDER BY l.line_no", (document_id,)))
@@ -190,6 +202,10 @@ def settlement_details(doc):
         return (("مبلغ تسوية المورد", doc.amount),)
     details = [("إجمالي مرتجع البيع", doc.amount)]
     details.extend((f"مبلغ مردود — {METHOD_LABELS[method]}", amount) for method, amount in doc.refunds)
+    if doc.old_goods_handling == "item":
+        details.append(("رد القديم بعينه بقيمته", doc.old_goods_value))
+    elif doc.old_goods_handling == "value":
+        details.append(("منها قيمة القديم (يبقى القديم لدى المحل)", doc.old_goods_value))
     if doc.credit_reduced:
         details.append(("تخفيض مديونية العميل", doc.credit_reduced))
     if doc.contract:

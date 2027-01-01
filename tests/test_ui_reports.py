@@ -38,6 +38,58 @@ class ReportsPageTest(unittest.TestCase):
         self.addCleanup(dispose, page, self.app)
         return page
 
+    def test_report_search_matches_the_text_the_screen_shows(self):
+        page = self.page()
+        page.report_combo.setCurrentIndex(page.report_combo.findData("journal"))
+
+        def lines(query):
+            page.search.setText(query)
+            page._debounce.stop()
+            page.reload()
+            return sum(1 for row in page.model.rows if row[1] == "line")
+
+        self.assertEqual(lines(""), 2)
+        self.assertEqual(lines("1,000.00"), 2)
+        self.assertEqual(lines("1000.00"), 2)
+        self.assertEqual(lines("١٠٠٠"), 2)
+        self.assertEqual(lines("100000"), 0)
+        self.assertEqual(lines("اطارات"), 1)
+        self.assertEqual(lines("الإطارات"), 1)
+        self.assertEqual(lines("الصندوق"), 1)
+
+    def test_a_wide_report_keeps_its_first_column_readable_without_a_horizontal_scroll(self):
+        from PySide6.QtWidgets import QApplication
+        page = self.page()
+        page.resize(1020, 560)                                   # narrower than the eleven default-width columns
+        page.show()
+        page.report_combo.setCurrentIndex(page.report_combo.findData("daily_sales"))
+        for _ in range(30):
+            QApplication.processEvents()
+        header = page.view.horizontalHeader()
+        self.assertEqual(page.model.columnCount(), 11)
+        self.assertEqual((page.model.columns[6][0], page.model.columns[-1][0]), ("بطاقة وتحويل\nومحفظة", "صافي القديم"))
+        page._column_fit_key = None
+        page._fit_columns()
+        for _ in range(30):
+            QApplication.processEvents()
+        sizes = [header.sectionSize(i) for i in range(header.count())]
+        self.assertGreaterEqual(sizes[0], 100, sizes)                   # the date column is never squeezed
+        self.assertFalse(page.view.horizontalScrollBar().isVisible(), sizes)
+
+    def test_a_filtered_report_says_its_totals_are_for_the_whole_report(self):
+        page = self.page()
+        page.report_combo.setCurrentIndex(page.report_combo.findData("journal"))
+        note = "الإجماليات للتقرير كاملًا"
+        self.assertNotIn(note, page.count_label.text())
+        page.search.setText("الصندوق")
+        page._debounce.stop()
+        page.reload()
+        self.assertIn(note, page.count_label.text())
+        page.search.setText("")
+        page._debounce.stop()
+        page.reload()
+        self.assertNotIn(note, page.count_label.text())
+
     def test_report_column_sizing_reuses_schema_and_preserves_native_fallback(self):
         from unittest.mock import patch
         from PySide6.QtWidgets import QHeaderView
@@ -519,10 +571,12 @@ class ReportsPageTest(unittest.TestCase):
             self.assertEqual(f.read(4), b"%PDF")
 
     def test_xlsx_exports_every_report_with_original_order_and_amounts(self):
+        from datetime import date, datetime
         from decimal import Decimal
         from openpyxl import load_workbook
         from openpyxl.utils.cell import coordinate_from_string
         from morv.infra import reports, treasury
+        from morv.ui import report_export
         treasury.add_partner(self.con, self.session.user, "شريك اختبار")
         self.con.execute(
             "INSERT INTO items (kind, code, name, name_norm, price_retail, price_wholesale, price_super) "
@@ -541,6 +595,7 @@ class ReportsPageTest(unittest.TestCase):
                     header = coordinate_from_string(sheet.freeze_panes)[1] - 1
                     self.assertEqual(tuple(c.value for c in sheet[header]), page.table.headers)
                     self.assertEqual(sheet.max_row, header + len(page.table.rows))
+                    declared_types = reports.typed_columns(page.table)
                     for row, (_, values) in enumerate(page.table.rows, start=header + 1):
                         for col, (value, field) in enumerate(zip(values, page.table.kinds, strict=True), start=1):
                             cell = sheet.cell(row, col)
@@ -551,10 +606,30 @@ class ReportsPageTest(unittest.TestCase):
                                 self.assertIn(cell.value, (None, ""))
                             elif type(value) is int:
                                 self.assertEqual(cell.value, value)
+                            elif (declared := report_export._declared_cell(str(value).strip(), declared_types[col - 1])):
+                                self.assertEqual(cell.value, declared[0])
+                                self.assertEqual(cell.data_type, "n")
+                            elif field == reports.DATE and report_export._date_cell(str(value)):
+                                expected = report_export._date_cell(str(value))[0]
+                                if type(expected) is date:
+                                    expected = datetime.combine(expected, datetime.min.time())
+                                self.assertEqual(cell.value, expected)
                             else:
                                 self.assertEqual(cell.value, str(value))
                 finally:
                     workbook.close()
+
+    def test_every_declared_typed_column_names_a_real_report_and_header(self):
+        from pathlib import Path
+        from morv.infra import reports
+        source = Path(reports.__file__).read_text(encoding="utf-8")
+        body = source.split("TYPED_COLUMNS: dict", 1)[1].split("def typed_columns", 1)[0]
+        scan = source.replace(body, "")
+        for key, columns in reports.TYPED_COLUMNS.items():
+            self.assertIn(key, reports.KEYS)
+            for header, kind in columns.items():
+                self.assertIn(kind, (reports.WHOLE, reports.PERCENT))
+                self.assertIn(f'"{header}"', scan, f"{key}: {header}")
 
     def test_cash_count_history_picker_and_read_only_pdf(self):
         from datetime import date
@@ -606,11 +681,15 @@ class ReportsPageTest(unittest.TestCase):
     def test_xlsx_preserves_codes_signed_money_and_literal_text(self):
         from decimal import Decimal
         from openpyxl import load_workbook
-        from PIL import Image
+        from xml.etree import ElementTree
+        from zipfile import ZipFile
+        from PySide6.QtGui import QColor, QImage
         from morv.infra import paths, reports
         from morv.infra.shop import Shop, LOGO_FILE
         from morv.ui import report_export, tokens
-        Image.new("RGB", (64, 32), "white").save(paths.data_dir() / LOGO_FILE)
+        image = QImage(64, 32, QImage.Format.Format_RGB32)
+        image.fill(QColor("white"))
+        self.assertTrue(image.save(str(paths.data_dir() / LOGO_FILE), "PNG"))
         table = reports.Table("test", "=title", "من 2026-11-01 إلى 2026-11-28 · ملاحظة",
                               ("البيان", "الكود", "المبلغ"), (reports.TEXT, reports.CODE, reports.MONEY),
                               (("line", ("=1+1", "00021", -20001)),
@@ -630,7 +709,6 @@ class ReportsPageTest(unittest.TestCase):
             self.assertEqual(sheet["A2"].alignment.horizontal, "right")
             self.assertEqual(sheet["A3"].value, "هاتف: 01000000000")
             self.assertEqual(sheet["A4"].value, "رقم التسجيل الضريبي: 123-456-789")
-            self.assertEqual(sheet._images[0].anchor._from.col, 0)
             self.assertEqual(sheet.cell(header + 1, 1).data_type, "s")
             self.assertEqual(sheet.cell(header + 1, 1).value, "=1+1")
             self.assertEqual(sheet.cell(header + 1, 2).value, "00021")
@@ -640,11 +718,69 @@ class ReportsPageTest(unittest.TestCase):
             self.assertEqual(amount.number_format, "#,##0.00;-#,##0.00;0.00")
             self.assertEqual(sheet.cell(header + 2, 3).value, 0)
             self.assertEqual(sheet.cell(header + 2, 3).fill.fgColor.rgb[-6:], tokens.LIGHT["primary_soft"][1:])
-            self.assertEqual(len(sheet._images), 1)
+            # Inspect the real OOXML drawing instead of the optional Pillow reader.
+            with ZipFile(path) as archive:
+                drawing = ElementTree.fromstring(archive.read("xl/drawings/drawing1.xml"))
+                ns = {"x": "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing"}
+                anchors = drawing.findall("x:oneCellAnchor", ns)
+                self.assertEqual(len(anchors), 1)
+                self.assertEqual(anchors[0].findtext("x:from/x:col", namespaces=ns), "0")
+                self.assertEqual(anchors[0].findtext("x:from/x:row", namespaces=ns), "0")
+                self.assertEqual(len(anchors[0].findall("x:pic", ns)), 1)
+                extent = anchors[0].find("x:ext", ns)
+                self.assertEqual((extent.get("cx"), extent.get("cy")), (str(36 * 9525), str(18 * 9525)))
+                media = [name for name in archive.namelist() if name.startswith("xl/media/")]
+                self.assertEqual(len(media), 1)
+                relations = ElementTree.fromstring(archive.read("xl/drawings/_rels/drawing1.xml.rels"))
+                self.assertEqual(len(relations), 1)
+                self.assertEqual(relations[0].get("Target").lstrip("/"), media[0])
+                self.assertEqual(media[0], "xl/media/image1.png")
+                payload = archive.read(media[0])
+                self.assertEqual(payload, (paths.data_dir() / LOGO_FILE).read_bytes())
+                decoded = QImage.fromData(payload)
+                self.assertEqual(decoded.size(), image.size())
+                self.assertEqual(decoded.pixelColor(0, 0), QColor("white"))
             self.assertIn("المدير", sheet.oddFooter.right.text)
             self.assertEqual(sheet.oddFooter.left.text, "صفحة &P من &N")
         finally:
             workbook.close()
+
+    def test_xlsx_logo_jpeg_and_empty_or_disabled_logo(self):
+        from zipfile import ZipFile
+        from PySide6.QtGui import QColor, QImage
+        from morv.infra import paths, reports
+        from morv.infra.shop import Shop, LOGO_FILE
+        from morv.ui import report_export
+
+        path = paths.data_dir() / LOGO_FILE
+        image = QImage(40, 80, QImage.Format.Format_RGB32)
+        image.fill(QColor("red"))
+        table = reports.Table("test", "تقرير", "", ("البيان", "المبلغ"),
+                              (reports.TEXT, reports.MONEY), (("line", ("اختبار", 100)),))
+        for case in ("jpeg", "bmp", "disabled", "invalid", "missing"):
+            with self.subTest(case=case):
+                if case in ("jpeg", "disabled"):
+                    self.assertTrue(image.save(str(path), "JPEG"))
+                elif case == "bmp":
+                    self.assertTrue(image.save(str(path), "BMP"))
+                elif case == "invalid":
+                    path.write_bytes(b"not an image")
+                else:
+                    path.unlink(missing_ok=True)
+                target = self.tmp / f"{case}.xlsx"
+                report_export.export_xlsx(table, str(target), shop=Shop(show_logo=case != "disabled"))
+                with ZipFile(target) as archive:
+                    media = [name for name in archive.namelist() if name.startswith("xl/media/")]
+                    self.assertEqual(len(media), int(case in ("jpeg", "bmp")))
+                    if media:
+                        payload = archive.read(media[0])
+                        self.assertEqual(media[0], "xl/media/image1.jpeg" if case == "jpeg"
+                                         else "xl/media/image1.png")
+                        if case == "jpeg":
+                            self.assertEqual(payload, path.read_bytes())
+                        decoded = QImage.fromData(payload)
+                        self.assertEqual(decoded.size(), image.size())
+                        self.assertGreater(decoded.pixelColor(0, 0).red(), 240)
 
     def test_spreadsheet_dialog_defaults_to_xlsx_and_retains_csv(self):
         from unittest.mock import patch
@@ -1135,3 +1271,109 @@ class ProfitUiTest(unittest.TestCase):
         tab.reserve_edit.setText("5")
         tab.save_reserve()
         self.assertEqual(profit.reserve_bp(self.con), 500)
+
+    def test_distribution_dialog_reviews_and_posts_a_document_for_each_set_of_shares(self):
+        from unittest import mock
+
+        from morv.core.text import ltr
+        from morv.infra import profit, treasury
+        from morv.ui.profit_dialogs import DistributionDialog
+        from morv.ui.widgets import dispose
+        first, change = self.loss_then_new_shares(20000, 5000)       # 800.00 by 60/40, then 50.00 by 50/50
+        dd = DistributionDialog(self.session)
+        self.addCleanup(dispose, dd, self.app)
+        for shown in ("المستند 1", "المستند 2", ltr(first), ltr(change), ltr("800.00"), ltr("50.00")):
+            self.assertIn(shown, dd.info.text())
+        self.assertEqual(dd.share_model.rows, [("أحمد", "60%", "480.00", "1"), ("بهاء", "40%", "320.00", "1"),
+                                               ("أحمد", "50%", "25.00", "2"), ("بهاء", "50%", "25.00", "2")])
+        self.assertEqual((dd.amount.text(), dd.amount.isReadOnly()), ("850.00", True))
+        dd.memo.setText("توزيع")
+        self.assertTrue(dd.submit_btn.isEnabled())
+        with mock.patch("morv.ui.profit_dialogs.ask", return_value=False):
+            dd.save()
+        self.assertIsNone(profit.latest_distribution(self.con))      # nothing is posted before the confirmation
+        with mock.patch("morv.ui.profit_dialogs.ask", return_value=True) as ask:
+            dd.save()
+        self.assertIn("مستندا توزيع", ask.call_args.args[2])
+        self.assertEqual(len(dd.saved), 2)
+        self.assertEqual(treasury.partner_balance(self.con, self.a), 50500)
+        self.assertEqual(treasury.partner_balance(self.con, self.b), 34500)
+
+    def test_distribution_dialog_takes_one_document_when_nothing_was_earned_after_the_change(self):
+        from datetime import date, timedelta
+        from unittest import mock
+
+        from morv.core.text import ltr
+        from morv.infra import profit
+        from morv.ui.profit_dialogs import DistributionDialog
+        from morv.ui.widgets import dispose
+        by = self.session.user
+        profit.set_shares(self.con, by, request_key="ui-share-0001", effective_from=self.old,
+                          shares=[(self.a, 6000), (self.b, 4000)], memo="محضر")
+        change = (date.fromisoformat(self.old) + timedelta(days=1)).isoformat()
+        profit.set_shares(self.con, by, request_key="ui-share-0002", effective_from=change,
+                          shares=[(self.a, 5000), (self.b, 5000)], memo="محضر")
+        dd = DistributionDialog(self.session)
+        self.addCleanup(dispose, dd, self.app)
+        self.assertEqual([p.through_date for p in dd._plan], [self.old])
+        self.assertNotIn(ltr(change), dd.info.text())
+        self.assertEqual([row[1] for row in dd.share_model.rows], ["60%", "40%"])
+        dd.memo.setText("توزيع")
+        self.assertTrue(dd.submit_btn.isEnabled())
+        with mock.patch("morv.ui.profit_dialogs.ask", return_value=True):
+            dd.save()
+        self.assertEqual(profit.latest_distribution(self.con)[2:4], (self.old, 100000))
+
+    def loss_then_new_shares(self, loss, gain):
+        """60/40 earned 1,000.00, then `loss`; 50/50 earned `gain`. Returns the last old day and the first new one."""
+        from datetime import date, timedelta
+
+        from morv.infra import ledger, period_lock, profit
+        from morv.infra.db.connection import transaction
+        by = self.session.user
+        profit.set_shares(self.con, by, request_key="ui-share-0001", effective_from=self.old,
+                          shares=[(self.a, 6000), (self.b, 4000)], memo="محضر")
+        first = (date.fromisoformat(self.old) + timedelta(days=1)).isoformat()
+        change = (date.fromisoformat(self.old) + timedelta(days=2)).isoformat()
+        profit.set_shares(self.con, by, request_key="ui-share-0002", effective_from=change,
+                          shares=[(self.a, 5000), (self.b, 5000)], memo="محضر")
+        period_lock.unlock_period(self.con, by, request_key="ui-unlock-0001",
+                                  lock_id=period_lock.latest_lock(self.con)[0], memo="تصحيح")
+        with transaction(self.con):
+            ledger.post_entry(self.con, by, first, "test", 91, "خسارة", [("5210", loss, 0), ("2110", 0, loss)])
+            ledger.post_entry(self.con, by, change, "test", 92, "ربح", [("1310", gain, 0), ("4110", 0, gain)])
+        period_lock.lock_period(self.con, by, request_key="ui-lock-0002", through_date=change)
+        return first, change
+
+    def test_distribution_dialog_names_the_shares_that_earned_the_whole_profit(self):
+        from morv.core.text import ltr
+        from morv.ui.profit_dialogs import DistributionDialog
+        from morv.ui.widgets import dispose
+        first, change = self.loss_then_new_shares(100000, 5000)      # nothing is left under the old shares
+        dd = DistributionDialog(self.session)
+        self.addCleanup(dispose, dd, self.app)
+        self.assertEqual((dd._preview.max_amount, dd._preview.shares_from), (5000, change))
+        self.assertIn(f"السارية من {ltr(change)}", dd.info.text())
+        self.assertEqual([row[1] for row in dd.share_model.rows], ["50%", "50%"])
+
+    def test_distribution_dialog_refuses_where_the_old_rule_only_warned(self):
+        from unittest import mock
+
+        from morv.core.text import ltr
+        from morv.infra import profit
+        from morv.ui.profit_dialogs import DistributionDialog
+        from morv.ui.widgets import dispose
+        first, change = self.loss_then_new_shares(110000, 15000)     # 100.00 of loss is left under the old shares
+        dd = DistributionDialog(self.session)
+        self.addCleanup(dispose, dd, self.app)
+        self.assertIsNone(dd._preview)               # the old rule warned here and offered 5,000.00 by the old shares
+        self.assertFalse(dd.submit_btn.isEnabled())
+        self.assertIn(ltr(change), dd.info.text())
+        self.assertIn(ltr(first), dd.info.text())
+        dd.memo.setText("توزيع")
+        dd.amount.setText("5000")
+        self.assertFalse(dd.submit_btn.isEnabled())
+        with mock.patch("morv.ui.profit_dialogs.ask", return_value=True):
+            dd.save()
+        self.assertIsNone(dd.saved)
+        self.assertIsNone(profit.latest_distribution(self.con))

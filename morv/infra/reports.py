@@ -1,6 +1,7 @@
 """Report catalog: each report builds one uniform read-only Table from posted ledger data."""
 import csv
 import os
+import re
 import sqlite3
 import tempfile
 import threading
@@ -10,13 +11,15 @@ from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from pathlib import Path
 
-from morv.core import report_access
+from morv.core import item_kinds, report_access
 from morv.core.money import fmt
+from morv.core.sales_rules import PAYMENT_ACCOUNT
 from morv.core.text import account_display_name
 from morv.core import dot as dot_rules
-from morv.infra import (installment_report, inventory_report, profit_report, purchase_report, balance_sheet as balance_sheet_report, bank_report, cash_flow as cash_flow_report, customer_receipts,
-                        deposit_report, distribution_report, income_statement, ledger, stock_asof, suspended_balances, users)
+from morv.infra import (installment_report, installment_view, inventory_report, profit_report, purchase_report, balance_sheet as balance_sheet_report, bank_report, cash_flow as cash_flow_report, customer_receipts,
+                        deposit_report, distribution_report, income_statement, stock_asof, suspended_balances, users)
 from morv.infra.db.connection import read_snapshot
+from morv.infra import item_kind_sql, lot_dot, old_goods, quantity_corrections
 
 TEXT, CODE, MONEY, DATE = "text", "code", "money", "date"
 # The catalogue in reading order, grouped: a flat list of twenty mixed reports is not scannable,
@@ -56,6 +59,38 @@ class Table:
     kinds: tuple[str, ...]                   # one of TEXT/CODE/MONEY/DATE per column
     rows: tuple[tuple[str, tuple], ...]      # (row kind: head/line/total/grand, cells)
     stretch: int = 0                         # the column that takes the spare width
+    centered: tuple[int, ...] = ()           # columns printed centred under their headings
+
+
+WHOLE, PERCENT = "whole", "percent"
+# Columns of a report that hold a count or a percentage as text, declared per report and header so Excel gets real numbers.
+# Codes, barcodes, phones and document numbers are never listed; a cell that is not a plain number stays text.
+TYPED_COLUMNS: dict[str, dict[str, str]] = {
+    "daily_sales": {"الفواتير": WHOLE},
+    "top_items": {"الترتيب": WHOLE, "الكمية الصافية": WHOLE, "النسبة": PERCENT, "التراكمي": PERCENT},
+    "income": {"النسبة": PERCENT},
+    "expenses": {"النسبة": PERCENT},
+    "slow_moving": {"الرصيد": WHOLE, "أيام بلا بيع": WHOLE},
+    "reorder_level": {"الرصيد المتاح": WHOLE, "الحد الأدنى": WHOLE, "العجز": WHOLE},
+    "dot_ages": {"الكمية": WHOLE, "النسبة": PERCENT},
+    "count_variances": {"زيادة (كمية)": WHOLE, "عجز (كمية)": WHOLE},
+    "stock_valuation": {"الكمية": WHOLE},
+    "purchases": {"الكمية": WHOLE, "الكمية السابقة": WHOLE},
+    "purchase_returns": {"مرتجعات": WHOLE, "عكوس": WHOLE, "الكمية": WHOLE},
+    "supplier_performance": {"الفواتير": WHOLE, "حصة المورد": PERCENT, "نسبة المرتجع": PERCENT, "كمية مرتجعة": WHOLE,
+                             "منها لفواتير قبل الفترة": WHOLE},
+    "returns": {"المرتجعات": WHOLE, "سليم": WHOLE, "معيب": WHOLE},
+    "item_card": {"الكمية": WHOLE, "الرصيد": WHOLE},
+    "sales_profit": {"الكمية الصافية": WHOLE, "الهامش": PERCENT, "تغير المبيعات": PERCENT, "تغير الربح": PERCENT},
+    "installment_expected": {"الأقساط": WHOLE},
+    "installment_late": {"الأقساط المتأخرة": WHOLE, "أيام التأخر": WHOLE},
+}
+
+
+def typed_columns(table: Table) -> tuple[str | None, ...]:
+    """Per column: WHOLE, PERCENT or None for the report's declared count and percentage columns."""
+    declared = TYPED_COLUMNS.get(table.key, {})
+    return tuple(declared.get(header) for header in table.headers)
 
 
 class ReportError(ValueError):
@@ -82,7 +117,7 @@ def param_choices(con: sqlite3.Connection, key: str) -> list[tuple[str, str]]:
         return [(str(d), f"{d} يومًا") for d in IDLE_DAYS]
     if key == "item_card":
         return [(str(i), f"{c} · {n}") for i, c, n in con.execute(
-            "SELECT id, code, name FROM items WHERE kind IN ('tire', 'battery') ORDER BY code")]
+            f"SELECT id, code, name FROM items WHERE kind IN {item_kind_sql.in_list()} ORDER BY code")]
     return account_choices(con)
 
 
@@ -409,8 +444,8 @@ def installment_aging(con, end: str) -> Table:
     per: dict[str, list] = {}
     for number, name, due, remaining in con.execute(
             "SELECT c.number, cu.name, r.due_date, r.amount + r.tax - "
-            "coalesce((SELECT sum(l.amount) FROM installment_payment_lines l JOIN installment_payments p "
-            "ON p.id = l.payment_id WHERE l.row_id = r.id AND p.payment_date <= ?), 0) - "
+            "coalesce((SELECT sum(l.amount) FROM installment_line_events l "
+            "WHERE l.row_id = r.id AND l.event_date <= ?), 0) - "
             "coalesce((SELECT sum(a.amount) FROM installment_return_allocations a JOIN sale_returns sr "
             "ON sr.id = a.return_id WHERE a.row_id = r.id AND sr.return_date <= ?), 0) "
             "FROM installment_rows r JOIN installment_contracts c ON c.id = r.contract_id "
@@ -425,7 +460,11 @@ def installment_aging(con, end: str) -> Table:
     rows = [("line", (number, name, *buckets, sum(buckets))) for number, (name, buckets) in per.items()]
     column_totals = [sum(r[1][2 + i] for r in rows) for i in range(len(BUCKETS) + 1)]
     rows.append(("grand", ("", "الإجمالي", *column_totals)))
-    return Table("aging", TITLES["aging"], f"حتى {end} · حسب عمر القسط المستحق",
+    waiting = sum(1 for invoice in installment_view.invoices_without_contract(con) if invoice[3] <= end)
+    count_text = {1: "فاتورة تقسيط واحدة", 2: "فاتورتا تقسيط"}.get(waiting, f"{waiting} فواتير تقسيط")
+    note = (f" · {count_text} بانتظار استكمال العقد غير {'مشمولة' if waiting != 2 else 'مشمولتين'} هنا"
+            if waiting else "")
+    return Table("aging", TITLES["aging"], f"حتى {end} · حسب عمر القسط المستحق{note}",
                  ("العقد", "العميل", *(t for _l, t in BUCKETS), "الإجمالي"),
                  (CODE, TEXT, *([MONEY] * (len(BUCKETS) + 1))), tuple(rows), 1)
 
@@ -459,7 +498,7 @@ def installment_efficiency(con, start: str, end: str) -> Table:
              ("متبقٍ من مستحقات الفترة", e.remaining, ""), ("تحصيل متأخرات من فترات سابقة", e.arrears, ""),
              ("سداد مبكر لأقساط لاحقة", e.early, ""))
     rows = [("line", line) for line in lines]
-    ledger = _ledger_net(con, "1320", start, end, "installment_payment", credit=True)
+    ledger = _ledger_net(con, "1320", start, end, ("installment_payment", "installment_payment_reversal"), credit=True)
     note = "يطابق الدفتر" if e.all_paid == ledger else f"لا يطابق الدفتر 1320: {fmt(ledger)}"
     rows.append(("total", ("إجمالي التحصيل في الفترة", e.all_paid, "")))
     return Table("installment_efficiency", TITLES["installment_efficiency"],
@@ -562,7 +601,7 @@ def credit_aging(con, end: str, *, due_only: bool = False) -> Table:
             entry[2] -= take
             left -= take
     rows = []
-    for name, entries in sorted(invoices.values()):
+    for name, entries in sorted(invoices.values(), key=lambda customer: customer[0]):
         buckets = [0] * len(BUCKETS)
         for _sid, due, remaining in entries:
             if remaining > 0 and (not due_only or due <= end):
@@ -589,19 +628,22 @@ def partner_statement(con, account: str, start: str, end: str) -> Table:
     if row is None:
         raise ReportError("اختر شريكًا")
     table = account_statement(con, account, start, end)
-    capital = -ledger.account_balance(con, row[1])
+    capital = -_balance_to(con, row[1], _range(start, end)[1])       # the capital when the period ended
     return Table("partner", f"كشف حساب الشريك {row[0]}",
                  f"{table.subtitle} · رأس المال {fmt(capital)} · الرصيد الموجب مستحق للشريك على المحل",
                  table.headers, table.kinds, table.rows, table.stretch)
 
 
-SOURCE_TEXT = {"sale": "بيع", "sale_return": "مرتجع بيع", "purchase_invoice": "فاتورة شراء",
+SOURCE_TEXT = {"sale": "بيع", "old_goods_sale": "بيع قديم", "sale_return": "مرتجع بيع", "purchase_invoice": "فاتورة شراء",
                "treasury_movement": "حركة خزينة", "cash_closing": "إقفال صندوق", "safe_count": "جرد خزنة",
                "installment_contract": "عقد تقسيط", "installment_payment": "تحصيل قسط",
+               "installment_payment_reversal": "عكس تحصيل قسط", "old_goods_sale_reversal": "عكس بيع قديم",
                "customer_receipt": "سند قبض",
                "interest_recognition": "فوائد تقسيط", "interest_recognition_reversal": "عكس فوائد تقسيط", "opening_balance": "رصيد افتتاحي", "stock_adjustment": "تسوية جرد",
                "customer_deposit": "عربون عميل", "purchase_return": "مرتجع مورد", "profit_distribution": "توزيع أرباح",
-               "stock_issue": "صرف مخزون"}
+               "stock_issue": "صرف مخزون", "quantity_correction": "تصحيح كمية بيع",
+               "sale_quantity_correction": "تصحيح كمية بيع",
+               "expense_reclassification": "إعادة تصنيف مصروف"}
 
 
 def _journal_groups(con, start: str, end: str):
@@ -702,13 +744,16 @@ def journal_csv_for(con, actor, start: str, end: str, path: str) -> None:
     journal_csv(con, start, end, path, authorize=lambda: _cost_access(con, actor, "journal"))
 
 
+RECEIVABLE_ACCOUNTS = (PAYMENT_ACCOUNT["credit"], PAYMENT_ACCOUNT["installment"])
+
+
 def daily_sales(con, start: str, end: str) -> Table:
-    """Per day: invoices, sales, returns and net, with sales split by how they were paid."""
+    """Per day: invoices, sales, returns, net, and sales split by payment; old goods is its own column."""
     start, end = _range(start, end)
     days: dict[str, list] = {}
 
     def day(d):
-        return days.setdefault(d, [0, 0, 0, 0, 0, 0])      # invoices, sales, returns, cash, electronic, credit
+        return days.setdefault(d, [0] * 8)      # invoices, sales, returns, cash, electronic, credit, old goods, old goods handed back
 
     for d, count, total in con.execute("SELECT sale_date, count(*), sum(total) FROM sales "
                                        "WHERE sale_date BETWEEN ? AND ? GROUP BY sale_date", (start, end)):
@@ -716,20 +761,33 @@ def daily_sales(con, start: str, end: str) -> Table:
     for d, method, amount in con.execute(
             "SELECT s.sale_date, p.method, sum(p.amount) FROM sale_payments p JOIN sales s ON s.id = p.sale_id "
             "WHERE s.sale_date BETWEEN ? AND ? GROUP BY s.sale_date, p.method", (start, end)):
-        day(d)[{"cash": 3, "credit": 5}.get(method, 4)] += amount
+        account = PAYMENT_ACCOUNT[method]       # the sale ledger's own class: till, receivables, or a bank/wallet
+        day(d)[3 if account == PAYMENT_ACCOUNT["cash"] else 5 if account in RECEIVABLE_ACCOUNTS else 4] += amount
+    if old_goods.enabled(con):          # Received old goods settle part of the due: the ledger's 1420 debit on the sale
+        for d, value in con.execute(
+                "SELECT s.sale_date, sum(t.value) FROM sale_trade_ins t JOIN sales s ON s.id = t.sale_id "
+                "WHERE s.sale_date BETWEEN ? AND ? GROUP BY s.sale_date", (start, end)):
+            day(d)[6] = value
+        # Handing the old item itself back is its own movement (ledger 1420 credit); a refund of its value is not.
+        for d, value in con.execute(
+                "SELECT r.return_date, sum(t.value) FROM sale_return_trade_ins t JOIN sale_returns r ON r.id = t.return_id "
+                "WHERE t.handling = 'item' AND r.return_date BETWEEN ? AND ? GROUP BY r.return_date", (start, end)):
+            day(d)[7] = value
     for d, total in con.execute("SELECT return_date, sum(total) FROM sale_returns "
                                 "WHERE return_date BETWEEN ? AND ? GROUP BY return_date", (start, end)):
         day(d)[2] = total
-    rows, totals = [], [0] * 6
+    rows, totals = [], [0] * 8
     for d in sorted(days):
-        invoices, sales, returns, cash, electronic, credit = days[d]
-        rows.append(("line", (d, str(invoices), sales, returns, sales - returns, cash, electronic, credit)))
+        invoices, sales, returns, cash, electronic, credit, old, handed_back = days[d]
+        rows.append(("line", (d, str(invoices), sales, returns, sales - returns, cash, electronic, credit, old,
+                              handed_back, old - handed_back)))
         totals = [a + b for a, b in zip(totals, days[d], strict=True)]
     rows.append(("grand", ("الإجمالي", str(totals[0]), totals[1], totals[2], totals[1] - totals[2],
-                           totals[3], totals[4], totals[5])))
-    return Table("daily_sales", TITLES["daily_sales"], f"من {start} إلى {end} · مبالغ الفواتير شاملة الضريبة إن وجدت · الصافي بعد المرتجعات",
-                 ("التاريخ", "الفواتير", "المبيعات", "المرتجعات", "الصافي", "نقدي", "بطاقة وتحويل ومحفظة", "آجل وتقسيط"),
-                 (DATE, CODE, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY), tuple(rows), 0)
+                           totals[3], totals[4], totals[5], totals[6], totals[7], totals[6] - totals[7])))
+    return Table("daily_sales", TITLES["daily_sales"], f"من {start} إلى {end} · مبالغ الفواتير شاملة الضريبة إن وجدت · الصافي بعد المرتجعات · القديم المستلم يسدّد جزءًا من المستحق فهو غير داخل في طرق الدفع · القديم المردود بعينه حركة مستقلة تخفض صافي القديم، ورد قيمته نقدًا يظهر في تسويات المرتجع لا هنا · صافي القديم المستلم = المستلم − المردود (يطابق صافي 1420)",
+                 ("التاريخ", "الفواتير", "المبيعات", "المرتجعات", "الصافي", "نقدي", "بطاقة وتحويل ومحفظة", "آجل وتقسيط", "قديم مستلم", "قديم مردود",
+                  "صافي القديم"),
+                 (DATE, CODE, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY), tuple(rows), 0)
 
 
 def top_items(con, start: str, end: str) -> Table:
@@ -741,6 +799,13 @@ def top_items(con, start: str, end: str) -> Table:
             "ON s.id = sl.sale_id JOIN items i ON i.id = sl.item_id WHERE s.sale_date BETWEEN ? AND ? "
             "GROUP BY i.id", (start, end)):
         items[item_id] = [code, name, qty, net]
+    if quantity_corrections.available(con):
+        # Purchase corrections never enter sale stats; a decrease subtracts, a reversal undoes whichever it was.
+        for item_id, code, name, qty in con.execute(
+                "SELECT c.item_id, i.code, i.name, sum(CASE WHEN (c.kind = 'correction') = (c.direction = 'increase') "
+                "THEN c.qty ELSE -c.qty END) FROM quantity_corrections c JOIN items i ON i.id = c.item_id "
+                "WHERE c.doc_type = 'sale' AND c.posting_date BETWEEN ? AND ? GROUP BY c.item_id", (start, end)):
+            items.setdefault(item_id, [code, name, 0, 0])[2] += qty
     for item_id, code, name, qty, value in con.execute(
             "SELECT sl.item_id, i.code, i.name, sum(rl.qty), sum(rl.value - rl.tax_amount) FROM sale_return_lines rl "
             "JOIN sale_returns r ON r.id = rl.return_id JOIN sale_lines sl ON sl.id = rl.sale_line_id "
@@ -827,6 +892,7 @@ def dot_ages(con, end: str) -> Table:
     """Tire quantities by manufacturing age band with the items and lots in each, no book values."""
     _s, end = _range("0001-01-01", end)
     lots = inventory_report.dot_lots(con, end)
+    later = lot_dot.LaterCorrections(con)
     total = sum(q for *_x, q in lots)
     rows = []
     for band, label in enumerate(inventory_report.BANDS):
@@ -837,7 +903,8 @@ def dot_ages(con, end: str) -> Table:
         rows.append(("head", (label, "", "", "", "", str(qty), _bp_text(qty, total))))
         for _b, code, name, ref, dot, weeks, q in part:
             year = f"20{dot[2:]}" if weeks is not None else ""
-            rows.append(("line", (f"{code} · {name}", ref, dot, year, dot_rules.format_age(weeks), str(q), _bp_text(q, total))))
+            shown = dot + later.note(ref, f"{end} 23:59:59") if dot else dot
+            rows.append(("line", (f"{code} · {name}", ref, shown, year, dot_rules.format_age(weeks), str(q), _bp_text(q, total))))
     rows.append(("grand", ("الإجمالي", "", "", "", "", str(total), "100.0%" if total else "")))
     label = "الرصيد الحالي" if stock_asof.is_current(end) else f"الكميات في {end} من الحركات المسجلة"
     return Table("dot_ages", TITLES["dot_ages"],
@@ -856,8 +923,8 @@ def inventory_turnover(con, start: str, end: str) -> Table:
     rows = (("line", ("قيمة المخزون أول الفترة", t.opening, "")),
             ("line", ("قيمة المخزون آخر الفترة", t.closing, "")),
             ("line", ("متوسط قيمة المخزون", t.average, "")),
-            ("line", ("تكلفة الإطارات 5110", t.cogs["5110"], "")),
-            ("line", ("تكلفة البطاريات 5120", t.cogs["5120"], "")),
+            *(("line", (f"تكلفة ال{item_kinds.PLURALS[k]} {code}", t.cogs[code], ""))
+              for k, code in item_kinds.COGS_ACCOUNTS.items()),
             ("total", ("صافي تكلفة المبيعات", t.net_cogs, "")),
             ("grand", ("معدل دوران المخزون مرة خلال الفترة", "", unavailable if ratio is None else f"{ratio // 100}.{ratio % 100:02d}")),
             ("grand", ("متوسط أيام بقاء المخزون", "", unavailable if days is None else str(days))))
@@ -932,15 +999,17 @@ def _tie(ledger_value: int, report_value: int, label: str) -> str:
     return "يطابق الدفتر" if ledger_value == report_value else f"تحذير: الدفتر {label} = {fmt(ledger_value)}"
 
 
-def _ledger_net(con, account: str, start: str, end: str, source: str | None = None, credit: bool = False) -> int:
-    """Net posted movement of one account in the range, optionally of one source type only."""
+def _ledger_net(con, account: str, start: str, end: str, source: str | tuple | None = None,
+                credit: bool = False) -> int:
+    """Net posted movement of one account in the range, optionally of one source type or several."""
     sign = "l.credit - l.debit" if credit else "l.debit - l.credit"
     sql = (f"SELECT coalesce(sum({sign}), 0) FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id "
            "WHERE e.status = 'posted' AND l.account_code = ? AND e.entry_date BETWEEN ? AND ?")
     args = [account, start, end]
     if source:
-        sql += " AND e.source_type = ?"
-        args.append(source)
+        kinds = (source,) if isinstance(source, str) else tuple(source)
+        sql += f" AND e.source_type IN ({','.join('?' * len(kinds))})"
+        args += kinds
     return con.execute(sql, args).fetchone()[0]
 
 
@@ -956,12 +1025,14 @@ def stock_valuation(con, end: str) -> Table:
     else:
         per_item = stock_asof.per_item(con, end)
     oldest = stock_asof.live_oldest_dot(con) if stock_asof.is_current(end) else stock_asof.lot_facts(con, end)[0]
+    later = lot_dot.LaterCorrections(con)
     for item_id, code, name in con.execute("SELECT id, code, name FROM items ORDER BY code"):
         if item_id not in per_item:
             continue
         qty, value = per_item[item_id]
         dot = oldest.get(item_id, "")
-        rows.append(("line", (code, name, str(qty), value, (value + qty // 2) // qty, dot,
+        shown = dot + later.note_for_item(item_id, dot, f"{end} 23:59:59") if dot else dot
+        rows.append(("line", (code, name, str(qty), value, (value + qty // 2) // qty, shown,
                               dot_rules.format_age(dot_rules.age_weeks(dot, on)))))
         qty_total, value_total = qty_total + qty, value_total + value
     rows.append(("grand", ("", "الإجمالي", str(qty_total), value_total, "", "", "")))
@@ -1012,8 +1083,8 @@ def collections(con, start: str, end: str) -> Table:
             "FROM customer_receipts WHERE receipt_date BETWEEN ? AND ? GROUP BY receipt_date, method", (start, end)):
         add(day, 0, method, amount)
     for day, method, amount in con.execute(
-            "SELECT payment_date, method, sum(amount) FROM installment_payments WHERE payment_date BETWEEN ? AND ? "
-            "GROUP BY payment_date, method", (start, end)):
+            "SELECT event_date, method, sum(amount) FROM installment_payment_events WHERE event_date BETWEEN ? AND ? "
+            "GROUP BY event_date, method", (start, end)):
         add(day, 1, method, amount)
     deposit_money = applied = 0
     for day, method, kind, original, amount in con.execute(
@@ -1029,7 +1100,8 @@ def collections(con, start: str, end: str) -> Table:
     totals = [sum(r[1][i] for r in rows) for i in range(1, 7)]
     rows.append(("grand", ("الإجمالي", *totals)))
     ok_receipts = _ledger_net(con, "1310", start, end, "customer_receipt", credit=True) == totals[0]
-    ok_instal = _ledger_net(con, "1320", start, end, "installment_payment", credit=True) == totals[1]
+    ok_instal = _ledger_net(con, "1320", start, end, ("installment_payment", "installment_payment_reversal"),
+                            credit=True) == totals[1]
     ok_deposits = _ledger_net(con, "2340", start, end, "customer_deposit", credit=True) + applied == deposit_money
     tie = "يطابق الدفتر" if ok_receipts and ok_instal and ok_deposits else "تحذير: لا يطابق الدفتر"
     return Table("collections", TITLES["collections"], f"من {start} إلى {end} · {tie}",
@@ -1094,12 +1166,13 @@ def purchases(con, start: str, end: str, group: str = "supplier", compare: bool 
     for sid, code, name, qty, amount, deductible in con.execute(
             # Gross payable includes the allocated freight/discount and any additive VAT.
             # Acquisition cost excludes only the saved deductible input VAT.
-            "SELECT s.id, i.code, i.name, sum(pl.qty), "
+            f"SELECT s.id, i.code, i.name, sum({purchase_report.invoice_units_sql(con)}), "
             "sum(pl.net_total + CASE WHEN p.prices_tax_inclusive=0 THEN pl.tax_amount ELSE 0 END), "
             "sum(pl.deductible_tax_amount) FROM purchase_invoices p "
             "JOIN journal_entries e ON e.id = p.journal_entry_id JOIN suppliers s ON s.id = p.supplier_id "
             "JOIN purchase_lines pl ON pl.invoice_id = p.id JOIN items i ON i.id = pl.item_id "
-            "WHERE e.entry_date BETWEEN ? AND ? GROUP BY s.id, i.id ORDER BY i.code", (start, end)):
+            "WHERE e.entry_date BETWEEN :start AND :end GROUP BY s.id, i.id ORDER BY i.code",
+            {"start": start, "end": end}):
         suppliers_rows.setdefault(sid, [labels[sid], []])[1].append((code, name, qty, amount, amount - deductible))
     rows, grand = [], 0
     for sname, items in sorted(suppliers_rows.values(), key=lambda v: v[0]):
@@ -1269,14 +1342,15 @@ def supplier_aging(con, end: str, *, due_only: bool = False) -> Table:
 
 ITEM_CARD_LABELS = {"receipt": "استلام شراء", "issue": "صرف", "return": "مرتجع بيع", "restock": "عكس مرتجع مورد",
                     "adjust_in": "زيادة جرد", "adjust_out": "عجز جرد", "opening_in": "رصيد افتتاحي",
-                    "opening_out": "عكس رصيد افتتاحي"}
+                    "opening_out": "عكس رصيد افتتاحي", "correction_in": "تصحيح كمية (دخول مخزون)",
+                    "correction_out": "تصحيح كمية (خروج مخزون)"}
 
 
 def item_card(con, item_id: str, start: str, end: str) -> Table:
     """Every stock movement of one item with its lot and running quantity, opening balance first."""
     start, end = _range(start, end)
     try:
-        item = con.execute("SELECT id, code, name FROM items WHERE id = ? AND kind IN ('tire', 'battery')",
+        item = con.execute(f"SELECT id, code, name FROM items WHERE id = ? AND kind IN {item_kind_sql.in_list()}",
                            (int(item_id),)).fetchone()
     except ValueError:
         item = None
@@ -1286,20 +1360,32 @@ def item_card(con, item_id: str, start: str, end: str) -> Table:
                           (item[0], start)).fetchone()[0]
     rows = [("head", ("", "رصيد أول الفترة", "", "", str(opening), ""))]
     running = opening
-    for at, kind, qty, ref, dot, src_type, src_no, pr_no in con.execute(
+    later = lot_dot.LaterCorrections(con)
+    from morv.infra import inventory
+    fields, join = "NULL, NULL, NULL, NULL", ""
+    if inventory.has_column(con, "stock_movements", "correction_id"):
+        fields = "qc.number, qc.kind, qc.doc_type, qc.direction"
+        join = ("LEFT JOIN quantity_corrections qc ON qc.id = coalesce(m.correction_id, "
+                "CASE WHEN si.source_type='quantity_correction' THEN si.source_id END) ")
+    for at, kind, qty, ref, dot, src_type, src_no, pr_no, number, action, doc, direction in con.execute(
             "SELECT m.at, m.kind, m.qty, l.ref_no, coalesce(l.dot, ''), si.source_type, "
-            "coalesce(s.number, ''), coalesce(prt.number, '') FROM stock_movements m "
+            f"coalesce(s.number, ''), coalesce(prt.number, ''), {fields} FROM stock_movements m "
             "JOIN stock_lots l ON l.id = m.lot_id LEFT JOIN stock_issues si ON si.id = m.issue_id "
             "LEFT JOIN sales s ON si.source_type = 'sale' AND s.id = si.source_id "
             "LEFT JOIN purchase_return_lines prl ON prl.id = m.purchase_return_line_id "
             "LEFT JOIN purchase_returns prt ON prt.id = prl.return_id "
-            "WHERE m.item_id = ? AND date(m.at) BETWEEN ? AND ? ORDER BY m.at, m.id", (item[0], start, end)):
+            f"{join}WHERE m.item_id = ? AND date(m.at) BETWEEN ? AND ? ORDER BY m.at, m.id", (item[0], start, end)):
         running += qty
-        if kind == "issue" and src_type == "purchase_return":
+        if number:
+            prefix = "عكس " if action == "reversal" else ""
+            source = "بيع" if doc == "sale" else "شراء"
+            change = "زيادة" if direction == "increase" else "نقص"
+            label = f"{prefix}تصحيح كمية {source} ({change})"
+        elif kind == "issue" and src_type == "purchase_return":
             label = "مرتجع للمورد"
         else:
             label = ITEM_CARD_LABELS[kind]
-        rows.append(("line", (at[:10], label, f"{ref}" + (f" · DOT {dot}" if dot else ""), src_no or pr_no,
+        rows.append(("line", (at[:10], label, f"{ref}" + (f" · DOT {dot}{later.note(ref, at)}" if dot else ""), number or src_no or pr_no,
                               str(qty), str(running))))
     closing = running
     rows.append(("grand", ("", "رصيد آخر الفترة", "", "", str(closing), "")))
@@ -1322,6 +1408,7 @@ _VAT_RECONCILIATION = """
             SELECT e.id, 'sale' AS kind, s.number AS document, 0 AS input_vat, s.tax_total AS output_vat
             FROM sales s JOIN period_entries e
                 ON e.id=s.journal_entry_id AND e.source_type='sale' AND e.source_id=s.id
+            --OLD_GOODS_ARM--
             UNION ALL
             SELECT e.id, 'sale_return', r.number, 0, -r.tax_total
             FROM sale_returns r JOIN period_entries e
@@ -1369,6 +1456,29 @@ _VAT_RECONCILIATION = """
 """
 
 
+def _vat_reconciliation(con) -> str:
+    """The document query; the old-goods arm exists only once its table does (older fixtures lack it)."""
+    def has(table):
+        return con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
+    arm = (_OLD_GOODS_VAT_ARM + (_OLD_GOODS_VAT_REVERSAL_ARM if has("old_goods_sale_reversals") else "")
+           if has("old_goods_sales") else "")
+    return _VAT_RECONCILIATION.replace("--OLD_GOODS_ARM--\n", arm)
+
+
+_OLD_GOODS_VAT_ARM = """            UNION ALL
+            SELECT e.id, 'old_goods_sale', g.number, 0, g.tax_total
+            FROM old_goods_sales g JOIN period_entries e
+                ON e.id=g.journal_entry_id AND e.source_type='old_goods_sale' AND e.source_id=g.id
+            WHERE g.tax_total > 0
+"""
+_OLD_GOODS_VAT_REVERSAL_ARM = """            UNION ALL
+            SELECT e.id, 'old_goods_sale', v.number, 0, -g.tax_total
+            FROM old_goods_sale_reversals v JOIN old_goods_sales g ON g.id=v.sale_id JOIN period_entries e
+                ON e.id=v.journal_entry_id AND e.source_type='old_goods_sale_reversal' AND e.source_id=v.id
+            WHERE g.tax_total > 0
+"""
+
+
 def vat(con, start: str, end: str) -> Table:
     """Posted VAT in normal account signs: input debit-positive, output credit-positive.
 
@@ -1376,7 +1486,7 @@ def vat(con, start: str, end: str) -> Table:
     movements are visible, never assumed to be tax payments or netted into document VAT.
     """
     start, end = _range(start, end)
-    data = con.execute(_VAT_RECONCILIATION + """
+    data = con.execute(_vat_reconciliation(con) + """
         SELECT kind, sum(i), sum(o), sum(bad) FROM paired GROUP BY kind
         UNION ALL
         SELECT 'opening', coalesce(sum(i),0), coalesce(sum(o),0), 0
@@ -1392,7 +1502,8 @@ def vat(con, start: str, end: str) -> Table:
     purchase, purchase_return, reversal = (get(k)[0] for k in
                                            ("purchase", "purchase_return", "purchase_reversal"))
     interest = get("installment_interest")[1]
-    net_o = sale + sale_return + interest
+    old_goods_tax = get("old_goods_sale")[1]
+    net_o = sale + sale_return + interest + old_goods_tax
     net_i = purchase + purchase_return + reversal
     period_i = sum(v[0] for k, v in groups.items() if k != "opening")
     period_o = sum(v[1] for k, v in groups.items() if k != "opening")
@@ -1406,6 +1517,7 @@ def vat(con, start: str, end: str) -> Table:
         ("head", ("ضريبة المخرجات", "")),
         ("line", ("ضريبة المبيعات", sale)),
         ("line", ("ضريبة مرتجعات البيع", sale_return)),
+        *([("line", ("ضريبة بيع القديم", old_goods_tax))] if old_goods_tax or "old_goods_sale" in groups else []),
         *([("line", ("ضريبة فوائد التقسيط", interest))] if interest or "installment_interest" in groups else []),
         ("total", ("صافي ضريبة المخرجات", net_o)),
         ("head", ("ضريبة المدخلات القابلة للخصم", "")),
@@ -1439,7 +1551,7 @@ def vat(con, start: str, end: str) -> Table:
 def vat_differences(con, start: str, end: str) -> Table:
     """Explain the same posted-entry exceptions as VAT, without offsetting different accounts."""
     start, end = _range(start, end)
-    exceptions = con.execute(_VAT_RECONCILIATION + """
+    exceptions = con.execute(_vat_reconciliation(con) + """
         SELECT e.entry_date, e.id, e.source_type, e.source_id, p.kind, p.document,
             p.expected_i, p.expected_o, p.i, p.o
         FROM paired p JOIN period_entries e ON e.id=p.id
@@ -1556,7 +1668,8 @@ def restrict(table: Table, can_cost: bool) -> Table:
         return table
     keep = [i for i, h in enumerate(table.headers) if h not in hidden]
     stretch = sum(1 for i in keep if i < table.stretch)
-    return replace(table, subtitle=report_access.clean_subtitle(table.subtitle),
+    centered = tuple(keep.index(i) for i in table.centered if i in keep)      # indexes shift when columns hide
+    return replace(table, subtitle=report_access.clean_subtitle(table.subtitle), centered=centered,
                    headers=tuple(table.headers[i] for i in keep), kinds=tuple(table.kinds[i] for i in keep),
                    rows=tuple((kind, tuple(cells[i] for i in keep)) for kind, cells in table.rows), stretch=stretch)
 
@@ -1605,11 +1718,14 @@ def _cell(value, kind: str) -> str:
 
 
 _FORMULA_LEAD = ("=", "+", "-", "@", "\t", "\r")
+_NEGATIVE_NUMBER = re.compile(r"-[0-9]+(\.[0-9]+)?")
 
 
 def _safe(text: str) -> str:
     """Neutralise spreadsheet formulas: a text cell starting with =+-@ would run when opened in Excel."""
-    return "'" + text if text.startswith(_FORMULA_LEAD) else text
+    if text.startswith(_FORMULA_LEAD) and not _NEGATIVE_NUMBER.fullmatch(text):     # a plain number is no formula
+        return "'" + text
+    return text
 
 
 def _csv_row(cells, kinds) -> list[str]:

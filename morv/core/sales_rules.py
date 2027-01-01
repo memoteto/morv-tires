@@ -1,9 +1,9 @@
 """Pure sale rules: discount allocation, account map, payment checks."""
 from dataclasses import dataclass
 
-from morv.core import money
+from morv.core import item_kinds, money
 
-REVENUE_ACCOUNT = {"tire": "4110", "battery": "4120", "service": "4130"}
+REVENUE_ACCOUNT = item_kinds.REVENUE_ACCOUNT
 PAYMENT_ACCOUNT = {"cash": "1110", "card": "1220", "transfer": "1210", "wallet": "1230", "credit": "1310",
                    "installment": "1320"}
 MAX_PAYMENT_METHODS = 2
@@ -24,11 +24,11 @@ class Payment:
 def allocate(bases: list[int], amount: int) -> list[int]:
     """Thin wrapper over the shared money.allocate: a discount may never exceed the bases' total."""
     if amount > sum(bases):
-        raise SaleRuleError("الخصم أكبر من قيمة السطور")
+        raise SaleRuleError("الخصم أكبر من قيمة الأصناف")
     try:
         return money.allocate(bases, amount)
     except money.MoneyError as e:
-        raise SaleRuleError("الخصم أكبر من قيمة السطور") from e
+        raise SaleRuleError("الخصم أكبر من قيمة الأصناف") from e
 
 
 def check_payments(total: int, payments: list) -> None:

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from morv.core.money import fmt
+from morv.core.text import ltr
 from morv.infra import bank_reconciliation, cash_closing, interest_review, inventory_writedowns, ledger, safe_count, stock_asof
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission, is_active_manager
@@ -184,7 +185,7 @@ def lock_period(con: sqlite3.Connection, by, *, request_key: str, through_date: 
 
 
 def unlock_period(con: sqlite3.Connection, by, *, request_key: str, lock_id: int, memo: str) -> Locked:
-    """Voids the newest live lock only, with a mandatory reason; earlier locks stay in force."""
+    """Voids the newest live lock only, with a reason; refused while a live distribution rests on it."""
     _require(con, by)
     key = (request_key or "").strip()
     if len(key) < 8:
@@ -203,6 +204,16 @@ def unlock_period(con: sqlite3.Connection, by, *, request_key: str, lock_id: int
         latest = latest_lock(con)
         if latest is None or latest[0] != lock_id:
             raise LockError("يُفتح آخر قفل ساري فقط")
+        # A live distribution must stay inside a locked period (decisions 23 and 24), so its lock cannot open.
+        # Plain SQL because profit imports this module.
+        held = con.execute(
+            "SELECT max(d.through_date) FROM profit_distributions d WHERE d.kind = 'distribution' "
+            "AND NOT EXISTS (SELECT 1 FROM profit_distributions r WHERE r.reverses_id = d.id) "
+            "AND d.through_date > coalesce((SELECT max(l.through_date) FROM period_locks l WHERE l.kind = 'lock' "
+            "AND l.id <> ? AND NOT EXISTS (SELECT 1 FROM period_locks x WHERE x.cancels_id = l.id)), '')",
+            (lock_id,)).fetchone()[0]
+        if held:
+            raise LockError(f"لا يُفتح قفل فترة وُزّعت أرباحها (آخر توزيع حتى {ltr(held)})؛ اعكس التوزيع أولًا")
         new_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM period_locks").fetchone()[0]
         number = f"PL-{latest[2][:4]}-{new_id:06d}"
         con.execute("INSERT INTO period_locks (id, number, request_key, payload_hash, kind, through_date, "

@@ -68,7 +68,7 @@ class PeriodLockDialog(Modal):
             if record:
                 preview[account] = (record[0], record[5], day)
                 label = self._approval_form.labelForField(field)
-                label.setText(f"اعتماد {ltr(record[1])} ({fmt(record[5])})")
+                label.setText(f"اعتماد {ltr(record[1])} ({ltr(fmt(record[5]))})")
             if preview.get(account) != self._approval_preview.get(account):
                 field.clear()
             self._approval_form.setRowVisible(field, record is not None)

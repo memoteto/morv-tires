@@ -178,6 +178,29 @@ class ShellTest(unittest.TestCase):
         self.assertFalse(form.has_draft())
         self.assertNotEqual(form._request_key, key)
 
+    def test_restore_asks_about_an_unposted_invoice_with_its_own_wording(self):
+        w = self.window()
+        w.go_key("sales")
+        workspace = w.pages["sales"]
+        workspace.list_page.add_btn.click()
+        form = workspace.form_page
+        self.assertTrue(w.confirm_leave(restore=True), "no draft: nothing to ask")
+        form.note.setText("مسودة تجريبية")
+        self.assertTrue(form.has_draft())
+        with patch("morv.ui.widgets.ask", return_value=False) as ask:
+            self.assertFalse(w.confirm_leave(restore=True))
+        self.assertIn("الاستعادة", ask.call_args.args[2])
+        self.assertTrue(ask.call_args.kwargs["danger"])
+        with patch("morv.ui.widgets.ask", return_value=True):
+            self.assertTrue(w.confirm_leave(restore=True))
+        self.assertEqual(form.note.text(), "مسودة تجريبية")
+        form._busy = True
+        with patch("morv.ui.widgets.info") as info, patch("morv.ui.widgets.ask") as ask:
+            self.assertFalse(w.confirm_leave(restore=True))
+        info.assert_called_once()
+        ask.assert_not_called()
+        form._busy = False
+
     def test_sales_entry_points_respect_live_permission_and_readonly(self):
         from unittest.mock import PropertyMock
         from morv.infra import users
@@ -218,6 +241,27 @@ class ShellTest(unittest.TestCase):
         w.dashboard_navigate("pos")
         self.assertIs(workspace.currentWidget(), form)
         self.assertEqual(form.note.text(), "مسودة محفوظة في الذاكرة")
+
+    def test_purchase_form_needs_the_posting_right_from_every_entry_point(self):
+        from morv.infra import users
+        from morv.ui.session import Session
+
+        actor = users.create_user(self.con, self.user, "clerk", "موظف", "Clerk12345", "cashier")
+        self.assertFalse(users.has_permission(self.con, actor, "purchases.post"))
+        self.session = Session(self.con, actor)
+        w = self.window()
+        w.go_key("home")
+        w.dashboard_navigate("purchases")
+        purchases = w.pages["purchases"]
+        self.assertIsNone(purchases.form_page, "the home tile opened the purchase form without the right")
+        purchases.open_form()
+        self.assertIsNone(purchases.form_page, "the page opened the purchase form without the right")
+        self.assertFalse(purchases.list_page.add_btn.isEnabled())
+        users.set_permission(self.con, self.user, actor.id, "purchases.post", True)
+        w.go_key("home")
+        w.dashboard_navigate("purchases")
+        self.assertIsNotNone(purchases.form_page)
+        self.assertIs(purchases.currentWidget(), purchases.form_page)
 
     def test_theme_persists(self):
         from morv.infra import settings

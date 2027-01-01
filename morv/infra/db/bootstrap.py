@@ -10,6 +10,7 @@ from morv.infra.logs import log
 
 def open_main_db(path: Path | None = None, *, license_gate: LicenseGate | None = None):
     p = Path(path) if path else paths.db_path()
+    backup.recover_interrupted_restore(p)           # An interrupted swap is finished or undone before any open
     license_gate = resolve_license_gate(p, license_gate)
     con = open_db(p, create=True, license_gate=license_gate)
     folder = p.parent / "backups"

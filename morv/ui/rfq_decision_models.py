@@ -84,7 +84,14 @@ class DecisionMatrix(QAbstractTableModel):
         offer = self.w.data.offers[section-3]
         if self.w.advisory and role==Qt.ItemDataRole.ToolTipRole:
             return 'انقر لاختيار هذا المورد لكل الأصناف المطلوبة'
-        return f'{offer.name}\n{BASIS[offer.terms.price_mode]}'
+        lead = ''
+        if self.w.advisory:      # a missing delivery time is stated as missing, never read as zero days
+            days = offer.terms.lead_days
+            lead = '\nمدة التوريد غير مذكورة' if days is None else f'\nتوريد {ltr(days)} يومًا'
+        if self.w.focus_item is not None:      # one supplier can have several offers; tell them apart by date
+            return (f"{offer.name} · {ltr(self.w.data.metadata[offer.quote_id]['issued'])}\n"
+                    f"{BASIS[offer.terms.price_mode]}{lead}")
+        return f'{offer.name}\n{BASIS[offer.terms.price_mode]}{lead}'
 
     def need(self, row):
         if not self.w.data or not self.w.entries[row]['qty']:
@@ -140,7 +147,8 @@ class DecisionMatrix(QAbstractTableModel):
             for source in sources:
                 line = source['line']
                 price = fmt(line.unit_price)+' ج.م' if line.unit_price is not None else 'سعر غير مقدم'
-                free = ('تحتاج تأكيد المورد' if not source['verified'] else
+                free = ('كمية غير محددة' if not line.quantity_known else
+                        'تحتاج تأكيد المورد' if not source['verified'] else
                         'محجوز بعرض بديل' if source['blocked'] else str(min(source['available'],line.available_qty)))
                 notes.append(f'{price} · DOT {line.dot or "غير محدد"} · متاح {free}')
             notes.append('أسعار العرض الأساسية فقط؛ حدد المطلوب لحساب التغطية والتكلفة.')
@@ -155,13 +163,17 @@ class DecisionMatrix(QAbstractTableModel):
             unit += ' · شرائح'
         unit += self.price_change(entry,offer,[s['line'] for s in sources],prices)
         hard = [issue.reason for issue in offer_issues(offer,self.w.data.today) if issue.hard]
+        unknown = sum(not source['line'].quantity_known for source in sources)
+        pending = ('كمية العرض غير محددة' if unknown == len(sources) else
+                   'بعض كميات العرض غير محددة' if unknown else 'لم تحدد كمية الشراء')
         if hard:
-            return f'{unit}\n{hard[0]}\nلم تحدد كمية الشراء'
+            return f'{unit}\n{hard[0]}\n{pending}'
         if len(sources)>1:
-            return f'{unit}\n{len(sources)} دفعات — التفاصيل بالتلميح\nلم تحدد كمية الشراء'
+            return f'{unit}\n{len(sources)} دفعات — التفاصيل بالتلميح\n{pending}'
         source = sources[0]
         line = source['line']
-        free = ('تحتاج تأكيد المورد' if not source['verified'] else
+        free = ('كمية غير محددة' if not line.quantity_known else
+                        'تحتاج تأكيد المورد' if not source['verified'] else
                 'محجوز بعرض بديل' if source['blocked'] else str(min(source['available'],line.available_qty)))
         caption = 'معروض' if self.w.advisory else 'متاح'
         return f'{unit}\n{caption}: {ltr(free)}\n{self.dot_label(entry,line.dot)}'
@@ -236,7 +248,7 @@ class DecisionMatrix(QAbstractTableModel):
             return QColor(theme.current_colors()['warn_soft' if warned else 'success_soft'])
         if role == Qt.ItemDataRole.ToolTipRole:
             notes = [issue.reason for issue in offer_issues(offer,self.w.data.today)]
-            notes += [f'DOT {line.dot or "غير محدد"} · متاح {line.available_qty} · {line.notes}' for _,line in lines]
+            notes += [f'DOT {line.dot or "غير محدد"} · متاح {line.available_qty if line.quantity_known else "غير محددة"} · {line.notes}' for _,line in lines]
             notes.extend(f'DOT {line.dot}: {format_age(age_weeks(line.dot,date.fromisoformat(self.w.data.today)))}'
                          for _,line in lines if line.dot)
             need = self.need(row)

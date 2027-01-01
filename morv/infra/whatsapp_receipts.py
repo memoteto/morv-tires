@@ -51,10 +51,11 @@ def _document(con, kind, document_id, *, by=None):
         eligible = con.execute(
             "SELECT 1 FROM installment_payments p JOIN installment_contracts k ON k.id=p.contract_id "
             "JOIN customers c ON c.id=k.customer_id WHERE p.id=? AND c.active=1 "
-            "AND NOT EXISTS(SELECT 1 FROM sale_returns r WHERE r.sale_id=k.sale_id)",
+            "AND NOT EXISTS(SELECT 1 FROM sale_returns r WHERE r.sale_id=k.sale_id) "
+            "AND NOT EXISTS(SELECT 1 FROM installment_payment_reversals v WHERE v.payment_id=p.id)",
             (document_id,)).fetchone()
         if not eligible:
-            raise WhatsAppError("الإيصال غير موجود أو للعقد مرتجعات أو العميل موقوف")
+            raise WhatsAppError("الإيصال غير موجود أو معكوس أو للعقد مرتجعات أو العميل موقوف")
         try:
             doc = installment_view.payment_receipt(con, by, document_id)
         except installment_view.ReceiptError as error:

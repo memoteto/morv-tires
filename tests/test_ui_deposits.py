@@ -50,6 +50,33 @@ class DepositDialogsUiTest(unittest.TestCase):
         self.assertFalse(docs.reverse_btn.isHidden())
         self.assertIs(docs.reverse_btn.parentWidget(), docs.footer)
 
+    def test_focused_cancel_enter_does_not_post_deposit(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QApplication, QDialog
+
+        from morv.infra import customer_receipts
+        from morv.ui.deposit_dialogs import DepositDialog
+        from tests.qt_app import own_widget, wait_until
+
+        for key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            with self.subTest(key=key):
+                dlg = own_widget(self, DepositDialog(self.session, self.cust, "عميل وهمي"))
+                dlg.amount.setText("250")
+                dlg.show()
+                QApplication.setActiveWindow(dlg)
+                self.assertTrue(wait_until(dlg.isActiveWindow))
+                dlg.cancel_btn.setFocus()
+                self.assertTrue(dlg.cancel_btn.hasFocus())
+                before = tuple(self.con.iterdump())
+                QTest.keyClick(dlg.cancel_btn, key)
+                self.app.processEvents()
+                self.assertEqual(dlg.result(), QDialog.DialogCode.Rejected)
+                self.assertFalse(dlg.isVisible())
+                self.assertIsNone(dlg.saved)
+                self.assertEqual(customer_receipts.deposit_balance(self.con, self.cust), 0)
+                self.assertEqual(tuple(self.con.iterdump()), before)
+
     def test_deposit_preview_is_local_and_rechecks_historical_state(self):
         from unittest.mock import patch
         from morv.infra import customer_deposits

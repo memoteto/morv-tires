@@ -20,13 +20,14 @@ def slice_cost(cost_remaining: int, qty_remaining: int, take: int) -> int:
 
 
 def plan_fifo(layers, qty: int) -> list:
+    """Layers are (id, quantity, cost) with an optional fourth value: the most that may be taken."""
     if qty <= 0:
         raise ValueError("الكمية يجب أن تكون موجبة")
     out, need = [], qty
-    for layer_id, q_rem, c_rem in layers:
+    for layer_id, q_rem, c_rem, *limit in layers:
         if need == 0:
             break
-        take = min(need, q_rem)
+        take = min(need, q_rem, *limit)
         if take > 0:
             out.append((layer_id, take, slice_cost(c_rem, q_rem, take)))
             need -= take

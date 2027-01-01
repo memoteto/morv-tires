@@ -9,7 +9,7 @@ from morv.core.rfq import RfqError, decode_line, integer
 from morv.infra import rfq, rfq_purchase, supplier_offers, suppliers
 from morv.infra.db.connection import read_snapshot
 from morv.infra.rfq_prices import BASIS
-from morv.infra.rfq_pricing import price_basket, quote_amounts
+from morv.infra.rfq_pricing import quote_amounts
 from morv.infra.reports import CODE, MONEY, TEXT, Table
 
 
@@ -70,14 +70,19 @@ def offer_table(con, by, offer_id, *, revision_id=None):
             details += ' · ' + line.notes
         if line.freight_share is not None:
             details += f' · حصة شحن يدوية {fmt(line.freight_share)} ج.م'
-        rows.append(('line', (detail['item']['name'], line.available_qty,
+        rows.append(('line', (detail['item']['name'], line.available_qty if line.quantity_known else 'غير محددة',
             'غير مقدم' if line.unit_price is None else fmt(line.unit_price), line.dot or 'غير محدد', details)))
     subtitle = (f"{quote['supplier_name']} · عرض {offer_id} · إصدار {quote['revision_no']} · "
         f"{quote['reference']} · {quote['issued']} حتى {quote['expires']} · " +
         ('مسحوب' if quote['state'] == 'withdrawn' else 'محفوظ') + ' · ' + _terms(quote['terms']))
     try:
-        price = price_basket(quote['lines'], quote['terms'], tuple(l.available_qty for l in quote['lines']))
-        subtitle += f' · كميات العرض: المستحق {fmt(price.payable)} ج.م، الاقتصادي {fmt(price.economic)} ج.م'
+        if quote['terms'].unmodeled_conditions.strip():
+            raise RfqError('شروط العرض غير محسومة')
+        if any(line.unit_price is None for line in quote['lines']):
+            raise RfqError('سعر العرض غير محدد')
+        price = quote_amounts(quote['lines'], quote['terms'], tuple(l.available_qty for l in quote['lines']))
+        economic = 'غير محدد' if price.economic is None else f'{fmt(price.economic)} ج.م'
+        subtitle += f' · كميات العرض: المستحق {fmt(price.payable)} ج.م، الاقتصادي {economic}'
     except RfqError as error:
         subtitle += f' · الإجمالي غير مكتمل: {error}'
     return Table('supplier_offer', f'عرض المورد {offer_id} — نسخة محفوظة', subtitle,
@@ -193,7 +198,7 @@ def _external_offer(con, by, offer_id, revision_id):
             price = quote_amounts(lines, terms, quantities)
         except RfqError:
             pass
-    rows = tuple(("line", (detail["item"]["name"], line.dot or "", str(line.available_qty),
+    rows = tuple(("line", (detail["item"]["name"], line.dot or "", str(line.available_qty) if line.quantity_known else 'غير محددة',
                           line.unit_price, "" if line.tax_rate_bp is None else fmt(line.tax_rate_bp) + "%",
                           None if price is None else price.line_payables[index]))
                  for index, (line, detail) in enumerate(zip(lines, quote["line_details"], strict=True)))
@@ -203,7 +208,7 @@ def _external_offer(con, by, offer_id, revision_id):
         ("الإصدار", str(quote["revision_no"])), ("الأسعار", BASIS[terms.price_mode]))
     note = "تأكيد بيانات العرض فقط؛ ليس قبولًا أو طلب شراء."
     totals = (("عدد الأصناف", str(len({line.offered_item_id or line.request_line_id for line in lines}))),
-              ("إجمالي الكمية المعروضة", str(sum(quantities))))
+              ("إجمالي الكمية المعروضة", str(sum(quantities)) if all(line.quantity_known for line in lines) else 'غير محددة'))
     if price is None:
         totals += (("الإجمالي التقديري", "غير مكتمل"),)
         note += " لم يكتمل التسعير أو الشروط؛ لا يوجد إجمالي مالي مؤكد."

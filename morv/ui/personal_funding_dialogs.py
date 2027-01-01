@@ -5,7 +5,7 @@ from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QLineEdit
 
 from morv.core.money import MoneyError, fmt, parse_money
 from morv.core.text import ltr
-from morv.infra import ledger, suppliers, treasury, treasury_view
+from morv.infra import ledger, treasury, treasury_view
 from morv.ui import guidance_dialog, summary_widgets
 from morv.ui.adaptive_layout import AdaptiveFields
 from morv.ui.document_table import HistoryDialog, HistoryRecord
@@ -80,7 +80,7 @@ class PersonalSupplierPaymentDialog(Modal):
         self._key = uuid.uuid4().hex
         self.supplier_id = None
         self.supplier = PartySearch(self, label="المورد",
-                                    lookup=lambda q, limit: suppliers.search(session.con, q, limit=limit),
+                                    lookup=lambda q, limit: treasury.payable_suppliers(session.con, q, limit),
                                     pick=self.pick_supplier, new=None, can_new=lambda: False)
         self.amount = ltr_edit("0.00")
         self.memo = QLineEdit()

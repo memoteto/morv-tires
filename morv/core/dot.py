@@ -18,9 +18,13 @@ def _week_start(week: int, year: int) -> date:
     return first_sunday + timedelta(weeks=week - 1)
 
 
+def _normalized_code(text):
+    return to_latin(str(text or "")).strip().replace(" ", "")
+
+
 def age_weeks(dot: str, on: date) -> int | None:
     """Whole weeks from the DOT week start to a date; None if the week is invalid or later."""
-    m = _DOT.match(dot or "")
+    m = _DOT.match(_normalized_code(dot))
     if not m or not 1 <= int(m.group(1)) <= 53:
         return None
     start = _week_start(int(m.group(1)), 2000 + int(m.group(2)))
@@ -34,7 +38,7 @@ def format_age(weeks: int | None) -> str:
 
 
 def parse_dot(text) -> str:
-    s = to_latin(str(text or "")).strip().replace(" ", "")
+    s = _normalized_code(text)
     m = _DOT.match(s)
     if not m or not 1 <= int(m.group(1)) <= 53:
         raise DotError(f"رمز DOT غير صالح (المطلوب أسبوع وسنة مثل 2324): {text!r}")

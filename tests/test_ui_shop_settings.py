@@ -153,6 +153,21 @@ class ShopSettingsTest(unittest.TestCase):
             self.assertEqual(send.call_args.args[0].name, "Original")
             self.assertEqual(send.call_args.args[0].thanks, "Draft thanks")
 
+    def test_a_trial_print_that_cannot_start_says_so_and_does_not_report_success(self):
+        from morv.ui import print_doc
+        page = self.make_page()
+        self.assertTrue(page.open_page("printing"))
+        printing = page.printing_tab
+        printing.printer.setCurrentIndex(0)
+        with patch("PySide6.QtPrintSupport.QPrinterInfo") as printers, \
+                patch("PySide6.QtPrintSupport.QPrinter"), \
+                patch.object(print_doc, "to_printer", side_effect=RuntimeError("تعذّر بدء مهمة الطباعة")), \
+                patch.object(type(printing), "notify_success") as success:
+            printers.defaultPrinter.return_value.isNull.return_value = False
+            printing.trial_print()
+            success.assert_not_called()
+        self.assertIn("تعذّر بدء", printing.notice.text())
+
     def test_logo_updates_immediately_and_requires_permission(self):
         from PySide6.QtGui import QImage
         from morv.infra import shop, users
@@ -179,6 +194,8 @@ class ShopSettingsTest(unittest.TestCase):
         self.assertIsNotNone(shop.Shop().logo_path)
         page.shop_tab.remove_logo()
         self.assertIsNone(shop.Shop().logo_path)
+        self.assertEqual([r[0] for r in self.con.execute("SELECT detail FROM audit_log WHERE action='shop.logo' ORDER BY id")],
+                         ["تغيير الشعار", "إزالة الشعار"])
 
     def test_geometry_and_fixed_save_at_reference_sizes(self):
         from itertools import combinations

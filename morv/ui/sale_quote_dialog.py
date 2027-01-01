@@ -6,6 +6,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit, QSizePolicy,
                                QSpinBox, QVBoxLayout, QWidget)
 
+from morv.core import item_kinds
 from morv.core.money import MoneyError, fmt, parse_money
 from morv.core.text import ltr
 from morv.infra import customers, inventory, lot_prices, sale_quotes, sales_options, settings, users
@@ -104,7 +105,7 @@ class SaleQuoteDialog(Modal):
 
     def _items_card(self):
         box, body, head = section_card("الأصناف والخدمات", "tire", compact=True)
-        self.item_search = ItemSearch(self, lambda: ("tire", "battery", "service"), sale_price=self._tier_price,
+        self.item_search = ItemSearch(self, lambda: item_kinds.KEYS, sale_price=self._tier_price,
                                       on_pick=self._add_row)
         body.addWidget(self.item_search)
         self.details = QCheckBox("مواصفات إضافية")
@@ -223,12 +224,12 @@ class SaleQuoteDialog(Modal):
         lot.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         lot.setMinimumContentsLength(8)
         lot.addItem("سعر الصنف", None)
-        if kind in ("tire", "battery"):
+        if kind in item_kinds.STOCKED:
             for lot_id, ref, dot, _received, _available in inventory.available_lots(self.session.con, item_id):
                 lot.addItem(ltr(f"DOT: {dot}") if dot else ltr(ref), lot_id)
         detail_layout.addWidget(lot)
         detail_layout.addWidget(stock)
-        stock.setVisible(kind in ("tire", "battery"))
+        stock.setVisible(kind in item_kinds.STOCKED)
         detail_layout.addWidget(spec, 1)
         detail_layout.addStretch(1)
         qty = QSpinBox()
@@ -249,7 +250,7 @@ class SaleQuoteDialog(Modal):
         total.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(total)
         remove = icon_button("", "fa6-trash-can")
-        remove.setToolTip("حذف السطر")
+        remove.setToolTip("حذف الصنف")
         layout.addWidget(remove)
         row = dict(widget=widget, number=number, item_id=item_id, kind=kind, stock=stock, spec=spec,
                    details=details, lot=lot, qty=qty, price=price, disc=disc, tax=tax, total=total, auto_price="")
@@ -300,6 +301,9 @@ class SaleQuoteDialog(Modal):
         self._customer_id = quote["customer_id"]
         name = quote["customer"]["name"]
         self.customer.commit_text("" if self._customer_id is None and name == "عرض سعر عام" else name)
+        # A quote does not store its tier; rows added in this revision follow the customer's, as when the customer is picked
+        party = None if self._customer_id is None else customers.get_search_row(self.session.con, self._customer_id)
+        self.tier.setCurrentIndex(max(0, self.tier.findData((party[3] if party else None) or "retail")))
         totals = quote["totals"]
         self.inclusive.setChecked(totals["prices_tax_inclusive"])
         self.discount.setText(_money_text(totals["invoice_discount"]))
@@ -332,7 +336,7 @@ class SaleQuoteDialog(Modal):
             label.setText("—")
         requested = {}
         for row in self._rows:
-            if row["kind"] in ("tire", "battery"):
+            if row["kind"] in item_kinds.STOCKED:
                 requested[row["item_id"]] = requested.get(row["item_id"], 0) + row["qty"].value()
             row["tax"].setText("—")
             row["total"].setText("—")

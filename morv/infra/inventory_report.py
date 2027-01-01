@@ -3,12 +3,13 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date
 
-from morv.core import dot as dot_rules
-from morv.infra import stock_asof
+from morv.core import dot as dot_rules, item_kinds
+from morv.infra import quantity_corrections, stock_asof
+from morv.infra import item_kind_sql
 
 BANDS = ("أقل من سنة", "سنة إلى أقل من سنتين", "سنتان إلى أقل من ثلاث سنوات", "ثلاث سنوات فأكثر", "غير محدد")
 UNKNOWN = len(BANDS) - 1
-COGS_ACCOUNTS = ("5110", "5120")
+COGS_ACCOUNTS = item_kinds.COGS_CODES
 INVENTORY_ACCOUNT, ALLOWANCE_ACCOUNT = "1410", "1490"
 
 
@@ -19,12 +20,35 @@ def reorder_items(con: sqlite3.Connection, item_id: int | None = None) -> list[t
     return con.execute(
         "SELECT i.id, i.code, i.name, coalesce(l.q, 0), i.min_qty, i.min_qty - coalesce(l.q, 0) FROM items i "
         "LEFT JOIN (SELECT item_id, sum(qty_on_hand) q FROM stock_lots GROUP BY item_id) l ON l.item_id = i.id "
-        "WHERE i.kind IN ('tire','battery') AND i.active = 1 AND " + condition +
+        f"WHERE i.kind IN {item_kind_sql.in_list()} AND i.active = 1 AND " + condition +
         " ORDER BY 6 DESC, i.code", () if item_id is None else (item_id,)).fetchall()
 
 
 def reorder_rows(con: sqlite3.Connection) -> list[tuple]:
     return [row[1:] for row in reorder_items(con)]
+
+
+def net_sold(con: sqlite3.Connection, start: str, end: str) -> dict[int, int]:
+    """Units sold by sale date plus corrections by their own date, minus returns (top-items report)."""
+    net: dict[int, int] = {}
+    for item_id, qty in con.execute(
+            "SELECT sl.item_id, sum(sl.qty) FROM sale_lines sl JOIN sales s ON s.id = sl.sale_id "
+            "WHERE s.sale_date BETWEEN ? AND ? GROUP BY sl.item_id", (start, end)):
+        net[item_id] = qty
+    if quantity_corrections.available(con):
+        # Purchase corrections never enter sale stats; a decrease subtracts, a reversal undoes whichever it was.
+        for item_id, qty in con.execute(
+                "SELECT c.item_id, sum(CASE WHEN (c.kind = 'correction') = (c.direction = 'increase') "
+                "THEN c.qty ELSE -c.qty END) FROM quantity_corrections c "
+                "WHERE c.doc_type = 'sale' AND c.posting_date BETWEEN ? AND ? GROUP BY c.item_id",
+                (start, end)):
+            net[item_id] = net.get(item_id, 0) + qty
+    for item_id, qty in con.execute(
+            "SELECT sl.item_id, sum(rl.qty) FROM sale_return_lines rl JOIN sale_returns r ON r.id = rl.return_id "
+            "JOIN sale_lines sl ON sl.id = rl.sale_line_id WHERE r.return_date BETWEEN ? AND ? "
+            "GROUP BY sl.item_id", (start, end)):
+        net[item_id] = net.get(item_id, 0) - qty
+    return net
 
 
 def _band(weeks: int | None) -> int:
@@ -92,11 +116,13 @@ class Turnover:
 
 
 def turnover(con: sqlite3.Connection, start: str, end: str) -> Turnover:
-    """Net cost of sales (5110, 5120) over average merchandise value net of the 1490 allowance."""
+    """Net cost of sales (5110, 5120, 5170) over average merchandise value net of the 1490 allowance."""
     def net_value(day: str, before: bool) -> int:
         return _balance(con, INVENTORY_ACCOUNT, None, day, before) + _balance(con, ALLOWANCE_ACCOUNT, None, day, before)
 
-    days = (date.fromisoformat(end) - date.fromisoformat(start)).days + 1
+    first = con.execute("SELECT min(entry_date) FROM journal_entries WHERE status = 'posted'").fetchone()[0]
+    began = first if first and start < first <= end else start      # earlier days held no stock to turn over
+    days = (date.fromisoformat(end) - date.fromisoformat(began)).days + 1
     cogs = {code: _balance(con, code, start, end) for code in COGS_ACCOUNTS}
     layers = sum(cost for _qty, cost in stock_asof.per_item(con, end).values())
     gross = _balance(con, INVENTORY_ACCOUNT, None, end)

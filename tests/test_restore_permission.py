@@ -44,6 +44,20 @@ class RestorePermissionTest(unittest.TestCase):
             backup.restore_file(self.db, self.backup, secret=PW, by=self.cashier)
         self.assertEqual(self.db.read_bytes(), before)
 
+    def test_the_normal_restore_is_unchanged_by_the_damaged_database_path(self):
+        import inspect
+        self.assertFalse(inspect.signature(backup.restore_file).parameters["recovery"].default)
+        before = self.db.read_bytes()
+        with self.assertRaisesRegex(backup.BackupError, "صلاحية"):
+            backup.restore_file(self.db, self.backup, secret=PW, by=self.cashier)
+        self.assertEqual(self.db.read_bytes(), before)
+        self.assertEqual(list((self.dir / "backups").glob("*_safety*")), [])
+        self.assertEqual(list((self.dir / "backups").glob("damaged_*")), [])
+        backup.restore_file(self.db, self.backup, secret=PW, by=self.admin)
+        self.assertNotIn("later", self._names())
+        self.assertTrue(list((self.dir / "backups").glob("*_safety*")))
+        self.assertEqual(list((self.dir / "backups").glob("damaged_*")), [])
+
     def test_anonymous_restore_over_a_database_with_users_is_refused(self):
         with self.assertRaisesRegex(backup.BackupError, "صلاحية"):
             backup.restore_file(self.db, self.backup, secret=PW)
@@ -90,6 +104,20 @@ class RestoreGuardEdgeTest(RestorePermissionTest):
         finally:
             con.close()
         self.assertEqual(uid, self.admin.id)
+
+    def test_restorer_missing_from_the_restored_data_leaves_no_dangling_user_and_backups_still_work(self):
+        con = open_main_db(self.db)
+        newer = users.create_user(con, self.admin, "newer", "مدير أحدث", "Newer12345", "manager")
+        con.close()
+        backup.restore_file(self.db, self.backup, secret=PW, by=newer)
+        con = open_main_db(self.db)
+        try:
+            row = con.execute("SELECT user_id, username FROM audit_log WHERE action='backup.restore'").fetchone()
+            self.assertEqual(row, (None, "newer"))
+            self.assertEqual(con.execute("PRAGMA foreign_key_check").fetchall(), [])
+            self.assertTrue(backup.create_backup(con, "daily").ok)
+        finally:
+            con.close()
 
     def test_failed_audit_write_is_reported_after_the_restore_completed(self):
         with mock.patch.object(backup.users_db, "audit", side_effect=sqlite3.OperationalError("boom")):

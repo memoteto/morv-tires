@@ -2,6 +2,7 @@
 import uuid
 from datetime import date
 
+from PySide6.QtCore import QSignalBlocker, QTimer
 from PySide6.QtWidgets import QComboBox, QFileDialog, QLineEdit, QStackedWidget, QWidget
 
 from morv.core.money import fmt
@@ -23,7 +24,22 @@ from morv.ui.rfq_price_dialog import PRICE_HISTORY_TITLE, PriceHistoryPanel
 from morv.ui.rfq_receive_dialog import ReceiveDialog
 from morv.ui.rfq_workspace import RfqWorkspace
 from morv.ui.whatsapp_documents import RfqWhatsAppPreview
-from morv.ui.widgets import field, muted, space_button_icon
+from morv.ui.widgets import field, muted, space_button_icon, suggest_completer
+from morv.ui.workers import run_async
+
+
+# Badge shown beside each suggestion, and the narrowing each kind applies to the offers list.
+SUGGESTION_KINDS = {'supplier': 'مورد', 'item': 'صنف', 'code': 'كود', 'size': 'مقاس', 'ah': 'أمبير',
+                    'offer': 'رقم عرض', 'reference': 'مرجع المورد'}
+
+
+ITEM_KINDS = ('item', 'code')
+
+
+def suggestion_target(kind, key, label) -> dict:
+    return {'supplier': {'supplier_id': key}, 'item': {'item_id': key}, 'code': {'item_id': key, 'code': label},
+            'size': {'size': label}, 'ah': {'ah': label}, 'reference': {'reference': label},
+            'offer': {'offer_id': key}}[kind]
 
 
 class RfqPage(ListPage):
@@ -51,12 +67,16 @@ class RfqPage(ListPage):
         self._history_open = False
         self.price_panel = None
         self.selected_quotes = {}
+        self._target = {}
         if not requests:
             self.columns,self.filters = self.offer_columns,self.offer_filters
             self.add_label = 'عرض سعر جديد'
             self.search_placeholder = 'المورد أو رقم العرض أو الصنف أو الكود'
         super().__init__(session)
         self._prepare_price_stack()
+        if not requests:
+            suggest_completer(self.search, self._suggestions, self._pick_suggestion)
+            self.search.textChanged.connect(self._text_changed)
         self.model.checked_ids = None if requests else set()
         self.model.checkedChanged.connect(self.check_offer)
         if self.add_btn is not None:
@@ -236,8 +256,52 @@ class RfqPage(ListPage):
         return self.session.can('purchases.rfq.manage' if self.requests_mode else 'purchases.rfq.quotes')
 
     def fetch(self, con, query, filter_key, offset):
-        source = rfq.list_requests if self.requests_mode else supplier_offers.list_offers
-        return source(con, self.session.user, query=query, state=filter_key, limit=PAGE, offset=offset)
+        if self.requests_mode:
+            return rfq.list_requests(con, self.session.user, query=query, state=filter_key, limit=PAGE, offset=offset)
+        # A chosen suggestion is the filter; the box only shows its label.
+        return supplier_offers.list_offers(con, self.session.user, query='' if self._target else query,
+                                           state=filter_key, limit=PAGE, offset=offset, words=True, **self._target)
+
+    def _suggestions(self, text, offset, limit, deliver):
+        state = self.filter_key      # suggestions follow the state filter the user chose
+
+        def read(con):
+            return supplier_offers.suggest_values(con, self.session.user, text, state=state, limit=limit, offset=offset)
+
+        def done(found, error):
+            deliver([] if error or not found else
+                    [(SUGGESTION_KINDS[s.kind], (s.kind, s.key), s.label,
+                      ' · '.join(part for part in (s.detail, f"{s.offers} عرضًا") if part)) for s in found])
+
+        run_async(read, done, self, getattr(self.session, 'con', None))
+
+    def _pick_suggestion(self, payload, label, _badge):
+        kind, key = payload
+        self._target = suggestion_target(kind, key, label)
+        self._debounce.stop()
+        with QSignalBlocker(self.search):      # the label is shown, not searched again
+            self.search.setText(label)
+        self.reload(keep_id=key if kind == 'offer' else None)
+        if kind in ITEM_KINDS:      # an exact item opens the existing comparison for that item alone
+            QTimer.singleShot(0, lambda: self.compare_item(key, label))
+
+    def compare_item(self, item_id, name):
+        if self.requests_mode or self._history_open or not self.isVisible():
+            return
+        try:
+            found = supplier_offers.offers_for_item(self.session.con, self.session.user, item_id, state=self.filter_key)
+        except (ValueError, DatabaseFailure) as error:
+            info(self, 'تعذر جلب عروض الصنف', str(error), error=True)
+            return
+        if not found:
+            info(self, 'لا توجد عروض لهذا الصنف', 'لا يوجد عرض يحتوي هذا الصنف ضمن حالة العروض المختارة.')
+            return
+        from morv.ui.rfq_decision import DecisionDialog
+        dialog = DecisionDialog(self.session, found, self, advisory=True, item=dict(id=item_id, name=name))
+        dialog.exec()
+
+    def _text_changed(self, _text):
+        self._target = {}      # typing or clearing replaces a chosen suggestion
 
     def load_more(self):
         super().load_more()
@@ -347,7 +411,7 @@ class RfqPage(ListPage):
         rows = []
         for line,detail in zip(quote['lines'],quote['line_details'],strict=True):
             price = 'غير مقدم' if line.unit_price is None else ltr(fmt(line.unit_price))
-            rows.append((detail['item']['name'],str(line.available_qty),price,ltr(line.dot or '—')))
+            rows.append((detail['item']['name'],(str(line.available_qty) if line.quantity_known else 'غير محددة'),price,ltr(line.dot or '—')))
         self.summary_records(['الصنف','الكمية','السعر','DOT'],rows)
         from morv.ui.rfq_decision_options import commercial_term_details
         self.summary_details(commercial_term_details(quote['terms']))
@@ -371,7 +435,7 @@ class RfqPage(ListPage):
         from morv.ui.document_table import HistoryDialog,HistoryRecord
         records=[]
         for row in supplier_offers.history(self.session.con,self.session.user,offer_id):
-            details=[f"{name} · {ln.available_qty} · DOT {ln.dot or '—'} · " +
+            details=[f"{name} · {ln.available_qty if ln.quantity_known else 'غير محددة'} · DOT {ln.dot or '—'} · " +
                      (fmt(ln.unit_price) if ln.unit_price is not None else 'غير مقدم') +
                      f" · خصم {fmt(ln.discount.value)} {'%' if ln.discount.kind=='percent' else 'ج.م'} · " +
                      ('ضريبة غير محددة' if ln.tax_rate_bp is None else f'ضريبة {fmt(ln.tax_rate_bp)}%') +
@@ -507,7 +571,7 @@ class RfqPage(ListPage):
         records = []
         for row in rfq.quote_history(self.session.con, self.session.user, request_id):
             details = [row[7], row[8].notes]
-            details += [f"{name} · {ln.available_qty} · " +
+            details += [f"{name} · {ln.available_qty if ln.quantity_known else 'غير محددة'} · " +
                         (fmt(ln.unit_price) if ln.unit_price is not None else 'غير مقدم') +
                         f" · DOT {ln.dot or 'غير محدد'}" for name, ln in row[9]]
             records.append(HistoryRecord(row[0], [row[1],str(row[2]),str(row[3]),row[4],row[6]],

@@ -6,8 +6,10 @@ import unittest
 from pathlib import Path
 from datetime import date
 
+from morv.core.old_goods import TradeIn
 from morv.core.sales_rules import Payment
-from morv.infra import business_alerts, dashboard_view, installments, purchasing, sales, users
+from morv.infra import (business_alerts, dashboard_view, installments, old_goods, purchasing, sales,
+                        users)
 from morv.infra.db.bootstrap import open_main_db
 from morv.infra.purchasing import PurchaseLine
 from morv.infra.sales import SaleLineIn
@@ -45,6 +47,26 @@ class DashboardViewTest(unittest.TestCase):
         payments = list(payments) if payments is not None else [Payment("cash", 500000, 500000)]
         return sales.post_sale(self.con, self.admin, request_key=f"sale-key-{self.n:04d}", customer_id=self.cust,
                                lines=[SaleLineIn(self.service, 1, 500000)], payments=payments, sale_date=sale_date)
+
+    def test_old_goods_sales_and_cash_enter_the_indicators_once(self):
+        day = "2026-11-16"
+        self.n += 1
+        sales.post_sale(self.con, self.admin, request_key=f"sale-key-{self.n:04d}", customer_id=None,
+                        lines=[SaleLineIn(self.service, 1, 500000)], sale_date=day,
+                        payments=[Payment("cash", 400000, 400000)],
+                        trade_ins=[TradeIn("battery", "بطارية قديمة", 1, 100000)])
+        before = dashboard_view.get(self.con, "today", day, by=self.admin)
+        # the trade-in invoice counts once in sales, and only its cash counts as collected
+        self.assertEqual((before.sales_total, before.sales_count, before.collected_total), (500000, 1, 400000))
+        item = old_goods.stock(self.con)[0]
+        old_goods.sell(self.con, self.admin, request_key="og-sale-0001", lines=[(item.id, 1, 150000)],
+                       method="cash", sale_date=day)
+        after = dashboard_view.get(self.con, "today", day, by=self.admin)
+        self.assertEqual((after.sales_total, after.sales_count), (650000, 2))
+        self.assertEqual(after.collected_total, 550000)
+        self.assertEqual(after.pay_today, (("cash", 550000),))
+        self.assertEqual(after.chart_days[-1], (day, 650000))
+        self.assertEqual((after.chart_counts[-1], after.chart_total), (2, 650000))
 
     def test_business_alert_source_matches_dashboard(self):
         from unittest.mock import patch

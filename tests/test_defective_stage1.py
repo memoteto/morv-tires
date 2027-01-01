@@ -80,6 +80,15 @@ class ReturnEntryTest(Stage1Base):
         self.assertEqual(ledger.account_balance(self.con, "5150"), 100000)       # one loss only, still in 5150
         self.assertEqual(inventory.reconcile(self.con), [])
 
+    def test_defective_return_after_a_full_writedown_posts_no_zero_line(self):
+        self.writedown([self.layers[0]], 0)                       # the sale releases all 120000, so c - r = 0
+        sale, line = self.sell(1, "sale-d1-0008")
+        self.defect(sale, line, 1, "ret-d1-0009")
+        self.assertEqual(sorted(self.entry("sale_return")), [("1110", 0, 200000), ("4190", 200000, 0)])
+        self.assertEqual(self.segments(), [(1, 1, self.layers[0], 1, 120000, 0, 0, "pending")])
+        self.assertEqual(ledger.account_balance(self.con, "1430"), 0)
+        self.assertEqual(inventory.reconcile(self.con), [])
+
     def test_profit_report_cost_after_a_defective_return_matches_the_cost_account(self):
         self.writedown([self.layers[0]], 95000)
         sale, line = self.sell(2, "sale-d1-0007")

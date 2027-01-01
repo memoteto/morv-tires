@@ -105,13 +105,13 @@ class SafetyTest(NrvBase):
     def test_two_returns_of_the_same_sold_unit_restore_the_writedown_once(self):
         d = self.prep("nw-key-1010")
         nw.approve(self.con, self.admin, writedown_id=d.id)
-        sale, line = self.sell(1, "race-sale-0001", "2026-11-10")
+        sale, line = self.sell(1, "race-sale-0001", "2026-11-21")
         out = self.race(lambda c: sale_returns.post_return(c, self.admin, request_key="race-ret-0001", sale_id=sale.id,
                                                            lines=[ReturnLineIn(line, 1, "sound")], reason="سبب وهمي",
-                                                           refund_method="cash", return_date="2026-11-12"),
+                                                           refund_method="cash", return_date="2026-11-22"),
                         lambda c: sale_returns.post_return(c, self.admin, request_key="race-ret-0002", sale_id=sale.id,
                                                            lines=[ReturnLineIn(line, 1, "sound")], reason="سبب وهمي",
-                                                           refund_method="cash", return_date="2026-11-12"))
+                                                           refund_method="cash", return_date="2026-11-22"))
         self.assertEqual(sorted(o[0] for o in out), ["err", "ok"])
         self.assertEqual(self.layer(self.layers[0]), (4, 480000, 100000))
         self.assertEqual(inventory.reconcile(self.con), [])

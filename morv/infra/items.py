@@ -3,15 +3,41 @@ import re
 import sqlite3
 from dataclasses import dataclass, field
 
-from morv.core import tax, tire_catalog, validate
+from morv.core import brand_catalog, item_kinds, tax, tire_catalog, validate
 from morv.core.money import MoneyError
-from morv.core.text import norm_ar, scanner_fix
+from morv.core.text import norm_ar, scanner_fix, strip_marks
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, is_active_manager, require
 
-KINDS = {"tire": "إطار", "battery": "بطارية", "service": "خدمة"}
+KINDS = item_kinds.LABELS
+MAX_MIN_QTY = 100000          # one limit for the engine, the item card and the reorder approval
 FIXED_KEYS = {"name", "code", "barcode", "brand", "model", "price_retail", "price_wholesale", "price_super",
               "min_qty", "notes"}
+
+
+LINE_TABLES = ("sale_lines", "purchase_lines", "sale_return_lines", "purchase_return_lines")
+
+
+def has_name_snapshot(con: sqlite3.Connection, table: str) -> bool:
+    """False on schemas before the item-name snapshot, which tests still use to seed old documents."""
+    return table in LINE_TABLES and bool(con.execute(
+        "SELECT 1 FROM pragma_table_info(?) WHERE name='item_name'", (table,)).fetchone())
+
+
+def name_sql(con: sqlite3.Connection, table: str, line: str, item: str = "i") -> str:
+    """SQL for a document line's name: its snapshot, else the live item name only when there is none."""
+    return f"coalesce({line}.item_name, {item}.name)" if has_name_snapshot(con, table) else f"{item}.name"
+
+
+def live_name(con: sqlite3.Connection, item_id: int) -> str:
+    return con.execute("SELECT name FROM items WHERE id=?", (item_id,)).fetchone()[0]
+
+
+def line_name(con: sqlite3.Connection, table: str, line_id: int) -> str:
+    """Name a document line shows: its own snapshot, and only when it has none the live item name."""
+    return con.execute(
+        f"SELECT coalesce(l.item_name, i.name) FROM {table} l JOIN items i ON i.id = l.item_id WHERE l.id=?",
+        (line_id,)).fetchone()[0]
 
 
 class ItemError(ValueError):
@@ -90,7 +116,7 @@ def tyre_catalog(con) -> dict[str, dict[str, int]]:
 
 
 # Shared fields that mean nothing for a service: no stock, no brand
-SERVICE_HIDDEN = ("brand", "model", "min_qty", "origin", "loc", "war", "cond")
+SERVICE_HIDDEN = ("brand", "model", "min_qty", "origin", "brand_country", "loc", "war", "cond")
 
 
 def visible_fields(con, kind: str) -> list[Field]:
@@ -145,14 +171,15 @@ def add_custom_field(con, by, kind: str, label: str, ftype: str, options: list |
 # ---------- Items ----------
 
 _PLAIN_NUMBER = re.compile(r"[+-]?(\d{1,15}(\.\d{0,15})?|\.\d{1,15})")   # keeps every plain decimal float() took; no nan, inf or exponent
+_GROUPED_NUMBER = re.compile(r"[+-]?[1-9]\d{0,2}(,\d{3})+(\.\d*)?")      # a comma only separates thousands
 
 
 def _clean(con, it: Item, previous_category: str = "") -> Item:
     if it.kind not in KINDS:
         raise ItemError("نوع الصنف غير معروف")
     it.name = (it.name or "").strip()
-    it.code = validate.to_latin((it.code or "").strip()).upper()
-    it.barcode = scanner_fix(validate.to_latin((it.barcode or "").strip()))
+    it.code = validate.to_latin(strip_marks(it.code).strip()).upper()
+    it.barcode = scanner_fix(it.barcode)
     it.brand = (it.brand or "").strip()
     it.model = (it.model or "").strip()
     if not it.name:
@@ -166,8 +193,8 @@ def _clean(con, it: Item, previous_category: str = "") -> Item:
     it.price_super = it.price_super or it.price_wholesale
     if min(it.price_retail, it.price_wholesale, it.price_super) <= 0:
         raise ItemError("الأسعار أكبر من صفر")
-    if it.min_qty < 0:
-        raise ItemError("حد الطلب لا يكون سالبًا")
+    if type(it.min_qty) is not int or not 0 <= it.min_qty <= MAX_MIN_QTY:
+        raise ItemError(f"حد الطلب عدد صحيح من 0 إلى {MAX_MIN_QTY}")
     if it.barcode and len(it.barcode) < 4:
         raise ItemError("الباركود 4 خانات على الأقل")
     clean_attrs = {}
@@ -182,9 +209,15 @@ def _clean(con, it: Item, previous_category: str = "") -> Item:
             except validate.ValidationError as e:
                 raise ItemError(str(e)) from e
         if f.ftype == "num" and val:
-            val = validate.to_latin(val).replace(",", "")
+            val = validate.to_latin(val)
+            if "," in val:
+                if not _GROUPED_NUMBER.fullmatch(val):      # 62,5 is a decimal comma: never read it as 625
+                    raise ItemError(f"«{f.label}» يجب أن يكون رقمًا؛ اكتب الكسر بنقطة (62.5) واستعمل الفاصلة للآلاف فقط")
+                val = val.replace(",", "")
             if not _PLAIN_NUMBER.fullmatch(val):
                 raise ItemError(f"«{f.label}» يجب أن يكون رقمًا")
+            if val.startswith("-") and not f.key.startswith("custom_"):
+                raise ItemError(f"«{f.label}» لا يكون سالبًا")
         if f.ftype == "sel" and val and val not in f.options:
             legacy = ((f.kind, f.key) == ("tire", "cat") and val == previous_category
                       and val in tire_catalog.LEGACY_CATEGORIES)
@@ -204,13 +237,18 @@ def _clean(con, it: Item, previous_category: str = "") -> Item:
     return it
 
 
-def _save_attrs(con, item_id: int, attrs: dict) -> None:
-    con.execute("DELETE FROM item_attrs WHERE item_id=?", (item_id,))
+def _save_attrs(con, item_id: int, attrs: dict, shown=None) -> None:
+    """Replace the attributes of the shown fields; a field hidden by settings keeps its stored value."""
+    if shown is None:
+        con.execute("DELETE FROM item_attrs WHERE item_id=?", (item_id,))
+    else:
+        con.executemany("DELETE FROM item_attrs WHERE item_id=? AND field_key=?", [(item_id, k) for k in shown])
     con.executemany("INSERT INTO item_attrs (item_id, field_key, value) VALUES (?,?,?)",
                     [(item_id, k, v) for k, v in attrs.items()])
 
 
-def _unique_errors(con, it: Item) -> None:
+def _unique_errors(con, it: Item, old: Item | None = None) -> None:
+    """A code/barcode twin is refused only for a value set now, so a legacy twin never blocks other edits."""
     r = con.execute("SELECT name FROM items WHERE code=? COLLATE NOCASE AND id IS NOT ?", (it.code, it.id)).fetchone()
     if r:
         raise ItemError(f"الكود مستخدم للصنف: {r[0]}")
@@ -218,6 +256,15 @@ def _unique_errors(con, it: Item) -> None:
         r = con.execute("SELECT name FROM items WHERE barcode=? AND id IS NOT ?", (it.barcode, it.id)).fetchone()
         if r:
             raise ItemError(f"الباركود مسجّل للصنف: {r[0]}")
+    # A scan looks up barcode and code together, so neither may equal the other field of another item
+    r = con.execute("SELECT name FROM items WHERE barcode=? AND id IS NOT ?", (it.code, it.id)).fetchone()
+    if r and (old is None or it.code != old.code):
+        raise ItemError(f"الكود مطابق لباركود الصنف: {r[0]}")
+    if it.barcode and (old is None or it.barcode != old.barcode):
+        r = con.execute("SELECT name FROM items WHERE code=? COLLATE NOCASE AND id IS NOT ?",
+                        (it.barcode, it.id)).fetchone()
+        if r:
+            raise ItemError(f"الباركود مطابق لكود الصنف: {r[0]}")
 
 
 def _vat_change(con, by, it: Item, previous: tuple) -> tuple | None:
@@ -264,14 +311,25 @@ def create(con, by, it: Item) -> Item:
     return get(con, it.id)
 
 
-def update(con, by, it: Item) -> Item:
+def update(con, by, it: Item, *, loaded_min: int | None = None) -> Item:
+    """Update an item. `loaded_min` is the reorder minimum the editing screen was opened with.
+
+    A screen that did not change the minimum never writes its old copy over a minimum approved meanwhile;
+    one that did change it is refused when the stored minimum is no longer the one it started from.
+    """
     require(con, by, "items.manage", ItemError)
     with transaction(con):
         # Kind and legacy category must be read under the same write lock as the update.
         old = get(con, it.id)
+        if loaded_min is not None and old.min_qty != loaded_min:
+            if it.min_qty == loaded_min:
+                it.min_qty = old.min_qty
+            else:
+                raise ItemError(f"تغيّر حد الطلب من {loaded_min} إلى {old.min_qty} من جلسة أخرى؛ "
+                                "أعد فتح بطاقة الصنف قبل تعديله")
         vat = _vat_change(con, by, it, (old.tax_treatment, old.tax_rate))
         _clean(con, it, old.attrs.get("cat", "") if old.kind == "tire" else "")
-        _unique_errors(con, it)
+        _unique_errors(con, it, old)
         if old.kind != it.kind and has_documents(con, it.id):
             raise ItemError("لا يمكن تغيير نوع صنف له حركات؛ أنشئ صنفًا جديدًا")
         if ((old.price_retail, old.price_wholesale, old.price_super) != (it.price_retail, it.price_wholesale, it.price_super)):
@@ -281,11 +339,14 @@ def update(con, by, it: Item) -> Item:
             "price_super=?, min_qty=?, notes=?, updated_at=strftime('%Y-%m-%d %H:%M:%S','now','localtime') WHERE id=?",
             (it.kind, it.code, it.barcode or None, it.name, norm_ar(it.name), it.brand or None, it.model or None,
              it.price_retail, it.price_wholesale, it.price_super, it.min_qty, it.notes.strip() or None, it.id))
-        _save_attrs(con, it.id, it.attrs)
+        _save_attrs(con, it.id, it.attrs, None if old.kind != it.kind else
+                    [f.key for f in visible_fields(con, it.kind) if f.key not in FIXED_KEYS])
         detail = f"{it.code}"
         if (old.price_retail, old.price_wholesale, old.price_super) != (it.price_retail, it.price_wholesale, it.price_super):
             detail += (f" · الأسعار {old.price_retail}/{old.price_wholesale}/{old.price_super} → "
                        f"{it.price_retail}/{it.price_wholesale}/{it.price_super}")
+        if old.min_qty != it.min_qty:
+            detail += f" · حد الطلب {old.min_qty} → {it.min_qty}"
         if vat is not None:
             con.execute("UPDATE items SET tax_treatment=?, tax_rate=? WHERE id=?", (*vat, it.id))
             detail += f" · ضريبة المخرجات: {old.tax_treatment}/{old.tax_rate} → {vat[0]}/{vat[1]}"
@@ -317,6 +378,7 @@ def delete(con, by, item_id: int) -> None:
         raise ItemError("للصنف حركات مسجّلة؛ أوقفه بدل حذفه")
     it = get(con, item_id)
     with transaction(con):
+        con.execute("DELETE FROM item_reorder_settings WHERE item_id=?", (item_id,))   # its own supply override
         con.execute("DELETE FROM items WHERE id=?", (item_id,))
         audit(con, by, "item.delete", "item", item_id, f"{it.code} · {it.name}")
 
@@ -336,7 +398,7 @@ def get(con, item_id: int) -> Item:
 
 
 def by_barcode(con, code: str, *, unique: bool = False) -> Item | None:
-    c = scanner_fix(validate.to_latin((code or "").strip()))
+    c = scanner_fix(code)
     rows = con.execute(
         "SELECT id FROM items WHERE active=1 AND (barcode=? OR code=? COLLATE NOCASE)",
         (c, c),
@@ -344,15 +406,52 @@ def by_barcode(con, code: str, *, unique: bool = False) -> Item | None:
     return get(con, rows[0][0]) if len(rows) == 1 else None
 
 
+def brand_choices(con, kind: str) -> list[str]:
+    """Saved brands of a kind first, then listed brands not already saved under another spelling."""
+    chosen, seen = [], set()
+    saved = con.execute("SELECT DISTINCT brand FROM items WHERE kind=? AND brand IS NOT NULL AND trim(brand)<>'' "
+                        "ORDER BY brand COLLATE NOCASE", (kind,))
+    for (brand,) in saved:
+        if (key := norm_ar(brand)) not in seen:
+            seen.add(key)
+            chosen.append(brand)
+            seen.add(norm_ar(brand_catalog.listed_name(brand)))
+    chosen += [b for b in brand_catalog.names(kind) if norm_ar(b) not in seen]
+    return chosen
+
+
+def country_choices(con) -> list[str]:
+    """Countries to suggest: the listed ones plus any already typed on an item, once each."""
+    typed = con.execute("SELECT DISTINCT value FROM item_attrs WHERE field_key IN ('origin','brand_country') "
+                        "AND trim(value)<>''")
+    chosen = {norm_ar(c): c for c in brand_catalog.countries()}
+    for (country,) in typed:
+        chosen.setdefault(norm_ar(country), country.strip())
+    return sorted(chosen.values(), key=norm_ar)
+
+
+def brand_history(con, kind: str, brand: str) -> tuple[str, list[str]]:
+    """Saved countries of a brand: its own if all agree, manufacturing ones by use."""
+    rows = con.execute(
+        "SELECT a.field_key, a.value, count(*) FROM items i JOIN item_attrs a ON a.item_id = i.id "
+        "WHERE i.kind=? AND i.brand=? COLLATE NOCASE AND a.field_key IN ('brand_country','origin') "
+        "AND trim(a.value)<>'' GROUP BY a.field_key, a.value ORDER BY count(*) DESC, a.value",
+        (kind, (brand or "").strip())).fetchall()
+    countries = [value for key, value, _n in rows if key == "brand_country"]
+    return (countries[0] if len(countries) == 1 else ""), [value for key, value, _n in rows if key == "origin"]
+
+
 def next_seq(con, kind: str) -> int:
     return con.execute("SELECT count(*)+1 FROM items WHERE kind=?", (kind,)).fetchone()[0]
 
 
 def search(con, query: str = "", kind: str | None = None, include_inactive: bool = False,
-           limit: int = 300, offset: int = 0) -> list[tuple]:
+           limit: int = 300, offset: int = 0, *, only_inactive: bool = False) -> list[tuple]:
     q = (query or "").strip()
     where, params = [], []
-    if not include_inactive:
+    if only_inactive:
+        where.append("i.active=0")
+    elif not include_inactive:
         where.append("i.active=1")
     if kind:
         where.append("i.kind=?")

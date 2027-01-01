@@ -2,6 +2,7 @@
 import time
 
 from morv.infra import defective_disposals as dd
+from morv.infra.defective_disposals import SegmentIn
 from morv.infra import inventory, users
 from tests.defective_helpers import Stage1Base
 from tests.qt_app import get_app, require_qt
@@ -56,6 +57,139 @@ class DefectivePageTest(Stage1Base):
         self.assertIn("4", page._cards["qty"].text())
         self.assertIn("4", page._cards["pending"].text())
         self.assertIn("0", page._cards["safety"].text())
+
+    def reader(self, *perms):
+        from morv.ui.session import Session
+        for perm in perms:
+            users.set_permission(self.con, self.admin, self.cashier.id, perm, True)
+        return Session(self.con, self.cashier)
+
+    def figures(self, page):
+        from PySide6.QtWidgets import QLabel
+        page.show_preview_id(self.seg)
+        cells = [str(page.model.data(page.model.index(0, c))) for c in range(page.model.columnCount())]
+        return cells + [page._cards["value"].text()] + [w.text() for w in page.findChildren(QLabel)]
+
+    def test_reading_the_tab_without_the_cost_right_hides_every_cost_figure(self):
+        from morv.core.money import fmt
+        from morv.infra import defective_view
+        book = fmt(defective_view.totals(self.con)["value"])
+        historic = fmt(defective_view.origin(self.con, self.seg)["hist_in"])
+        reader = self.reader("reports.view")
+        self.assertFalse(users.has_permission(self.con, self.cashier, "items.cost_view"))
+        page = self.page(reader)
+        self.assertEqual(page.model.rowCount(), 1)
+        shown = self.figures(page)
+        for figure in (book, historic):
+            self.assertEqual([t for t in shown if figure in t], [], f"{figure} is visible without the cost right")
+        self.assertNotIn("التكلفة التاريخية للكمية الداخلة", shown)
+        self.assertIn("4", page._cards["qty"].text())            # quantities are not cost
+
+    def test_a_cost_viewer_still_sees_the_figures(self):
+        from morv.core.money import fmt
+        from morv.infra import defective_view
+        book = fmt(defective_view.totals(self.con)["value"])
+        historic = fmt(defective_view.origin(self.con, self.seg)["hist_in"])
+        for who in (self.session, self.reader("reports.view", "items.cost_view")):
+            shown = self.figures(self.page(who))
+            for figure in (book, historic):
+                self.assertTrue([t for t in shown if figure in t], f"{figure} hidden from a cost viewer")
+            self.assertIn("التكلفة التاريخية للكمية الداخلة", shown)
+
+    def history_texts(self, session):
+        from morv.ui.defective_dialogs import DefectiveHistoryDialog
+        history = self.keep(DefectiveHistoryDialog(session))
+        model = history.model
+        shown = [str(model.data(model.index(r, c))) for r in range(model.rowCount()) for c in range(model.columnCount())]
+        records = history._records(self.con)
+        return history, shown + [r.details for r in records] + [str(c) for r in records for c in r.cells]
+
+    def test_history_hides_the_cost_figures_from_a_reader_without_the_cost_right(self):
+        from morv.core.money import fmt
+        from morv.infra import defective_view
+        self.classify()
+        dd.impair(self.con, self.admin, request_key="imp-u5-0001", lines=[SegmentIn(self.seg, 40000)],
+                  disposal_date=DAY, reason="تقييم", reference="فحص-2")
+        rows = defective_view.history(self.con)
+        figures = {fmt(v) for r in rows for v in (r[5],) if v} | {
+            fmt(v) for r in rows for _n, _d, _q, v in defective_view.disposal_lines(self.con, r[0]) if v}
+        self.assertTrue(figures)
+        history, shown = self.history_texts(self.reader("reports.view"))
+        self.assertEqual(history.model.rowCount(), len(rows))
+        for figure in figures:
+            self.assertEqual([t for t in shown if figure in t], [], f"{figure} is visible without the cost right")
+        _history, full = self.history_texts(self.reader("reports.view", "items.cost_view"))
+        for figure in figures:
+            self.assertTrue([t for t in full if figure in t], f"{figure} hidden from a cost viewer")
+
+    def test_segment_dialog_header_shows_book_value_only_with_the_cost_right(self):
+        from PySide6.QtWidgets import QLabel
+        from morv.ui.defective_dialogs import ClassifyDialog
+        for perms, visible in ((("inventory.defective.classify",), False),
+                               (("inventory.defective.classify", "items.cost_view"), True)):
+            with self.subTest(perms=perms):
+                texts = [w.text() for w in self.keep(ClassifyDialog(self.reader(*perms), self.seg)).findChildren(QLabel)]
+                self.assertEqual(any("القيمة الدفترية" in t for t in texts), visible)
+
+    def test_value_dialog_shows_limit_and_result_only_with_the_cost_right_but_still_posts(self):
+        from PySide6.QtWidgets import QLabel
+        from morv.ui.defective_dialogs import ValueDialog
+        self.classify()
+
+        def opened(session):
+            dialog = self.keep(ValueDialog(session, self.seg, "impair"))
+            self.fill(dialog, amount="100.00")
+            texts = [w.text() for w in dialog.findChildren(QLabel)]
+            return dialog, [t for t in texts if "الحد الأقصى" in t or "القيمة بعد العملية" in t]
+
+        dialog, shown = opened(self.reader("inventory.defective.dispose"))
+        self.assertFalse(dialog.session.can_see_cost())
+        self.assertEqual(shown, [])
+        dialog.save()
+        self.assertIsNotNone(dialog.saved)                       # the operation itself still works
+        self.assertEqual(self.con.execute("SELECT carried_remaining FROM defective_stock").fetchone()[0], 370000)
+        _dialog, shown = opened(self.session)
+        self.assertEqual(len(shown), 2)
+
+    def test_repair_dialog_hides_value_and_loss_without_the_cost_right_but_still_posts(self):
+        from morv.ui.defective_dialogs import RepairDialog
+        self.classify()
+
+        def reviewed(session):
+            dialog = self.keep(RepairDialog(session, self.seg))
+            self.fill(dialog)
+            dialog.qty.setText("1")
+            dialog.nrv.setText("1000.00")
+            dialog.review()
+            cells = [str(c) for row in dialog.line_model.rows + dialog.journal_model.rows for c in row]
+            return dialog, cells + [label.text() for label in dialog.total_labels]
+
+        dialog, cells = reviewed(self.reader("inventory.defective.dispose"))
+        self.assertFalse(dialog.session.can_see_cost())
+        self.assertEqual([c for c in cells if "." in c], [], "a cost figure is visible without the right")
+        self.assertTrue(dialog.totals.isHidden())
+        self.assertEqual(dialog.journal_model.rows, [])
+        self.assertTrue(dialog.post_btn.isEnabled())
+        dialog.save()
+        self.assertIsNotNone(dialog.saved)                       # posting is unchanged
+        dialog, cells = reviewed(self.session)
+        self.assertTrue([c for c in cells if "." in c], "a cost viewer lost the figures")
+        self.assertFalse(dialog.totals.isHidden())
+        self.assertTrue(dialog.journal_model.rows)
+
+    def test_supplier_return_hides_value_and_settlement_without_the_cost_right(self):
+        from types import SimpleNamespace
+        from unittest import mock
+        from morv.ui.defective_dialogs import SupplierReturnDialog
+        quote = SimpleNamespace(book_total=95000, default_settlement=95000)
+        for session, visible in ((self.reader("inventory.defective.dispose"), False), (self.session, True)):
+            with self.subTest(visible=visible), mock.patch(
+                    "morv.ui.defective_dialogs.purchase_returns.preview_return", return_value=quote):
+                dialog = self.keep(SupplierReturnDialog(session, self.seg))
+                dialog.info = {**dialog.info, "supplier_id": 1}
+                dialog._update()
+                self.assertEqual("950.00" in dialog.quote.text(), visible)
+                self.assertEqual("التسوية المتوقعة" in dialog.quote.text(), visible)
 
     def test_filter_search_and_empty_state(self):
         page = self.page()

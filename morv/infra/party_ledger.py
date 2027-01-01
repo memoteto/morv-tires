@@ -3,7 +3,8 @@ from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from datetime import date
 
-from morv.infra import customer_deposits, ledger, party_account, reports, statement_document, supplier_statement
+from morv.infra import (customer_deposits, customer_receipts, ledger, party_account, reports, statement_document,
+                        supplier_statement)
 from morv.infra.db.connection import read_snapshot
 
 MODES = {"all": "جميع العمليات", "1310": "الآجل", "1320": "التقسيط",
@@ -11,7 +12,7 @@ MODES = {"all": "جميع العمليات", "1310": "الآجل", "1320": "ال
 _ACCOUNTS = {"customer": ("1310", "1320", "2340"), "supplier": ("2110",)}
 _SOURCES = {
     "1310": ("sale", "sale_return", "customer_receipt", "customer_deposit", "opening_balance"),
-    "1320": ("sale", "sale_return", "installment_contract", "installment_receipt"),
+    "1320": ("sale", "sale_return", "installment_contract", "installment_receipt", "installment_receipt_reversal"),
     "2340": ("customer_deposit",),
     "2110": ("purchase_invoice", "purchase_return", "supplier_payment", "supplier_direct", "opening_balance"),
 }
@@ -19,6 +20,7 @@ _CREDIT_NORMAL = ("2340", "2110")
 _NAMES = {
     "sale": "فاتورة بيع", "sale_return": "مرتجع بيع", "customer_receipt": "سند قبض",
     "installment_contract": "عقد تقسيط", "installment_receipt": "تحصيل قسط",
+    "installment_receipt_reversal": "تحصيل قسط",
     "purchase_invoice": "فاتورة شراء", "purchase_return": "مرتجع شراء",
     "supplier_payment": "سند سداد", "supplier_direct": "سداد مباشر", "opening_balance": "رصيد افتتاحي",
 }
@@ -66,6 +68,7 @@ class ViewPage:
     types: dict
     period: Period | None
     has_more: bool
+    diagnostics: tuple = ()      # (entry id, date, debit, credit) of 1320 entries no document owns
 
 
 def _authorized(con, by, party, mode):
@@ -183,8 +186,10 @@ def page(con, by, party, identity, *, mode="all", kind="", query="", start="", e
         records = party_account._records(con, party, identity, allowed, keys=keys,
                                          limit=limit) if keys else ()
         docs = {row.key: row for row in records}
+        unowned = tuple(row for row in customer_receipts.unattributed_installment(con)
+                        if not end or row[1] <= end) if mode == "1320" else ()
         return ViewPage(account, ("all", *modes), _SOURCES[mode], tuple(
-            replace(row, document=docs.get(row.key)) for row in rows), {}, period, len(matches) > offset+limit)
+            replace(row, document=docs.get(row.key)) for row in rows), {}, period, len(matches) > offset+limit, unowned)
 
 
 def report(con, by, party, identity, *, mode, start="", end="", kind="", query="", oldest=False):

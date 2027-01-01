@@ -5,8 +5,8 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date
 
-from morv.core import costing, inventory_nrv
-from morv.infra import defective_disposals, inventory, inventory_writedowns, ledger
+from morv.core import costing, inventory_nrv, item_kinds
+from morv.infra import defective_disposals, inventory, inventory_writedowns, items, ledger
 from morv.infra import document_seals
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission
@@ -15,7 +15,7 @@ SUPPLIERS_ACCOUNT = "2110"
 INVENTORY_ACCOUNT = "1410"
 INPUT_VAT_ACCOUNT = "1520"
 SETTLEMENT_DIFF_ACCOUNT = "5160"   # qualifying difference after book cost and deductible VAT
-STOCKED = ("tire", "battery")
+STOCKED = item_kinds.STOCKED
 
 
 class PurchaseReturnError(Exception):
@@ -94,6 +94,31 @@ def _key(request_key: str) -> str:
     return key
 
 
+def _line_name(con, purchase_line_id: int) -> str | None:
+    """Item name a new return line carries: the one its purchase line shows."""
+    if not items.has_name_snapshot(con, "purchase_return_lines"):
+        return None
+    return items.line_name(con, "purchase_lines", purchase_line_id)
+
+
+def _original_name(con, original_line_pk: int, purchase_line_id: int) -> str | None:
+    """A reversal line repeats the name of the return line it undoes, else what its purchase line shows."""
+    if not items.has_name_snapshot(con, "purchase_return_lines"):
+        return None
+    kept = con.execute("SELECT item_name FROM purchase_return_lines WHERE id=?", (original_line_pk,)).fetchone()[0]
+    return kept or _line_name(con, purchase_line_id)
+
+
+def _insert_line(con, extra_columns: str, values: tuple, name: str | None) -> int:
+    """Insert a return line; values start with return, line number, purchase line, quantity and value."""
+    columns = "return_id, line_no, purchase_line_id, qty, value, " + extra_columns
+    if items.has_name_snapshot(con, "purchase_return_lines"):
+        columns += ", item_name"
+        values += (name,)
+    return con.execute(f"INSERT INTO purchase_return_lines ({columns}) VALUES ({','.join('?' * len(values))})",
+                       values).lastrowid
+
+
 def _stock_row(con, purchase_line_id: int, supplier_id: int):
     """Joined purchase line, lot and cost layer: item, kind, cost, date, lot, layer, quantities, and the
     layer's own cost_total and recorded net allocations (an integrity check independent of unit cost)."""
@@ -118,7 +143,8 @@ def returnable_details(con: sqlite3.Connection, supplier_id: int,
                        invoice_id: int | None = None) -> list[ReturnableLot]:
     """Original lot and invoice metadata; optionally restrict to one invoice."""
     rows = con.execute(
-        "SELECT pl.id, l.ref_no, i.name, coalesce(l.dot, ''), min(l.qty_on_hand, c.qty_remaining), "
+        f"SELECT pl.id, l.ref_no, {items.name_sql(con, 'purchase_lines', 'pl')}, coalesce(l.dot, ''), "
+        "min(l.qty_on_hand, c.qty_remaining), "
         "pl.unit_cost, pl.tax_amount, p.id, p.number, p.supplier_invoice_no, p.invoice_date, p.total "
         "FROM purchase_lines pl JOIN purchase_invoices p ON p.id = pl.invoice_id JOIN items i ON i.id = pl.item_id "
         "JOIN stock_lots l ON l.purchase_line_id = pl.id JOIN cost_layers c ON c.purchase_line_id = pl.id "
@@ -130,20 +156,21 @@ def returnable_details(con: sqlite3.Connection, supplier_id: int,
 def _defective_value(con, no: int, ln: ReturnLine, row, day: str) -> int:
     seg = con.execute("SELECT layer_id FROM defective_stock WHERE id=?", (ln.segment_id,)).fetchone()
     if not seg or seg[0] != row[6]:
-        raise PurchaseReturnError(f"السطر {no}: قطعة المعيب لا تتبع سطر الشراء")
+        raise PurchaseReturnError(f"الصنف {no}: قطعة المعيب لا تتبع صنف الشراء")
     try:
         value = defective_disposals.take_values(con, ln.segment_id, ln.qty, day)[0]
     except defective_disposals.DefectiveError as e:
-        raise PurchaseReturnError(f"السطر {no}: {e}") from e
+        raise PurchaseReturnError(f"الصنف {no}: {e}") from e
     if value <= 0:
-        raise PurchaseReturnError(f"السطر {no}: قيمة المعيب الدفترية صفر؛ لا يرجع بمستند مورد قبل قرار المحاسب")
+        raise PurchaseReturnError(f"الصنف {no}: قيمة المعيب الدفترية صفر؛ لا يرجع بمستند مورد قبل قرار المحاسب")
     return value
 
 
 def returnable_defective(con: sqlite3.Connection, supplier_id: int) -> list[tuple]:
     """Defective segments of the supplier's lots, with quantity left and carried value."""
     return con.execute(
-        "SELECT s.id, pl.id, i.name, coalesce(l.dot, ''), s.qty_remaining, s.carried_remaining, s.status "
+        f"SELECT s.id, pl.id, {items.name_sql(con, 'purchase_lines', 'pl')}, coalesce(l.dot, ''), s.qty_remaining, "
+        "s.carried_remaining, s.status "
         "FROM defective_stock s JOIN cost_layers c ON c.id = s.layer_id JOIN purchase_lines pl ON pl.id = "
         "c.purchase_line_id JOIN purchase_invoices p ON p.id = pl.invoice_id JOIN items i ON i.id = pl.item_id "
         "LEFT JOIN stock_lots l ON l.id = s.lot_id WHERE p.supplier_id = ? AND s.qty_remaining > 0 ORDER BY s.id",
@@ -152,27 +179,31 @@ def returnable_defective(con: sqlite3.Connection, supplier_id: int) -> list[tupl
 
 def _shape_return_lines(con, supplier_id: int, lines: list[ReturnLine], day: str) -> list:
     if not lines:
-        raise PurchaseReturnError("المرتجع بلا أسطر")
+        raise PurchaseReturnError("المرتجع بلا أصناف")
     if len({ln.purchase_line_id for ln in lines}) != len(lines):
-        raise PurchaseReturnError("سطر الشراء مكرر في المرتجع؛ اجمعه في سطر واحد")
+        raise PurchaseReturnError("صنف الشراء مكرر في المرتجع؛ اجمعه في صنف واحد")
     if not con.execute("SELECT 1 FROM suppliers WHERE id=?", (supplier_id,)).fetchone():
         raise PurchaseReturnError("المورد غير موجود")
     shaped = []
     for no, ln in enumerate(lines, start=1):
         if type(ln.qty) is not int or ln.qty <= 0:
-            raise PurchaseReturnError(f"السطر {no}: الكمية عدد صحيح موجب")
+            raise PurchaseReturnError(f"الصنف {no}: الكمية عدد صحيح موجب")
         row = _stock_row(con, ln.purchase_line_id, supplier_id)
         if row is None or row[1] not in STOCKED:
-            raise PurchaseReturnError(f"السطر {no}: سطر شراء غير موجود لهذا المورد أو صنف غير مخزّن")
+            raise PurchaseReturnError(f"الصنف {no}: صنف شراء غير موجود لهذا المورد أو صنف غير مخزّن")
         if day < row[3]:
-            raise PurchaseReturnError(f"السطر {no}: تاريخ المرتجع قبل تاريخ استلام الدفعة")
+            raise PurchaseReturnError(f"الصنف {no}: تاريخ المرتجع قبل تاريخ استلام الدفعة")
         if ln.segment_id:
             shaped.append((no, ln, row, _defective_value(con, no, ln, row, day)))
             continue
         if ln.qty > min(row[5], row[7]):
-            raise PurchaseReturnError(f"السطر {no}: الكمية أكبر من المتاح في الدفعة {row[9]} ({min(row[5], row[7])})")
+            raise PurchaseReturnError(f"الصنف {no}: الكمية أكبر من المتاح في الدفعة {row[9]} ({min(row[5], row[7])})")
         if row[10] - row[11] != row[8]:
-            raise PurchaseReturnError(f"السطر {no}: تكلفة الطبقة لا تطابق صافي تخصيصاتها المسجلة؛ راجع المخزون")
+            raise PurchaseReturnError(f"الصنف {no}: تكلفة الطبقة لا تطابق صافي تخصيصاتها المسجلة؛ راجع المخزون")
+        try:
+            inventory.require_layer_free(con, row[0], row[6], row[4], ln.qty, day)
+        except inventory.StockError as e:
+            raise PurchaseReturnError(f"الصنف {no}: {e}") from e
         value = costing.slice_cost(row[8], row[7], ln.qty)
         shaped.append((no, ln, row, value))
     return shaped
@@ -189,6 +220,13 @@ def _quote(con, shaped) -> ReturnQuote:
     taxes = []
     taxable = False
     for no, ln, _row, value in shaped:
+        # A quantity correction on this line changes the true count the tax should prorate over; this math
+        # still reads the line's original recorded qty, so block rather than risk a wrong VAT split until a
+        # corrected-qty tax path is built and proven. Older (pre-0087) schemas have no such table at all.
+        if inventory.has_table(con, "quantity_corrections") and con.execute(
+                "SELECT added_qty FROM purchase_line_quantities WHERE purchase_line_id=?",
+                (ln.purchase_line_id,)).fetchone()[0]:
+            raise PurchaseReturnError(f"الصنف {no}: عليه تصحيح كمية شراء فعّال؛ لا يُدعم مرتجعه الضريبي بعد")
         original_qty, original_tax, deductible = con.execute(
             "SELECT qty, tax_amount, deductible_tax_amount FROM purchase_lines WHERE id=?",
             (ln.purchase_line_id,)).fetchone()
@@ -202,17 +240,17 @@ def _quote(con, shaped) -> ReturnQuote:
             (ln.purchase_line_id,)).fetchone()
         done, used, legacy = prior
         if original_tax and legacy:
-            raise PurchaseReturnError(f"السطر {no}: مرتجع ضريبي قديم بلا تفاصيل؛ راجع المستند واعكسه قبل إعادة الإرجاع")
+            raise PurchaseReturnError(f"الصنف {no}: مرتجع ضريبي قديم بلا تفاصيل؛ راجع المستند واعكسه قبل إعادة الإرجاع")
         if not (0 <= done < original_qty and 0 <= used <= original_tax
                 and ln.qty <= original_qty - done and deductible in (0, original_tax)):
-            raise PurchaseReturnError(f"السطر {no}: بيانات الضريبة أو الكمية الأصلية غير متطابقة")
+            raise PurchaseReturnError(f"الصنف {no}: بيانات الضريبة أو الكمية الأصلية غير متطابقة")
         allocated = (original_tax - used) * ln.qty // (original_qty - done)
         manual = ln.tax_amount is not None
         amount = allocated if not manual else ln.tax_amount
         if type(amount) is not int or not 0 <= amount <= allocated:
-            raise PurchaseReturnError(f"السطر {no}: ضريبة مستند المورد يجب أن تكون بين صفر و{allocated} قرش")
+            raise PurchaseReturnError(f"الصنف {no}: ضريبة مستند المورد يجب أن تكون بين صفر و{allocated} قرش")
         if manual and not original_tax:
-            raise PurchaseReturnError(f"السطر {no}: لا ضريبة أصلية لتحديدها يدويًا")
+            raise PurchaseReturnError(f"الصنف {no}: لا ضريبة أصلية لتحديدها يدويًا")
         taxes.append(LineVat(ln.purchase_line_id, ln.qty, allocated, amount,
                              amount if deductible else 0, manual, value))
     return ReturnQuote(sum(x[3] for x in shaped), tuple(taxes), sum(x.tax_amount for x in taxes),
@@ -254,9 +292,9 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, supplier_id: i
     if len(reason) < 3:
         raise PurchaseReturnError("سبب المرتجع مطلوب (3 أحرف على الأقل)")
     if not lines:
-        raise PurchaseReturnError("المرتجع بلا أسطر")
+        raise PurchaseReturnError("المرتجع بلا أصناف")
     if len({ln.purchase_line_id for ln in lines}) != len(lines):
-        raise PurchaseReturnError("سطر الشراء مكرر في المرتجع؛ اجمعه في سطر واحد")
+        raise PurchaseReturnError("صنف الشراء مكرر في المرتجع؛ اجمعه في صنف واحد")
     if settlement_amount is not None and (type(settlement_amount) is not int or settlement_amount < 0):
         raise PurchaseReturnError("مبلغ التسوية عدد صحيح غير سالب")
     settlement_reason = (settlement_reason or "").strip()
@@ -303,7 +341,7 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, supplier_id: i
             for x in quote.lines:
                 if not x.manual and con.execute(
                         "SELECT tax_amount FROM purchase_lines WHERE id=?", (x.purchase_line_id,)).fetchone()[0]:
-                    raise PurchaseReturnError("حدد ضريبة كل سطر خاضع صراحةً وفق مستند المورد عند التسوية المختلفة")
+                    raise PurchaseReturnError("حدد ضريبة كل صنف خاضع صراحةً وفق مستند المورد عند التسوية المختلفة")
             if not credit_note_ref or len(settlement_reason) < 3:
                 raise PurchaseReturnError("مرجع مستند المورد وسبب التسوية الضريبية مطلوبان")
         if quote.tax_total > settle:
@@ -349,21 +387,21 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, supplier_id: i
         for (no, ln, row, value), vat, refund in zip(shaped, quote.lines, refunds, strict=True):
             if ln.segment_id:
                 carried, hist, first = defective_disposals.take_values(con, ln.segment_id, ln.qty, day)
-                line_pk = con.execute(
-                    "INSERT INTO purchase_return_lines (return_id, line_no, purchase_line_id, qty, value, tax_allocated, "
-                    "tax_amount, deductible_tax_amount, tax_mode, segment_id) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                line_pk = _insert_line(
+                    con, "tax_allocated, tax_amount, deductible_tax_amount, tax_mode, segment_id",
                     (return_id, no, ln.purchase_line_id, ln.qty, value, vat.allocated, vat.tax_amount,
-                     vat.deductible_amount, "manual" if vat.manual else "auto", ln.segment_id)).lastrowid
+                     vat.deductible_amount, "manual" if vat.manual else "auto", ln.segment_id),
+                    _line_name(con, ln.purchase_line_id))
                 moved.append((ln.segment_id, first, ln.qty, carried, hist, line_pk))
                 continue
             issue_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM stock_issues").fetchone()[0]
             con.execute("INSERT INTO stock_issues (id, item_id, qty, cost_total, source_type, source_id, source_line_id, "
                         "journal_entry_id, user_id) VALUES (?,?,?,?,'purchase_return',?,?,?,?)",
                         (issue_id, row[0], ln.qty, value, return_id, no, entry_id, by.id))
-            con.execute("INSERT INTO purchase_return_lines (return_id, line_no, purchase_line_id, qty, value, issue_id, "
-                        "tax_allocated, tax_amount, deductible_tax_amount, tax_mode) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                        (return_id, no, ln.purchase_line_id, ln.qty, value, issue_id,
-                         vat.allocated, vat.tax_amount, vat.deductible_amount, "manual" if vat.manual else "auto"))
+            _insert_line(con, "issue_id, tax_allocated, tax_amount, deductible_tax_amount, tax_mode",
+                         (return_id, no, ln.purchase_line_id, ln.qty, value, issue_id, vat.allocated, vat.tax_amount,
+                          vat.deductible_amount, "manual" if vat.manual else "auto"),
+                         _line_name(con, ln.purchase_line_id))
             con.execute("UPDATE stock_lots SET qty_on_hand = qty_on_hand - ? WHERE id=?", (ln.qty, row[4]))
             con.execute("INSERT INTO stock_movements (item_id, lot_id, kind, qty, issue_id, user_id) "
                         "VALUES (?,?,'issue',?,?,?)", (row[0], row[4], -ln.qty, issue_id, by.id))
@@ -371,7 +409,7 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, supplier_id: i
             try:
                 inventory.require_history(con, row[0], day)
             except inventory.StockError as e:
-                raise PurchaseReturnError(f"السطر {no}: {e}") from e
+                raise PurchaseReturnError(f"الصنف {no}: {e}") from e
         if moved:
             defective_disposals.record_move(con, by, kind="supplier_return", key=key, h=digest, day=day, reason=reason,
                                             reference=number, entry_id=entry_id, purchase_return_id=return_id,
@@ -428,7 +466,7 @@ def reverse_return(con: sqlite3.Connection, by, *, request_key: str, return_id: 
             (src[9], INPUT_VAT_ACCOUNT)).fetchone()[0]
         if (sum(x[2] for x in originals), sum(x[4] for x in originals), sum(x[5] for x in originals),
                 posted_tax) != (total, tax_total, deductible_total, deductible_total):
-            raise PurchaseReturnError("ضريبة المرتجع الأصلية لا تطابق السطور والقيد؛ راجع الدفتر")
+            raise PurchaseReturnError("ضريبة المرتجع الأصلية لا تطابق الأصناف والقيد؛ راجع الدفتر")
         diff = settle - total - deductible_total
         defect_total = sum(x[2] for x in originals if x[7])
         je_lines = [(INVENTORY_ACCOUNT, total - defect_total, 0)] if total - defect_total else []
@@ -467,16 +505,14 @@ def reverse_return(con: sqlite3.Connection, by, *, request_key: str, return_id: 
                                     "WHERE purchase_return_line_id=?", (original_pk,)).fetchone()
                 if defective_disposals.has_later(con, segment_id, taken[0]):
                     raise PurchaseReturnError(f"قطعة المعيب {segment_id}: جرى عليها تصرف بعد المرتجع؛ اعكسه أولًا")
-                line_pk = con.execute(
-                    "INSERT INTO purchase_return_lines (return_id, line_no, purchase_line_id, qty, value, "
-                    "tax_allocated, tax_amount, deductible_tax_amount, tax_mode, segment_id) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                    (new_id, no, line_id, qty, value, allocated, tax, deductible, mode, segment_id)).lastrowid
+                line_pk = _insert_line(con, "tax_allocated, tax_amount, deductible_tax_amount, tax_mode, segment_id",
+                                       (new_id, no, line_id, qty, value, allocated, tax, deductible, mode, segment_id),
+                                       _original_name(con, original_pk, line_id))
                 restored.append((segment_id, taken[1], qty, taken[2], taken[3], line_pk))
                 continue
-            line_pk = con.execute(
-                "INSERT INTO purchase_return_lines (return_id, line_no, purchase_line_id, qty, value, "
-                "tax_allocated, tax_amount, deductible_tax_amount, tax_mode) VALUES (?,?,?,?,?,?,?,?,?)",
-                (new_id, no, line_id, qty, value, allocated, tax, deductible, mode)).lastrowid
+            line_pk = _insert_line(con, "tax_allocated, tax_amount, deductible_tax_amount, tax_mode",
+                                   (new_id, no, line_id, qty, value, allocated, tax, deductible, mode),
+                                   _original_name(con, original_pk, line_id))
             con.execute("UPDATE stock_lots SET qty_on_hand = qty_on_hand + ? WHERE id=?", (qty, row[4]))
             con.execute("INSERT INTO stock_movements (item_id, lot_id, kind, qty, purchase_return_line_id, user_id) "
                         "VALUES (?,?,'restock',?,?,?)", (row[0], row[4], qty, line_pk, by.id))

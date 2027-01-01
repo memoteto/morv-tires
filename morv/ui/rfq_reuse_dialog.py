@@ -37,7 +37,7 @@ class ReuseOfferItemsDialog(DocumentTableDialog):
         self.body.addLayout(action_row(self.more_button))
         self.info = muted('اختر عرضًا لاستدعاء أصنافه.')
         self.body.addWidget(self.info)
-        self.model = TupleModel([('الصنف', lambda r: r[1]), ('كمية العرض السابق', lambda r: str(r[2]))])
+        self.model = TupleModel([('الصنف', lambda r: r[1]), ('كمية العرض السابق', lambda r: str(r[2]) if r[2] is not None else 'غير محددة')])
         self.model.checked_ids = set()
         self.table = self.read_only_table(self.model, self.body, {0: 3, 1: 1})
         self.apply_button = self.add_footer('استدعاء المحدد', self.apply_selection)
@@ -111,7 +111,7 @@ class ReuseOfferItemsDialog(DocumentTableDialog):
                 self.session.con, self.session.user, *source)}
             if any(current.get(row[0]) != row for row in wanted):
                 raise RfqError('تغيرت بيانات الأصناف؛ أعد اختيار العرض')
-            self.result_items = tuple((iid, name, integer(qty, 'الكمية المتاحة'))
+            self.result_items = tuple((iid, name, integer(qty, 'الكمية المتاحة') if qty is not None else None)
                                       for iid, name, qty, _ in wanted)
         except (ValueError, DatabaseFailure) as error:
             self.notice.show_message(str(error))

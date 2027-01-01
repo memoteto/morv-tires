@@ -4,9 +4,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = (ROOT / "morv" / "ui" / "pos_page.py").read_text(encoding="utf-8")
+# Suspend lives in the shared drafts module (header action), not in the page file
+DRAFTS = (ROOT / "morv" / "ui" / "draft_ui.py").read_text(encoding="utf-8")
 
 # Each entry is a label the current approved point-of-sale screen shows.
-SECTIONS = ["بيانات الفاتورة والعميل", "الأصناف والخدمات", "ملخص الفاتورة", "الدفع"]
+# Owner decision 26 Dec 2026: the items card has no title and the quick-add row is gone
+SECTIONS = ["بيانات الفاتورة والعميل", "ملخص الفاتورة", "الدفع"]
 
 HEADER = ["فاتورة بيع جديدة", "مسودة", "المخزن الرئيسي",
           "تعليق الفاتورة", "معاينة الطباعة", "إلغاء"]
@@ -15,7 +18,7 @@ INVOICE = ["رقم الفاتورة", "التاريخ والوقت", "فئة ا�
            "قطاعي", "جملة", "جملة الجملة", "عداد الكيلومترات", "المركبة / اللوحة",
            "ملاحظة على الفاتورة", "رقم الموبايل", "عميل مسجّل", "تغيير العميل"]
 
-ITEMS = ["الكل", "إطارات", "بطاريات", "خدمات", "إضافة سريعة:",
+ITEMS = ["الكل", "إطارات", "بطاريات", "إكسسوارات", "خدمات",
          "الكمية", "السعر", "الخصم", "الإجمالي", "الفاتورة فارغة"]
 
 SUMMARY = ["الإجمالي قبل الخصم", "خصم على الفاتورة", "الضريبة",
@@ -23,7 +26,7 @@ SUMMARY = ["الإجمالي قبل الخصم", "خصم على الفاتورة
 
 PAYMENT = ["طريقة الدفع", "نقدي", "بطاقة / ماكينة POS", "تحويل / محفظة", "آجل", "تقسيط",
            "المبلغ المستلم", "رقم الإيصال / المرجع", "الباقي للعميل",
-           "تقسيم الدفع على وسيلتين", "اعتماد وتحصيل", "اعتماد وطباعة", "حفظ كمسودة"]
+           "تقسيم الدفع على وسيلتين", "اعتماد وتحصيل", "اعتماد وطباعة"]
 
 
 class PosDesignV1Test(unittest.TestCase):
@@ -36,7 +39,8 @@ class PosDesignV1Test(unittest.TestCase):
         self.assert_present("أقسام الشاشة", SECTIONS)
 
     def test_header(self):
-        self.assert_present("ترويسة الشاشة", HEADER)
+        self.assert_present("ترويسة الشاشة", HEADER, [DRAFTS])
+        self.assertIn("self.drafts.add_header_actions(", SOURCE)
 
     def test_invoice_and_customer(self):
         from morv.ui.sales_presentation import TIER_LABELS, TIER_SHORT
@@ -46,7 +50,8 @@ class PosDesignV1Test(unittest.TestCase):
                             (*TIER_LABELS.values(), *TIER_SHORT.values()))
 
     def test_items(self):
-        self.assert_present("الأصناف والخدمات", ITEMS)
+        from morv.core import item_kinds
+        self.assert_present("أصناف الفاتورة", ITEMS, item_kinds.PLURALS.values())
 
     def test_summary(self):
         self.assert_present("ملخص الفاتورة", SUMMARY)
@@ -83,7 +88,7 @@ class PosDesignV1Test(unittest.TestCase):
         self.assertNotIn("الصنف المختار", SOURCE)
         self.assertIn("self.item_search = ItemSearch(", SOURCE)
         shared = (ROOT / "morv/ui/item_search.py").read_text(encoding="utf-8")
-        self.assertIn("class _ItemPopup(QFrame)", shared)
+        self.assertIn("class _ItemPopup(PressTracking, QFrame)", shared)
         self.assertIn("self.popup = _ItemPopup(self)", shared)
         self.assertIn("self.form._add_row(", shared)
         self.assertIn("_add_row", SOURCE)

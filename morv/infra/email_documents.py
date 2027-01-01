@@ -311,7 +311,8 @@ def choices(con, by, scope, identity, *, kinds=None):
             view = installment_view.collection_view(con, identity)
             candidates.extend((Ref("installment_reminder", identity, row_no=row.no), f"تذكير بالقسط {row.no}")
                               for row in view.rows if row.remaining > 0)
-            candidates += _recent(con, "SELECT id,number FROM installment_payments WHERE contract_id=? "
+            candidates += _recent(con, "SELECT id,number FROM installment_payments p WHERE contract_id=? "
+                                  "AND NOT EXISTS(SELECT 1 FROM installment_payment_reversals v WHERE v.payment_id=p.id) "
                                   "ORDER BY id DESC LIMIT 100", (identity,), "installment_receipt")
         else:
             raise EmailError("نوع المستند غير مدعوم")

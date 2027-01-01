@@ -3,21 +3,23 @@ import uuid
 from dataclasses import replace
 from datetime import date
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout,
+    QComboBox, QDialog, QFrame, QHBoxLayout,
     QLabel, QLineEdit, QPushButton,
     QSpinBox, QStackedWidget, QTabWidget, QVBoxLayout, QWidget,
 )
 
+from morv.core import item_kinds
 from morv.core.guidance import UNEXPECTED_POST_FAILURE
 from morv.ui.guidance_dialog import refuse
 from morv.core import dot as dotmod
 from morv.core.money import MoneyError, fmt, parse_money, percent_of
 from morv.core.text import ltr
 from morv.infra.logs import log
-from morv.infra import purchase_returns, purchase_view, purchasing, settings, suppliers, treasury_view
+from morv.infra import (purchase_returns, purchase_view, purchasing, quantity_corrections, settings, suppliers,
+                        treasury_view, users)
 from morv.infra.purchase_payment import PurchaseFundingRequired, post_invoice_with_payment
 from morv.infra.purchasing import FREIGHT_BASES, PurchaseError, PurchaseLine, PurchaseRequest
 from morv.ui import guidance_dialog, icons
@@ -26,15 +28,19 @@ from morv.ui.tokens import LAYOUT
 from morv.ui.adaptive_layout import HeaderPlacement, InvoiceWorkspace
 from morv.ui.invoice_lines import InvoiceLineTable, wrapping_line_label
 from morv.ui.discount_input import amount_or_percent_row as _amount_or_percent_row
+from morv.ui import draft_ui, item_quick_card, purchase_drafts
 from morv.ui.item_search import ItemSearch, KIND_ICON
-from morv.ui.party_search import (FoldableDetails, PartyInfoStrip, PartySearch,
+from morv.ui.party_search import (FoldableDetails, InvoiceCounters, PartyInfoStrip, PartySearch, PartyTabs,
                                   create_party_from_search, party_field)
 from morv.ui.listpage import ListPage
 from morv.ui.modal import ask
-from morv.ui.notifications import notify
+from morv.ui.notifications import notify, route_message
+from morv.ui.qty_stepper import QtyStepper
+from morv.ui.purchase_quantity_correction_dialog import (PurchaseQuantityCorrectionDialog,
+                                                          PurchaseQuantityReversalDialog)
 from morv.ui.purchase_return_dialogs import PurchaseReturnDialog, SupplierReturnsDialog
-from morv.ui.purchase_vat import PurchaseVatDialog, VAT_MODES
-from morv.ui.widgets import (DateEdit, InvoiceFooter, InvoiceTotal, chip, confirm_discard_invoice, deferred_button, field, ICON_MUTED, kv_row, ltr_edit, muted, muted_icon, Notice, primary_button, section_card)
+from morv.ui.purchase_vat import PurchaseVatDetails, VAT_MODES, invoice_vat_control
+from morv.ui.widgets import (DateEdit, InvoiceFooter, InvoiceTotal, chip, confirm_discard_invoice, deferred_button, field, ICON_MUTED, inline_field, kv_row, ltr_edit, muted, muted_icon, Notice, primary_button, section_card)
 
 
 
@@ -103,20 +109,35 @@ class PurchasesPage(QWidget):
         self.invoice_stack.setCurrentWidget(widget)
 
     def open_form(self) -> None:
-        if self.session.readonly:
+        if not self.list_page.can_edit():
             return
         if self.form_page is not None:
             old = self.form_page
             if not confirm_discard_invoice(
-                    old, dirty=old.has_draft(), busy=old._busy):
+                    old, dirty=old.has_draft(), busy=old._busy, suspend=old.drafts.suspender()):
                 if not old._busy:
                     self.setCurrentWidget(old)
                 return
+            old.drafts.drop()
             self.invoice_stack.removeWidget(old)
             old.deleteLater()
         self.form_page = PurchaseForm(self.session, self)
         self.invoice_stack.addWidget(self.form_page)
         self.setCurrentWidget(self.form_page)
+
+    def fresh_form(self, message: str = ""):
+        """Replace the open form by a new empty one without asking; the caller has saved or finished the old."""
+        old = self.form_page
+        form = self.form_page = PurchaseForm(self.session, self)
+        self.invoice_stack.addWidget(form)
+        self.setCurrentWidget(form)
+        if old is not None:
+            old.drafts.stop()
+            self.invoice_stack.removeWidget(old)
+            old.deleteLater()
+        if message:
+            route_message(form.notice, message, "success")
+        return form.drafts
 
     def back_to_list(self, keep_id: int | None = None) -> None:
         form = self.form_page
@@ -126,8 +147,9 @@ class PurchasesPage(QWidget):
         )
         if form is not None and not posted:
             if not confirm_discard_invoice(
-                    form, dirty=form.has_draft(), busy=form._busy):
+                    form, dirty=form.has_draft(), busy=form._busy, suspend=form.drafts.suspender()):
                 return
+            form.drafts.drop()
         self.setCurrentWidget(self.list_page)
         if form is not None and not posted:
             self.invoice_stack.removeWidget(form)
@@ -147,7 +169,7 @@ class PurchasesListPage(ListPage):
         ("المورد", lambda r: r[2]),
         ("رقم فاتورة المورد", lambda r: ltr(r[3])),
         ("الإجمالي", lambda r: ltr(fmt(r[5]))),
-        ("المرتجع", lambda r: ltr(fmt(r[6])) if r[6] else "—"),
+        ("المرتجع", lambda r: ltr(fmt(r[7])) if r[7] else "—"),
     ]
 
     def __init__(self, session, stack=None):
@@ -171,7 +193,7 @@ class PurchasesListPage(ListPage):
         self.reload(keep_id=self.current_id)
 
     def can_view(self, con=None) -> bool:
-        return self.session.can_read("purchases.post", con) or self.session.can("items.cost_view", con)
+        return self.session.can_see_cost(con)
 
     def fetch(self, con, query, filter_key, offset):
         if not self.can_view(con):
@@ -203,17 +225,32 @@ class PurchasesListPage(ListPage):
         if inv.freight_amount:
             basis_label = {"qty": "كمية", "value": "قيمة", "manual": "يدوي"}[inv.freight_basis]
             metrics.append((f"نقل وتحميل (أساس {basis_label})", ltr(fmt(inv.freight_amount))))
-        if inv.returned:
-            metrics += [("المرتجع", ltr(fmt(inv.returned))), ("الصافي", ltr(fmt(inv.total - inv.returned)))]
+        if inv.returned or inv.returned_book:
+            metrics.append(("المرتجع", ltr(fmt(inv.returned_book))))
+            if inv.settlement_difference:
+                metrics.append(("فرق التسوية", ltr(fmt(inv.settlement_difference))))
+            if inv.unallocated_difference:
+                metrics.append(("فرق غير موزع (مرتجع متعدد الفواتير)", ltr(fmt(inv.unallocated_difference))))
+            metrics.append(("الصافي", ltr(fmt(inv.total - inv.returned))))
         self.summary_metrics(metrics)
         self.summary_section("تفاصيل الأصناف", "tire")
-        self.summary_records(
-            ["الصنف", "الكمية", "تكلفة الوحدة", "الإجمالي قبل الخصم والشحن",
-             "الإجمالي" if inv.tax_total else "الصافي", "DOT"],
-            [(f"{ln.line_no}. {ln.item_name}", ltr(str(ln.qty)), ltr(fmt(ln.unit_cost)),
-              ltr(fmt(ln.line_total)),
-              ltr(fmt(ln.net_total + (0 if inv.prices_tax_inclusive else ln.tax_amount))),
-              ltr(ln.dot) if ln.dot else "") for ln in inv.lines])
+        rows = []
+        for ln in inv.lines:
+            rows.append((f"{ln.line_no}. {ln.item_name}", ltr(str(ln.qty)), ltr(fmt(ln.unit_cost)),
+                         ltr(fmt(ln.line_total)),
+                         ltr(fmt(ln.net_total + (0 if inv.prices_tax_inclusive else ln.tax_amount))),
+                         ltr(ln.dot) if ln.dot else ""))
+            if ln.corrected_qty is not None:
+                rows.append(("الكمية والتكلفة المخزنية بعد التصحيح", ltr(str(ln.corrected_qty)),
+                             ltr(fmt(ln.corrected_unit_cost)), "", "", ""))
+        self.summary_records(["الصنف", "الكمية", "تكلفة الوحدة", "الإجمالي قبل الخصم والشحن",
+                              "الإجمالي" if inv.tax_total else "الصافي", "DOT"], rows)
+        if inv.corrections:
+            self.summary_section("تصحيحات الكمية", "alert")
+            self.summary_table(
+                ["المستند", "الصنف", "الكمية", "التاريخ", "الحالة"],
+                [(ltr(c[1]), ltr(str(c[3])), ltr(f"{quantity_corrections.history_delta(c):+d}"), ltr(c[8]),
+                  "عكس" if c[2] == "reversal" else ("معكوس" if c[10] else "فعّال")) for c in inv.corrections])
         specs = []
         if self.can_view():
             specs.append(("purchase.preview", "معاينة الفاتورة",
@@ -225,7 +262,34 @@ class PurchasesListPage(ListPage):
                 self.session.con, invoice_id=row_id):
             specs.append(("purchase.return.history", "مرتجعات الفاتورة",
                           lambda: self.preview_returns(row_id), "fa6-clock"))
+        if self._can_correct_quantity():
+            kinds = quantity_corrections.purchase_line_kinds(self.session.con, row_id)
+            if any(kinds.get(ln.purchase_line_id) in quantity_corrections.SUPPORTED_KINDS for ln in inv.lines):
+                specs.append(("purchase.qty_correction.create", "تصحيح كمية شراء",
+                              lambda: self._correct_quantity(row_id), "fa6-pen"))
+            if any(c[2] == "correction" and not c[10] for c in inv.corrections):
+                specs.append(("purchase.qty_correction.reverse", "عكس تصحيح الكمية",
+                              lambda: self._reverse_quantity_correction(row_id), "fa6-clock-rotate-left"))
         self.record_feature_actions(specs, compact=True, spaced_icons=True)
+
+    def _can_correct_quantity(self) -> bool:
+        con = self.session.con
+        return (self.session.can("purchases.correct_quantity") and users.is_active_manager(con, self.session.user)
+                and quantity_corrections.available(con))
+
+    def _correct_quantity(self, invoice_id: int) -> None:
+        dlg = PurchaseQuantityCorrectionDialog(self.session, purchase_view.get_invoice(self.session.con, invoice_id),
+                                               self)
+        if dlg.exec():
+            notify(self, "تم ترحيل تصحيح كمية الشراء")
+        self.build_preview(invoice_id)
+
+    def _reverse_quantity_correction(self, invoice_id: int) -> None:
+        dlg = PurchaseQuantityReversalDialog(self.session, purchase_view.get_invoice(self.session.con, invoice_id),
+                                            self)
+        if dlg.exec():
+            notify(self, "تم عكس تصحيح كمية الشراء")
+        self.build_preview(invoice_id)
 
     def preview_returns(self, invoice_id):
         if not self.session.can_read("purchases.post"):
@@ -325,6 +389,9 @@ class PurchaseForm(QWidget):
         self._vat_enabled = settings.get(session.con, "tax.enabled", "0") == "1"
         self._vat_mode = "unknown"
         self._vat_freight = False
+        self._vat_deductible: bool | None = None
+        self._vat_details = None
+        self.drafts = draft_ui.DraftFlow(self, "purchase", purchase_drafts.hooks(self))
 
         root = QVBoxLayout(self)
         root.setContentsMargins(20, 14, 20, 14)
@@ -334,16 +401,15 @@ class PurchaseForm(QWidget):
         header = self._header()
         root.addWidget(header)
         self.header_placement = HeaderPlacement(header, root)
-        root.addWidget(self.notice)
 
         # Shared adaptive invoice columns
         primary = QWidget()
         main_col = QVBoxLayout(primary)
         main_col.setContentsMargins(0, 0, 0, 0)
-        main_col.setSpacing(14)
+        main_col.setSpacing(LAYOUT["compact_card_gap"])
 
         # ---- Card 1: Supplier & invoice header ----
-        box, body, head = section_card("المورد والفاتورة", "suppliers")
+        box, body, head = section_card(None, "suppliers", compact=True)
 
         self.sup_search = PartySearch(
             self, label="المورد",
@@ -353,17 +419,12 @@ class PurchaseForm(QWidget):
             can_new=lambda: self.session.can("suppliers.manage"),
         )
 
-        body.addWidget(party_field(self.sup_search))
-
         self._received_date = date.today().isoformat()
         entry_no_preview = purchasing.next_number_preview(self.session.con)
         self.entry_no = chip(entry_no_preview)
         self.entry_no.setToolTip("رقم الإدخال")
         self.recv_date = chip(ltr(self._received_date))
         self.recv_date.setToolTip("تاريخ الاستلام")
-        head.addWidget(self.entry_no)
-        head.addWidget(self.recv_date)
-
         self.inv_no = ltr_edit("كما في فاتورته")
         self.inv_date = DateEdit()
         self.inv_date.setText(date.today().isoformat())
@@ -374,35 +435,31 @@ class PurchaseForm(QWidget):
             [("رقم فاتورة المورد", self.inv_no), ("تاريخ فاتورة المورد", self.inv_date),
              ("ملاحظة", self.notes)],
             "تفاصيل الفاتورة والملاحظة", self._extra_summary_text, stretches=(2, 2, 3))
-        self.vat_details_btn = self.extra_box.add_detail_action("تفاصيل الضريبة", self._edit_vat_details)
-        self.vat_details_btn.setVisible(self._vat_enabled)
         self.extra_toggle = self.extra_box.toggle
         self.extra_summary = self.extra_box.summary
-        self.party_info = PartyInfoStrip(self.extra_box)
+        self.party_tabs = PartyTabs(head, "المورد والفاتورة", party_field(self.sup_search, inline=True), self.extra_box)
+        head.addWidget(self.entry_no)
+        head.addWidget(self.recv_date)
+        self.counters = InvoiceCounters()
+        self.party_info = PartyInfoStrip(self.counters)
         self.party_info.set_info("اختر المورد")
-        body.addWidget(self.extra_box)
+        body.addWidget(self.party_tabs)
         body.addWidget(self.party_info)
         main_col.addWidget(box)
 
         # ---- Card 2: Invoice lines ----
-        ibox, ibody, ihead_w = section_card("الأصناف المستلمة", "purchases")
-
-        # Item count chip in card header (we'll update it)
-        self._line_count_lbl = muted("0 سطر")
-        ihead_w.addWidget(self._line_count_lbl)
-
-        # Item search — picking a result adds it straight to the lines below
-        item_search_row = QHBoxLayout()
-        item_search_row.setSpacing(8)
-        self.item_search = ItemSearch(self, lambda: ("tire", "battery"))
+        # Item search takes the place of a title; picking a result adds it straight to the lines below
+        ibox, ibody, ihead_w = section_card(None, None, compact=True)
+        ihead_w.setSpacing(8)
+        self.item_search = ItemSearch(self, lambda: item_kinds.STOCKED)
         self._item_popup = self.item_search.popup
         self._do_item_search = self.item_search.search
+        self.quick_card = item_quick_card.install(self, self.item_search, lambda: self._rows)
 
         new_item_btn = QPushButton("صنف جديد")
         new_item_btn.clicked.connect(self.item_search.new_item)
-        item_search_row.addWidget(self.item_search, 1)
-        item_search_row.addWidget(new_item_btn)
-        ibody.addLayout(item_search_row)
+        ihead_w.addWidget(self.item_search, 1)
+        ihead_w.addWidget(new_item_btn)
 
         self._rows: list[dict] = []
         self._line_table = InvoiceLineTable(
@@ -425,15 +482,26 @@ class PurchaseForm(QWidget):
         sum_col.setContentsMargins(0, 0, 0, 0)
         sum_col.setSpacing(14)
 
-        sbox, sbody, _shead = section_card("ملخص فاتورة الشراء", "purchases", compact=True)
+        sbox, sbody, shead = section_card("ملخص فاتورة الشراء", "purchases", compact=True)
+        self.vat_mode = invoice_vat_control()
+        shead.addWidget(self.vat_mode)
+        self.vat_mode.setVisible(self._vat_enabled)
+        self.vat_mode.setEnabled(False)
+        self.vat_mode.currentIndexChanged.connect(self._change_vat_mode)
+        self.vat_details_btn = self.extra_box.add_detail_action("استثناءات الضريبة", self._edit_vat_details)
+        self.extra_toggle.toggled.connect(self._cancel_hidden_vat_details)
+        self.vat_status_note = muted("")
+        self.vat_status_note.setWordWrap(True)
         sbody.setSpacing(LAYOUT["invoice_summary_spacing"])
         row_pad = LAYOUT["invoice_summary_row_pad"]
 
         self._sub_lbl = QLabel(ltr(fmt(0)))
         self._sub_lbl.setObjectName("cardTitle")
-        sbody.addWidget(kv_row("إجمالي الأصناف", self._sub_lbl, pad=row_pad))
+        self.sub_row = kv_row("إجمالي الأصناف", self._sub_lbl, pad=row_pad)
+        sbody.addWidget(self.sub_row)
+        self.sub_row.setVisible(False)
 
-        # Read-only calculated VAT; no input field or tax controls in the summary.
+        # The tax amount remains read-only.
         self.tax = QLabel(ltr(fmt(0)))
         self.tax.setObjectName("cardTitle")
         self.tax.setEnabled(self._vat_enabled)
@@ -443,11 +511,11 @@ class PurchaseForm(QWidget):
 
         # Invoice discount: amount-or-percent, same pattern as the per-line discount.
         disc_field, self.disc_edit, self.disc_unit_btn = _amount_or_percent_row()
-        sbody.addWidget(field("الخصم", disc_field))
+        sbody.addWidget(inline_field("الخصم", disc_field))
 
         # Shipping amount + allocation basis (qty/value/manual, per P01).
         self.ship = ltr_edit("0.00")
-        sbody.addWidget(field("نقل وتحميل", self.ship))
+        sbody.addWidget(inline_field("نقل وتحميل", self.ship))
         basis_labels = {"qty": "بالكمية", "value": "بالقيمة", "manual": "توزيع يدوي"}
         self.freight_basis = QComboBox()
         for basis in FREIGHT_BASES:
@@ -456,7 +524,8 @@ class PurchaseForm(QWidget):
         self.freight_basis_field.hide()
         sbody.addWidget(self.freight_basis_field)
 
-        self.summary_footer = InvoiceFooter()
+        self.summary_footer = InvoiceFooter(pair_actions=True)
+        self.summary_footer.set_notice(self.notice)      # warnings dock under the approval button
         footer = self.summary_footer.layout()
         self._preview_payable: int | None = None
         self.total_box = InvoiceTotal("إجمالي الفاتورة", self._fill_exact_payment, compact=True)
@@ -467,8 +536,6 @@ class PurchaseForm(QWidget):
         footer.addWidget(self.total_box)
 
         # Payment row
-        pay_grid = QGridLayout()
-        pay_grid.setHorizontalSpacing(10)
         self.paid = ltr_edit("0.00")
         self.pay_method = QComboBox()
         # Keeps the approved summary column width regardless of the account names.
@@ -480,13 +547,13 @@ class PurchaseForm(QWidget):
             for locked in (self.paid, self.pay_method):
                 locked.setEnabled(False)
                 locked.setToolTip("الدفع عند الشراء يتطلب صلاحية الخزينة")
-        pay_grid.addWidget(field("مدفوع الآن", self.paid), 0, 0)
-        pay_grid.addWidget(field("من", self.pay_method), 0, 1)
-        sbody.addLayout(pay_grid)
+        sbody.addWidget(inline_field("مدفوع الآن", self.paid))
+        sbody.addWidget(inline_field("طريقة الدفع", self.pay_method))
 
         self._rem_lbl = QLabel()
         self._rem_lbl.setObjectName("fieldLabel")
         sbody.addWidget(self._rem_lbl)
+        sbody.addWidget(self.vat_status_note)
 
         # Main action
         self.post_btn = primary_button("اعتماد الاستلام وتحديث المخزون ⌨ F9")
@@ -497,11 +564,12 @@ class PurchaseForm(QWidget):
         self.summary_footer.add_action(self.post_btn)
 
         # Deferred actions
-        self.summary_footer.add_action(deferred_button("حفظ كمسودة"))
         self.summary_footer.add_action(deferred_button("طباعة إذن الاستلام"))
 
         sbody.addStretch(1)
 
+        self.vat_details_host = QVBoxLayout()
+        main_col.insertLayout(1, self.vat_details_host)
         sum_col.addWidget(sbox)
         self.invoice_layout = InvoiceWorkspace(
             primary, summary, self.summary_footer, spacing=14, line_table=self._line_table)
@@ -515,6 +583,7 @@ class PurchaseForm(QWidget):
         self._on_freight_basis_changed()
         if not suppliers.count(session.con):
             self.notice.show_message(NO_SUPPLIERS_NOTICE, "warn")
+        self.drafts.refresh_badge()
 
     # ---------- Header ----------
     def _header(self) -> QFrame:
@@ -533,6 +602,7 @@ class PurchaseForm(QWidget):
         h.addWidget(draft_badge)
         h.addStretch(1)
         h.addWidget(deferred_button("إرفاق صورة فاتورة المورد"))
+        self.drafts.add_header_actions(h)
         back = QPushButton("رجوع للقائمة")
         back.clicked.connect(lambda: self.stack.back_to_list())
         h.addWidget(back)
@@ -541,12 +611,19 @@ class PurchaseForm(QWidget):
     # ---------- Builder helpers ----------
     def _pick_supplier(self, sup_id: int, name: str, mobile: str) -> None:
         changed = self._supplier_id != sup_id
-        self._supplier_id = sup_id
         if self._vat_enabled and changed:
-            self._vat_mode = suppliers.get(self.session.con, sup_id).vat_mode
-            self._vat_freight = False
-            for row in self._rows:
-                row.pop("vat_override", None)
+            has_exceptions = self._vat_details is not None or self._has_applied_vat_overrides()
+            if has_exceptions and not ask(
+                self, "تغيير المورد", "سيُلغى تخصيص ضريبة هذه الفاتورة عند تغيير المورد. هل تريد المتابعة؟",
+            ):
+                self.sup_search.commit_text(self._supplier_name)
+                return
+            supplier = suppliers.get(self.session.con, sup_id)
+            self._close_vat_details()
+            self._set_vat_mode(supplier.vat_mode)
+            self._vat_deductible = supplier.vat_deductible if supplier.vat_status == "registered" else None
+            self._reset_vat_overrides()
+        self._supplier_id = sup_id
         self._supplier_name = name
         self._supplier_mobile = mobile
         self.sup_search.commit_text(name)
@@ -571,6 +648,12 @@ class PurchaseForm(QWidget):
             parts.append(VAT_MODES[self._vat_mode])
         return " · ".join(parts)
 
+    def restamp_received(self) -> None:
+        """Receive on the day the form is used again: a form left open overnight must not keep yesterday."""
+        self._received_date = date.today().isoformat()
+        self.recv_date.setText(ltr(self._received_date))
+        self.recv_date.setToolTip("تاريخ الاستلام")
+
     def _last_cost_for_mode(self, item_id):
         if not self._vat_enabled:
             return purchasing.last_cost(self.session.con, item_id)
@@ -590,26 +673,104 @@ class PurchaseForm(QWidget):
         except ValueError:
             return None
 
-    def _edit_vat_details(self):
-        if not self._vat_enabled:
+    def _set_vat_mode(self, mode):
+        self._vat_mode = mode
+        with QSignalBlocker(self.vat_mode):
+            self.vat_mode.setCurrentIndex(self.vat_mode.findData(mode))
+
+    def _change_vat_mode(self, *_args):
+        if self._vat_details is not None:
+            self._set_vat_mode(self._vat_mode)
+            self._vat_details.notice.show_message("اعتمد استثناءات الضريبة أو ألغها قبل تغيير المعاملة.", "warn")
+            self._vat_details.apply_btn.setFocus()
             return
-        dlg = PurchaseVatDialog(self._vat_mode, self._vat_freight, self._rows,
-                                self._default_vat_rate(), self)
-        try:
-            if dlg.exec() != QDialog.DialogCode.Accepted:
+        mode = self.vat_mode.currentData()
+        if mode not in ("inclusive", "exclusive") and self._has_applied_vat_overrides():
+            self._set_vat_mode(self._vat_mode)
+            if not ask(
+                self, "تغيير معاملة الضريبة",
+                "سيُلغى تخصيص ضريبة هذه الفاتورة عند تغيير المعاملة. هل تريد المتابعة؟",
+            ):
                 return
-            mode, freight, values = dlg.result_values
-            self._vat_mode, self._vat_freight = mode, freight
-            for row in self._rows:
-                row.pop("vat_override", None)
-            if mode != "none":
-                for row, value in zip(self._rows, values, strict=True):
-                    row["vat_override"] = value
-            self._refresh_vat_costs()
-            self.extra_box.refresh()
-            self._on_row_changed()
-        finally:
-            dlg.deleteLater()
+        self._set_vat_mode(mode)
+        if mode not in ("inclusive", "exclusive"):
+            self._reset_vat_overrides()
+        self._refresh_vat_costs()
+        self.extra_box.refresh()
+        self._on_row_changed()
+
+    def _has_applied_vat_overrides(self):
+        return self._vat_freight or any("vat_override" in row for row in self._rows)
+
+    def _reset_vat_overrides(self):
+        self._vat_freight = False
+        for row in self._rows:
+            row.pop("vat_override", None)
+
+    def _line_vat(self, row):
+        override = row.get("vat_override")
+        rate, eligible = override if override is not None else (self._default_vat_rate(), self._vat_deductible)
+        return rate, False if rate == 0 else eligible
+
+    def _edit_vat_details(self):
+        if self._vat_details is not None:
+            self._vat_details.focus_first()
+            return
+        if not self._vat_enabled or self._vat_mode not in ("inclusive", "exclusive"):
+            return
+        panel = PurchaseVatDetails(self._line_vat, self._vat_freight, self._vat_deductible,
+                                   self._apply_vat_details, self._close_vat_details, self)
+        self._vat_details = panel
+        self.vat_details_host.addWidget(panel)
+        panel.sync_rows(self._rows)
+        panel.freight.setVisible(self._has_positive_freight())
+        panel.show()
+        panel.focus_first()
+
+    def _cancel_hidden_vat_details(self, checked):
+        if not checked:
+            self._close_vat_details()
+
+    def _close_vat_details(self):
+        panel, self._vat_details = self._vat_details, None
+        if panel is not None:
+            focus = panel.focusWidget()
+            had_focus = focus is not None and focus.hasFocus()
+            self.vat_details_host.removeWidget(panel)
+            panel.hide()
+            panel.deleteLater()
+            if had_focus:
+                target = self.vat_details_btn if self.vat_details_btn.isVisible() else self.vat_mode
+                target.setFocus()
+
+    def _apply_vat_details(self):
+        panel = self._vat_details
+        if panel is None:
+            return
+        try:
+            freight, edits = panel.values()
+        except ValueError as error:
+            panel.notice.show_message(str(error), "warn")
+            return
+        self._vat_freight = freight and self._has_positive_freight()
+        for row, value in edits:
+            row["vat_override"] = value
+        self._close_vat_details()
+        self._on_row_changed()
+
+    def _sync_vat_controls(self):
+        available = self._vat_enabled and self._supplier_id is not None
+        taxable = available and self._vat_mode in ("inclusive", "exclusive")
+        self.vat_mode.setEnabled(available)
+        self.vat_details_btn.setVisible(taxable)
+        note = ""
+        if taxable and any(rate is None or (rate and eligible is None)
+                           for rate, eligible in (self._line_vat(row) for row in self._rows)):
+            note = "أكمل إعدادات الضريبة أو افتح «استثناءات الضريبة»."
+        elif taxable and self._has_applied_vat_overrides():
+            note = "استثناءات ضريبية مطبّقة"
+        self.vat_status_note.setText(note)
+        self.vat_status_note.setVisible(bool(note))
 
     def _vat_lines(self, lines, *, preview=False):
         if not self._vat_enabled:
@@ -622,13 +783,11 @@ class PurchaseForm(QWidget):
             return [replace(line, input_tax_rate=0, input_tax_deductible=False) for line in lines]
         result = []
         for i, (row, line) in enumerate(zip(self._rows, lines, strict=True), 1):
-            rate, eligible = row.get("vat_override") or (self._default_vat_rate(), None)
+            rate, eligible = self._line_vat(row)
             if rate is None:
                 raise PurchaseError("نسبة الضريبة غير محددة في الإعدادات أو تفاصيل الفاتورة.")
-            if not rate:
-                eligible = False
             if eligible is None and not preview:
-                raise PurchaseError(f"السطر {i}: أكد قابلية خصم الضريبة في تفاصيل الفاتورة.")
+                raise PurchaseError(f"الصنف {i}: حدد قابلية خصم الضريبة في ملف المورد أو استثناءات الفاتورة.")
             # Preview of supplier payable is independent of deduction eligibility.
             # Do not post or display book cost using this provisional choice.
             result.append(replace(line, input_tax_rate=rate, input_tax_deductible=bool(eligible)))
@@ -636,7 +795,8 @@ class PurchaseForm(QWidget):
 
     def _vat_kwargs(self):
         return dict(prices_tax_inclusive=self._vat_enabled and self._vat_mode == "inclusive",
-                    freight_taxable=self._vat_enabled and self._vat_mode != "none" and self._vat_freight)
+                    freight_taxable=self._vat_enabled and self._vat_mode in ("inclusive", "exclusive")
+                    and self._has_positive_freight() and self._vat_freight)
 
     def _open_new_supplier_dialog(self, query=None) -> None:
         self.sup_search.close_results()
@@ -666,30 +826,12 @@ class PurchaseForm(QWidget):
         iw.addWidget(name_lbl, 1)
         h.addWidget(item_w, 1, Qt.AlignmentFlag.AlignTop)
 
-        # Quantity stepper: explicit −/+ buttons instead of the spin box's
-        # own tiny native arrows.
         qty_spin = QSpinBox()
         qty_spin.setRange(1, 100000)
         qty_spin.setValue(1)
         qty_spin.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
         qty_spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        # The base QPushButton rule pads every button 14px each side; a
-        # fixed-width button narrower than that padding has no room left
-        # to draw its own glyph, which is why it looked blank. #stepperBtn
-        # overrides the padding instead of fighting it with widget sizing.
-        minus_btn = QPushButton("−")
-        minus_btn.setObjectName("stepperBtn")
-        minus_btn.clicked.connect(qty_spin.stepDown)
-        plus_btn = QPushButton("+")
-        plus_btn.setObjectName("stepperBtn")
-        plus_btn.clicked.connect(qty_spin.stepUp)
-        qty_w = QWidget()
-        qh = QHBoxLayout(qty_w)
-        qh.setContentsMargins(0, 0, 0, 0)
-        qh.setSpacing(2)
-        qh.addWidget(minus_btn)
-        qh.addWidget(qty_spin, 1)
-        qh.addWidget(plus_btn)
+        qty_w = QtyStepper(qty_spin, qty_spin.stepBy)
         h.addWidget(qty_w, 1, Qt.AlignmentFlag.AlignTop)
 
         # Cost + an inline note comparing it against the item's last purchase cost
@@ -709,7 +851,7 @@ class PurchaseForm(QWidget):
         h.addWidget(cost_w, 1, Qt.AlignmentFlag.AlignTop)
 
         dot_edit = ltr_edit("WWYY")
-        if kind == "battery":
+        if not item_kinds.BY_KEY[kind].needs_dot:
             policy = dot_edit.sizePolicy()
             policy.setRetainSizeWhenHidden(True)
             dot_edit.setSizePolicy(policy)
@@ -743,7 +885,7 @@ class PurchaseForm(QWidget):
         del_btn.setFlat(True)
         del_btn.setIcon(icons.icon("trash", ICON_MUTED, 16))
         del_btn.setFixedSize(30, 30)
-        del_btn.setToolTip("حذف السطر")
+        del_btn.setToolTip("حذف الصنف")
         h.addWidget(del_btn, 0, Qt.AlignmentFlag.AlignTop)
         self._line_table.register_purchase_row(row_w)
 
@@ -752,7 +894,8 @@ class PurchaseForm(QWidget):
               "num_lbl": num_lbl, "qty_spin": qty_spin, "cost_edit": cost_edit,
               "disc_edit": disc_edit, "disc_unit_btn": disc_unit_btn,
               "freight_row": freight_row, "freight_edit": freight_edit, "freight_value": freight_value,
-              "cost_note": cost_note, "dot_edit": dot_edit, "total_lbl": total_lbl}
+              "cost_note": cost_note, "dot_edit": dot_edit, "total_lbl": total_lbl,
+              "name_lbl": name_lbl}
         qty_spin.valueChanged.connect(self._on_row_changed)
         cost_edit.textChanged.connect(self._on_row_changed)
         disc_edit.textChanged.connect(self._on_row_changed)
@@ -780,9 +923,15 @@ class PurchaseForm(QWidget):
     def _renumber(self) -> None:
         for i, row in enumerate(self._rows, start=1):
             row["num_lbl"].setText(str(i))
+        if self._vat_details is not None:
+            self._vat_details.sync_rows(self._rows)
 
     def _on_freight_basis_changed(self) -> None:
-        self.freight_basis_field.setVisible(self._has_positive_freight())
+        visible = self._has_positive_freight()
+        self.freight_basis_field.setVisible(visible)
+        self._line_table.set_purchase_freight_visible(visible)
+        if self._vat_details is not None:
+            self._vat_details.freight.setVisible(visible)
         manual = self._freight_basis() == "manual"
         for row in self._rows:
             row["freight_edit"].setVisible(manual)
@@ -796,7 +945,8 @@ class PurchaseForm(QWidget):
             except MoneyError:
                 cost = 0
             self._update_cost_note(row, cost)
-        self._line_count_lbl.setText(f"{len(self._rows)} سطر")
+        self.counters.set_counts(len(self._rows), sum(row["qty_spin"].value() for row in self._rows))
+        self._sync_vat_controls()
         self._refresh_summary()
 
     def _draft_lines(self) -> list[PurchaseLine] | None:
@@ -876,16 +1026,16 @@ class PurchaseForm(QWidget):
     def _validate_lines(self) -> tuple[list[PurchaseLine] | None, str | None]:
         """Parse and validate every row. Returns (lines, None) or (None, error)."""
         if not self._rows:
-            return None, "أضف سطرًا واحدًا على الأقل قبل الترحيل."
+            return None, "أضف صنفًا واحدًا على الأقل قبل الترحيل."
         manual = self._freight_basis() == "manual"
         lines = []
         for i, row in enumerate(self._rows, start=1):
             try:
                 cost = parse_money(row["cost_edit"].text())
             except MoneyError as e:
-                return None, f"السطر {i} ({row['name']}): تكلفة الوحدة: {e}"
+                return None, f"الصنف {i} ({row['name']}): تكلفة الوحدة: {e}"
             if cost <= 0:
-                return None, f"السطر {i} ({row['name']}): تكلفة الوحدة يجب أن تكون أكبر من صفر."
+                return None, f"الصنف {i} ({row['name']}): تكلفة الوحدة يجب أن تكون أكبر من صفر."
             qty = row["qty_spin"].value()
             dot_text = row["dot_edit"].text().strip()
             dot = None
@@ -893,20 +1043,20 @@ class PurchaseForm(QWidget):
                 try:
                     dot = dotmod.parse_dot(dot_text)
                 except dotmod.DotError as e:
-                    return None, f"السطر {i} ({row['name']}): {e}"
-            elif row["kind"] == "tire":
+                    return None, f"الصنف {i} ({row['name']}): {e}"
+            elif item_kinds.BY_KEY[row["kind"]].needs_dot:
                 return None, f"رمز DOT إلزامي للإطار «{row['name']}»."
             disc = _resolve_amount_or_percent(row["disc_edit"], row["disc_unit_btn"], qty * cost)
             if disc is None:
-                return None, f"السطر {i} ({row['name']}): خصم السطر: قيمة غير صحيحة."
+                return None, f"الصنف {i} ({row['name']}): خصم الصنف: قيمة غير صحيحة."
             freight_share = None
             if manual:
                 try:
                     freight_share = parse_money(row["freight_edit"].text().strip() or "0")
                 except MoneyError:
-                    return None, f"السطر {i} ({row['name']}): نصيب الشحن: قيمة غير صحيحة."
+                    return None, f"الصنف {i} ({row['name']}): نصيب الشحن: قيمة غير صحيحة."
                 if freight_share < 0:
-                    return None, f"السطر {i} ({row['name']}): نصيب الشحن لا يمكن أن يكون سالبًا."
+                    return None, f"الصنف {i} ({row['name']}): نصيب الشحن لا يمكن أن يكون سالبًا."
             lines.append(PurchaseLine(row["item_id"], qty, cost, dot,
                                        line_discount=disc, freight_share=freight_share))
         return lines, None
@@ -946,7 +1096,7 @@ class PurchaseForm(QWidget):
                 details = (f"خصم الصنف {ltr(fmt(line.line_discount))} ج.م\n"
                            f"حصة خصم الفاتورة {ltr(fmt(allocation.invoice_share))} ج.م\n"
                            f"حصة الشحن {ltr(fmt(allocation.freight_share))} ج.م")
-                if not self._vat_enabled or not calc.tax_amount or row.get("vat_override") is not None:
+                if not self._vat_enabled or not calc.tax_amount or self._line_vat(row)[1] is not None:
                     average = (2 * calc.cost_amount + line.qty) // (2 * line.qty)
                     approx = "≈ " if calc.cost_amount % line.qty else ""
                     details += f"\nمتوسط تكلفة الوحدة {approx}{ltr(fmt(average))} ج.م"
@@ -957,6 +1107,7 @@ class PurchaseForm(QWidget):
         self.tax.setText("—" if allocations is None and self._rows else
                          ltr(fmt(sum(c.tax_amount for c in tax_calcs or []))))
         self._preview_payable = None
+        self.sub_row.setVisible(bool(self._rows))
         if allocations is None and self._rows:
             self._total_lbl.setText("—")
             self._rem_lbl.setText("المعاينة غير مكتملة")
@@ -965,6 +1116,7 @@ class PurchaseForm(QWidget):
             if allocations is not None:
                 self._preview_payable = net
             self._total_lbl.setText(f"{ltr(fmt(net))} ج.م")
+            self.sub_row.setVisible(allocations is not None and sub != net)   # the same figure twice adds nothing
             paid = self._paid_amount()
             if paid is None:
                 self._rem_lbl.setText("المدفوع الآن غير صحيح")
@@ -1010,12 +1162,17 @@ class PurchaseForm(QWidget):
             or self.sup_search.text().strip()
             or self.inv_no.text().strip()
             or self.notes.text().strip()
+            or any(w.text().strip() for w in (self.ship, self.paid, self.disc_edit))
             or self.inv_date.text() != self._received_date
         )
 
     # ---------- Posting ----------
     def post(self) -> None:
         if self._busy:
+            return
+        if self._vat_details is not None:
+            self._vat_details.notice.show_message("اعتمد استثناءات الضريبة أو ألغها قبل ترحيل الفاتورة.", "warn")
+            self._vat_details.apply_btn.setFocus()
             return
         if self._supplier_id is None or self.sup_search.pending:
             self._fail("اختر المورد.")
@@ -1047,8 +1204,10 @@ class PurchaseForm(QWidget):
             lines = self._vat_lines(lines)
         except PurchaseError as error:
             self._fail(str(error))
-            if self._vat_enabled:
-                self.extra_toggle.setChecked(True)
+            if self._vat_mode == "unknown" and self._vat_enabled:
+                self.vat_mode.setFocus()
+            elif self._vat_enabled and self._vat_mode in ("inclusive", "exclusive"):
+                self._edit_vat_details()
             return
         self._busy = True
         self.post_btn.setEnabled(False)
@@ -1078,6 +1237,8 @@ class PurchaseForm(QWidget):
             if done is None:
                 return
             self.posted = done.invoice
+            self.drafts.drop()
+            self.drafts.stop()                      # a posted invoice must never be autosaved as a draft again
         except PurchaseFundingRequired as e:
             guidance_dialog.show_guidance(self, e.guidance)
         except PurchaseError as e:

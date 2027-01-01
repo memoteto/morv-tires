@@ -5,8 +5,9 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date
 
+from morv.core.text import ltr
 from morv.infra import interest_recognition as engine
-from morv.infra import ledger
+from morv.infra import interest_review, ledger
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission
 
@@ -33,8 +34,19 @@ _REVERSIBLE_SQL = (
 
 
 def reversible(con: sqlite3.Connection) -> list[tuple]:
-    """Latest active month per contract: (recognition id, contract number, period, amount, entry date)."""
+    """Latest active month per contract: (id, number, period, amount, entry date); see lock_refusal."""
     return con.execute(_REVERSIBLE_SQL + " ORDER BY c.number, r.period").fetchall()
+
+
+def lock_refusal(con: sqlite3.Connection, period: str) -> str | None:
+    """Why the month cannot be reversed under the live period lock, or None when it can."""
+    # The month would be due again inside the closed period, where nothing can be posted, so neither its closing
+    # nor a distribution of its profit would stand.
+    locked = ledger.locked_through(con)
+    if not locked or interest_review.month_end(period).isoformat() > locked:
+        return None
+    return (f"شهر {ltr(period)} داخل فترة مالية مقفلة حتى {ltr(locked)}؛ لا يُعكس الاعتراف بفائدته. "
+            "افتح قفل الفترة أولًا (وإن وُزّعت أرباحها فاعكس التوزيع قبله)")
 
 
 def has_reversible(con: sqlite3.Connection) -> bool:
@@ -43,7 +55,7 @@ def has_reversible(con: sqlite3.Connection) -> bool:
 
 
 def reverse(con: sqlite3.Connection, by, *, request_key: str, recognition_id: int, reason: str) -> PostedReversal:
-    """Reverses the latest active month of a contract with an entry dated today; it can be posted again."""
+    """Reverses a contract's latest active month, dated today; refused for a month inside a locked period."""
     if by is None or not has_permission(con, by, "installments.manage"):
         raise ReversalError("لا تملك صلاحية الاعتراف بفوائد التقسيط")
     key = (request_key or "").strip()
@@ -72,6 +84,9 @@ def reverse(con: sqlite3.Connection, by, *, request_key: str, recognition_id: in
         if con.execute("SELECT 1 FROM sale_returns WHERE sale_id=? LIMIT 1", (rec[6],)).fetchone() or con.execute(
                 "SELECT 1 FROM installment_return_adjustments WHERE contract_id=? LIMIT 1", (rec[1],)).fetchone():
             raise ReversalError("عكس الاعتراف موقوف لعقد له مرتجع أو تسوية مديونية")
+        refusal = lock_refusal(con, rec[2])
+        if refusal:
+            raise ReversalError(refusal)
         later = con.execute("SELECT period FROM active_interest_recognitions WHERE contract_id=? AND period>? "
                             "ORDER BY period LIMIT 1", (rec[1], rec[2])).fetchone()
         if later:

@@ -90,6 +90,38 @@ class RfqUiTest(unittest.TestCase):
         edit.save()
         self.assertEqual(edit.saved.revision_no,2)
 
+    def test_enter_applies_the_terms_and_item_options_windows_once_without_saving_the_quote(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QDialog, QLineEdit, QPushButton
+        from morv.ui.rfq_dialogs import QuoteDialog
+        saved = self.fixture.request()
+        dlg = self.own(QuoteDialog(self.session,saved.request_id))
+        dlg.show()
+        dlg.activateWindow()
+        before = self.fixture.con.execute('SELECT count(*) FROM supplier_quote_revisions').fetchone()[0]
+        for name in ('terms_dialog', 'details_dialog'):
+            child = getattr(dlg, name)
+            editor = next(e for e in child.editors if isinstance(e, QLineEdit))
+            apply_button = next(b for b in child.footer.findChildren(QPushButton) if b.text() == 'تطبيق')
+            for label, target in (('field', editor), ('button', apply_button)):
+                with self.subTest(dialog=name, focus=label):
+                    accepted = []
+                    child.accepted.connect(lambda log=accepted: log.append(1))
+                    child.setResult(0)
+                    child.show()
+                    child.activateWindow()
+                    self.app.processEvents()
+                    target.setFocus()
+                    QTest.keyClick(target, Qt.Key.Key_Return)
+                    self.app.processEvents()
+                    self.assertEqual(accepted, [1])
+                    self.assertEqual(child.result(), QDialog.DialogCode.Accepted)
+                    child.accepted.disconnect()
+        self.assertIsNone(dlg.saved)
+        self.assertTrue(dlg.isVisible())
+        self.assertEqual(self.fixture.con.execute('SELECT count(*) FROM supplier_quote_revisions').fetchone()[0], before)
+
     def test_live_summary_updates_and_clears_unknown_totals(self):
         from morv.ui.rfq_dialogs import QuoteDialog
         from morv.core.money import fmt

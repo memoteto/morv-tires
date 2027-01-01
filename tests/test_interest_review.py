@@ -188,6 +188,26 @@ class InterestReviewTest(unittest.TestCase):
         self.assertEqual(self.con.execute('SELECT count(*) FROM journal_entries').fetchone()[0], before)
         self.assertEqual(self.con.execute('SELECT id FROM interest_recognitions').fetchall(), [(first.id,)])
 
+    def test_contract_dated_on_a_month_end_is_zero_for_that_month_not_blocked(self):
+        service = self.con.execute("SELECT id FROM items WHERE code='IR-SVC'").fetchone()[0]
+        customer = self.con.execute("SELECT id FROM customers").fetchone()[0]
+        sale = sales.post_sale(self.con, self.admin, request_key="irev-sale-0002", customer_id=customer,
+                               lines=[SaleLineIn(service, 1, 600000)], payments=[Payment("installment", 600000)],
+                               sale_date="2025-07-31")
+        late = installments.post_contract(
+            self.con, self.admin, request_key="irev-contract-0002", sale_id=sale.id, down=0, rate_bp=1500,
+            months=3, first_due="2025-08-31", national_id="29001011201235", contract_date="2025-07-31")
+        self.assertIsNone(interest_recognition.recognise_month(
+            self.con, self.admin, contract_id=late.id, period="2025-07", entry_date="2025-07-31"))
+        items = [i for i in R.review(self.con, "2025-09-30") if i.contract_id == late.id]
+        self.assertEqual([(i.period, i.status) for i in items], [("2025-08", R.READY), ("2025-09", R.READY)])
+        self.assertEqual(R.post_ready(self.con, self.admin, items).failed, ())
+
+    def test_month_before_the_contract_month_is_still_refused(self):
+        with self.assertRaisesRegex(interest_recognition.RecognitionError, "خارج مدة الفوائد"):
+            self.recognise("2025-06", "2025-06-30")
+        self.assertEqual(self.con.execute("SELECT count(*) FROM interest_recognitions").fetchone()[0], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

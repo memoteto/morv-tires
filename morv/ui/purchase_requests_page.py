@@ -1,11 +1,12 @@
 """List and preview saved purchase requests using the shared list page."""
 from morv.core.text import ltr
 from morv.core.whatsapp import WhatsAppError
-from morv.infra import purchase_requests as requests
+from morv.infra import purchase_requests as requests, reorder_list
 from morv.infra.db.connection import DatabaseFailure
 from morv.ui import printing, purchase_request_documents as documents
 from morv.ui.listpage import ListPage
 from morv.ui.purchase_request_dialog import PurchaseRequestDialog
+from morv.ui.reorder_list_dialog import open_reorder_list
 from morv.ui.widgets import info
 
 
@@ -24,6 +25,17 @@ class PurchaseRequestsPage(ListPage):
 
     def can_edit(self):
         return self.session.can(requests.VIEW) and self.session.can(requests.MANAGE)
+
+    def extra_actions(self):
+        if not reorder_list.can_view(self.session.con, self.session.user):
+            return []
+        return [self.header_feature_action("purchase.request.suggested", "قائمة الشراء المقترحة",
+                                           self.open_suggested, "fa6-boxes-stacked")]
+
+    def open_suggested(self):
+        saved = open_reorder_list(self.session, self)
+        if saved is not None:
+            self.reload(keep_id=saved)
 
     def fetch(self, con, query, filter_key, offset):
         return requests.list_requests(con, self.session.user, query, offset)

@@ -41,6 +41,7 @@ class QuoteDocumentsTest(_Fixture, unittest.TestCase):
         identity = shop.load(self.con)
         self.assertEqual(dict(doc.totals)["الإجمالي النهائي"], "2.00 ج.م")
         self.assertEqual(doc.lines[0].total, 200)
+        self.assertNotIn("الخصم", dict(doc.totals), "a quote without a discount prints no discount row")
         self.assertNotIn("فاتورة بيع", doc.title)
         self.assertIn(("نسخة", "إصدار سابق"), quote_document(quote, historical=True).info)
         self.assertIn(("الحالة", "ملغى"), quote_document(dict(quote, state="cancelled")).info)

@@ -1,8 +1,8 @@
 """Shared live name and mobile lookup for invoice parties."""
 from PySide6.QtCore import QPoint, QSize, Qt, QTimer, QSignalBlocker
-from PySide6.QtGui import QPalette
-from PySide6.QtWidgets import (QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
-                               QPushButton, QStyle, QStylePainter, QVBoxLayout, QWidget)
+from PySide6.QtGui import QFont, QFontMetrics, QPalette
+from PySide6.QtWidgets import (QButtonGroup, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+                               QPushButton, QStackedWidget, QStyle, QStylePainter, QVBoxLayout, QWidget)
 
 from morv.core.money import to_latin
 from morv.core.text import ltr, norm_ar
@@ -12,14 +12,15 @@ from morv.ui import icons
 from morv.ui.modal import Modal
 from morv.ui.purchase_vat import SupplierVatFields
 from morv.ui.whatsapp_consent_field import ConsentCheckBox
-from morv.ui.widgets import ICON_MUTED, field, kbd, ltr_edit, muted
+from morv.ui.widgets import (ICON_MUTED, SEARCH_RESULTS, PopupEscape, PressTracking, field, inline_field, kbd, ltr_edit,
+                             more_results_hint, muted)
 
 
 def phone_query(text):
     return to_latin(text).replace(" ", "").replace("-", "")
 
 
-class PartyPopup(QFrame):
+class PartyPopup(PressTracking, QFrame):
     def __init__(self, parent):
         super().__init__(parent)
         self.setObjectName("card")
@@ -38,7 +39,8 @@ class PartyPopup(QFrame):
             widget.deleteLater()
         self.buttons = []
         self.selected = -1
-        for row in rows:
+        self.pressing = False
+        for row in rows[:SEARCH_RESULTS]:
             button = self._button("", lambda _checked=False, r=row: pick(r))
             layout = QHBoxLayout(button)
             layout.setContentsMargins(8, 4, 8, 4)
@@ -50,6 +52,8 @@ class PartyPopup(QFrame):
                 label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
                 layout.addWidget(label)
             layout.addStretch(1)
+        if len(rows) > SEARCH_RESULTS:
+            self._layout.addWidget(more_results_hint())
         if cash is not None:
             self._button(cash_label, cash)
         if new is not None:
@@ -66,6 +70,7 @@ class PartyPopup(QFrame):
         button.setMinimumHeight(44)
         button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         button.clicked.connect(callback)
+        self.track_press(button)
         self._layout.addWidget(button)
         self.buttons.append(button)
         return button
@@ -86,7 +91,7 @@ class PartyPopup(QFrame):
         return True
 
 
-class PartySearch(QLineEdit):
+class PartySearch(PopupEscape, QLineEdit):
     def __init__(self, parent, *, label, lookup, pick, new, can_new,
                  cash=None, unresolved=None, default_empty=False, cash_label="عميل نقدي"):
         super().__init__(parent)
@@ -109,7 +114,7 @@ class PartySearch(QLineEdit):
         self.timer = QTimer(self, singleShot=True, interval=200)
         self.timer.timeout.connect(self.search)
         self.close_timer = QTimer(self, singleShot=True, interval=150)
-        self.close_timer.timeout.connect(self.close_results)
+        self.close_timer.timeout.connect(self.close_unless_pressed)
         self.textChanged.connect(self._changed)
 
     def _changed(self, text):
@@ -167,7 +172,7 @@ class PartySearch(QLineEdit):
         if not self.isVisible():
             return
         query = self._query()
-        rows = self.lookup(query, 8)
+        rows = self.lookup(query, SEARCH_RESULTS + 1)
         new = None
         if self.can_new() and (not query or not rows):
             label = f"إضافة {self.label.removeprefix('ال')} جديد"
@@ -245,8 +250,8 @@ class PartySearch(QLineEdit):
         super().hideEvent(event)
 
 
-def party_field(search, shortcut=None, *, required=True):
-    """Identical field chrome; only the optional keyboard hint differs."""
+def party_field(search, shortcut=None, *, required=True, inline=False):
+    """Identical field chrome with an optional keyboard hint; inline puts the label beside the box."""
     row = QWidget()
     layout = QHBoxLayout(row)
     layout.setContentsMargins(0, 0, 0, 0)
@@ -254,7 +259,8 @@ def party_field(search, shortcut=None, *, required=True):
     layout.addWidget(search, 1)
     if shortcut:
         layout.addWidget(kbd(shortcut))
-    return field(f"{search.label} *" if required else search.label, row)
+    title = f"{search.label} *" if required else search.label
+    return inline_field(title, row, pad=0) if inline else field(title, row)
 
 
 class _ElidedSummary(QLabel):
@@ -304,6 +310,8 @@ class FoldableDetails(QWidget):
             grid.addWidget(field(label, editor), 0, column)
             editor.textChanged.connect(self.refresh)
         self.summary_text = summary
+        self.title = title
+        self.marks_content = False
         self.summary = _ElidedSummary()
         self.toggle = QPushButton(title)
         self.toggle.setObjectName("link")
@@ -322,16 +330,84 @@ class FoldableDetails(QWidget):
         return button
 
     def refresh(self, *_args):
-        self.summary.setText(self.summary_text())
+        text = self.summary_text()
+        self.summary.setText(text)
+        if self.marks_content:           # as a tab, filled details show a dot and their summary on hover
+            self.toggle.setText(f"{self.title} ●" if text else self.title)
+            self.toggle.setToolTip(text)
+            fit_tab(self.toggle)
+
+
+def fit_tab(button: QPushButton) -> None:
+    """A tab is as wide as its bold text plus the theme padding, so no letter is cut."""
+    font = QFont(button.font())
+    font.setWeight(QFont.Weight.DemiBold)
+    button.setMinimumWidth(QFontMetrics(font).horizontalAdvance(button.text()) + 2 * 14 + 4)
+
+
+class PartyTabs(QStackedWidget):
+    """Header tabs over one stack: the party fields, then the folded details; switching clears nothing."""
+
+    def __init__(self, head, primary_title: str, primary: QWidget, details: FoldableDetails):
+        super().__init__()
+        bar = QFrame()
+        bar.setObjectName("segBar")
+        row = QHBoxLayout(bar)
+        row.setContentsMargins(4, 2, 4, 2)
+        row.setSpacing(2)
+        self.first = QPushButton(primary_title)
+        fit_tab(self.first)
+        self.first.setChecked(True)
+        details.marks_content = True
+        details.summary.setParent(details)       # the summary is only a tooltip here; keep it owned and unseen
+        details.summary.hide()
+        details.refresh()
+        group = QButtonGroup(bar)
+        for button in (self.first, details.toggle):
+            button.setObjectName("tab")
+            button.setCheckable(True)
+            group.addButton(button)
+            row.addWidget(button)
+        self.first.setChecked(True)
+        self.details = details
+        self.addWidget(primary)
+        self.addWidget(details)
+        self.first.toggled.connect(lambda on: self.setCurrentIndex(0 if on else 1))
+        head.addWidget(bar)
+        head.addStretch(1)
+
+    def show_details(self, on: bool) -> None:
+        (self.details.toggle if on else self.first).setChecked(True)
+
+
+class InvoiceCounters(QWidget):
+    """Item and piece counts of an invoice, the same two chips on the sale and purchase screens."""
+
+    def __init__(self):
+        super().__init__()
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(6)
+        self.items = QLabel()
+        self.pieces = QLabel()
+        for label, tip in ((self.items, "عدد الأصناف في الفاتورة"), (self.pieces, "عدد القطع في الفاتورة")):
+            label.setObjectName("chip")
+            label.setToolTip(tip)
+            row.addWidget(label)
+        self.set_counts(0, 0)
+
+    def set_counts(self, items: int, pieces: int) -> None:
+        self.items.setText(f"{ltr(str(items))} {'صنف' if items == 1 else 'أصناف'}")
+        self.pieces.setText(f"{ltr(str(pieces))} {'قطعة' if pieces == 1 else 'قطع'}")
 
 
 class PartyInfoStrip(QFrame):
-    """Shared selected-party status and folded-detail controls."""
-    def __init__(self, details):
+    """Shared selected-party status with the invoice counters at its end."""
+    def __init__(self, counters: InvoiceCounters):
         super().__init__()
         self.setObjectName("infoStrip")
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(12, 8, 12, 8)
+        layout.setContentsMargins(12, 6, 12, 6)
         layout.setSpacing(8)
         self.kind = QLabel()
         self.stats = muted("")
@@ -339,8 +415,7 @@ class PartyInfoStrip(QFrame):
         layout.addWidget(self.kind)
         layout.addWidget(self.stats)
         layout.addStretch(1)
-        layout.addWidget(details.summary)
-        layout.addWidget(details.toggle)
+        layout.addWidget(counters)
 
     def set_info(self, status, *, registered=False, mobile="", description=""):
         self.kind.setText(status)
@@ -412,8 +487,7 @@ class _NewSupplierDialog(QuickPartyDialog):
                                                    address=self.addr_edit.text().strip(),
                                                    notes=self.notes_edit.text().strip(),
                                                    tax_id=self.tax_id.text().strip(),
-                                                   vat_status=self.vat_fields.values()[0],
-                                                   vat_prices_inclusive=self.vat_fields.values()[1]),
+                                                   **self.vat_fields.values()),
                                 **self.wa.save_options())
 
 

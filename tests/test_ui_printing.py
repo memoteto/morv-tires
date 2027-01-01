@@ -325,8 +325,29 @@ class SaleDocumentTest(unittest.TestCase):
                 body, _, body_h = print_doc._page_documents(_shop(), doc, shape, width, height)
                 self.assertEqual(body.pageCount(), pages)
                 self.assertLessEqual(footer.size().height() + 2, height - body_h)
-                self.assertIn(f"{index + 1} / {pages}", footer.toPlainText())
+                self.assertIn(f"صفحة {index + 1} من {pages}", footer.toPlainText())
                 self.assertFalse(print_doc.preview_image(_shop(), doc, shape, page_index=index).isNull())
+
+    def test_every_page_of_a_long_invoice_carries_the_number_page_count_and_column_headings(self):
+        from unittest.mock import patch
+        from morv.infra.sale_view import SaleLineView
+        from morv.ui import print_doc
+        from morv.ui.printing import sale_document
+        shape = print_doc.SHAPES["a4"]
+        rows = tuple(SaleLineView(n, f"خدمة رقم {n}", 1, 10000, 0, 0, 10000) for n in range(1, 91))
+        long_doc = sale_document(_sale(lines=rows, subtotal=900000, total=900000), _shop())
+        short_doc = sale_document(_sale(), _shop())
+        pages = print_doc.preview_page_count(_shop(), long_doc, shape)
+        self.assertGreater(pages, 1)
+        self.assertIn("<thead>", print_doc._lines_table(long_doc, shape))
+        with patch.object(print_doc, "_page_number_document",
+                          wraps=print_doc._page_number_document) as numbering:
+            for index in range(pages):
+                print_doc.preview_image(_shop(), long_doc, shape, page_index=index)
+            self.assertGreaterEqual(numbering.call_count, pages)
+            numbering.reset_mock()
+            print_doc.preview_image(_shop(), short_doc, shape)
+            numbering.assert_not_called()
 
     def test_the_page_carries_the_customer_the_vehicle_and_how_it_was_paid(self):
         from morv.ui.printing import sale_document
@@ -336,7 +357,7 @@ class SaleDocumentTest(unittest.TestCase):
         self.assertIn(("العميل", "أحمد محمود"), doc.info)
         self.assertIn(("المركبة", "ق س ط 4826"), doc.info)
         self.assertIn(("طريقة الدفع", "نقدي"), doc.info)
-        self.assertEqual([], doc.payment_details)
+        self.assertEqual([("المبلغ المسدد", "37,500.00"), ("المتبقي عند الفاتورة", "0.00")], doc.payment_details)
         self.assertNotIn("نقدي", dict(doc.info))
         self.assertEqual(2, len(doc.lines))
         self.assertEqual("إطار ميشلان", doc.lines[0].name)
@@ -349,6 +370,17 @@ class SaleDocumentTest(unittest.TestCase):
         cut = sale_document(_sale(invoice_discount=250000, total=3500000), _shop())
         self.assertEqual(["الإجمالي", "الخصم", "الصافي"], [label for label, _v in cut.totals])
         self.assertIn("2,500.00", dict(cut.totals)["الخصم"])
+
+    def test_untaxed_lines_add_up_to_the_total_before_the_discount_row(self):
+        from morv.infra.sale_view import SaleLineView
+        from morv.ui.printing import sale_document
+        lines = (SaleLineView(1, "إطار", 2, 50000, 5000, 10000, 85000),
+                 SaleLineView(2, "بطارية", 1, 40000, 0, 0, 40000))
+        doc = sale_document(_sale(lines=lines, subtotal=140000, line_discount=5000,
+                                  invoice_discount=10000, total=125000), _shop())
+        self.assertEqual([100000, 40000], [line.total for line in doc.lines])
+        self.assertEqual(140000, sum(line.total for line in doc.lines))
+        self.assertEqual(["الإجمالي", "الخصم", "الصافي"], [label for label, _v in doc.totals])
 
     def test_what_came_back_is_taken_off_the_net(self):
         from morv.ui.printing import sale_document
@@ -399,7 +431,7 @@ class SaleDocumentTest(unittest.TestCase):
             self.assertIn(pair, doc.info)
         self.assertEqual("2026-11-23 08:00", doc.date)
         self.assertNotIn("وقت التسجيل", dict(doc.info))
-        self.assertEqual([], doc.payment_details)
+        self.assertEqual([("المبلغ المسدد", "37,500.00"), ("المتبقي عند الفاتورة", "0.00")], doc.payment_details)
         self.assertEqual(doc.remarks, sale.notes)
 
     def test_payment_details_follow_total_on_all_paper_shapes(self):
@@ -414,6 +446,7 @@ class SaleDocumentTest(unittest.TestCase):
         shop.phone2 = "01222222222"
         doc = sale_document(sale, shop)
         self.assertEqual(doc.payment_details, [
+            ("المبلغ المسدد", "37,500.00"), ("المتبقي عند الفاتورة", "0.00"),
             ("نقدي", "10,000.00"), ("المستلم نقدًا", "11,000.00"),
             ("الباقي للعميل", "1,000.00"), ("بطاقة", "27,500.00"),
             ("مرجع بطاقة", "REF-123"),
@@ -444,14 +477,15 @@ class SaleDocumentTest(unittest.TestCase):
                                    payments=(("cash", 3750000, 3800000, None),)), _shop())
         self.assertNotIn("الموبايل", dict(cash.info))
         self.assertEqual(cash.payment_details, [
+            ("المبلغ المسدد", "37,500.00"), ("المتبقي عند الفاتورة", "0.00"),
             ("المستلم نقدًا", "38,000.00"), ("الباقي للعميل", "500.00"),
         ])
         exact = sale_document(_sale(), _shop())
-        self.assertEqual([], exact.payment_details)
+        self.assertEqual([("المبلغ المسدد", "37,500.00"), ("المتبقي عند الفاتورة", "0.00")], exact.payment_details)
         backdated = sale_document(_sale(recorded_at="2026-11-28 08:00:00"), _shop())
         self.assertEqual("2026-11-23", backdated.date)
         returned = sale_document(_sale(returned=380000), _shop())
-        self.assertEqual([("نقدي", "37,500.00")], returned.payment_details)
+        self.assertEqual([("المبلغ المسدد", "37,500.00"), ("المتبقي عند الفاتورة", "0.00"), ("نقدي", "37,500.00")], returned.payment_details)
 
 
     def test_print_preview_fits_single_sheet_and_can_zoom(self):
@@ -868,6 +902,26 @@ class SaleDocumentTest(unittest.TestCase):
             with self.assertRaises(printing.PrintError) as caught:
                 printing.send(_shop(), printing.sale_document(_sale(), _shop()))
         self.assertIn("لا توجد طابعة", str(caught.exception))
+
+    def test_a_print_job_that_cannot_start_is_not_reported_as_printed(self):
+        from unittest import mock
+        from PySide6.QtPrintSupport import QPrinter
+        from morv.ui import printing
+        from tests.qt_app import own_widget
+
+        def broken_printer(_shop=None):
+            printer = QPrinter(QPrinter.PrinterMode.HighResolution)
+            printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+            printer.setOutputFileName("/nonexistent-folder/job.pdf")
+            return printer
+
+        doc = printing.sale_document(_sale(), _shop())
+        with mock.patch.object(printing, "printer_for", broken_printer):
+            with self.assertRaises(printing.PrintError):
+                printing.send(_shop(), doc)
+            preview = own_widget(self, printing.PrintPreview(None, _shop(), doc))
+            preview._print()
+        self.assertFalse(preview.printed)
 
 
 def _shop_with(paper: str):

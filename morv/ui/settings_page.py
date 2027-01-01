@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
                                QVBoxLayout, QWidget)
 
 from morv.core import security
+from morv.core.money import MoneyError, fmt, parse_money
 from morv.core.text import ltr
 from morv.infra import backup, settings, users, vault
 from morv.ui import theme, tokens
@@ -281,7 +282,7 @@ class AppearanceTab(QWidget):
         self.size = QComboBox()
         for size in theme.FONT_SIZES:
             self.size.addItem(ltr(str(size)), size)
-        saved_size = int(settings.get(session.con, "ui.font_size", str(theme.DEFAULT_SIZE)))
+        saved_size = theme.saved_font_size(settings.get(session.con, "ui.font_size"))
         self.size.setCurrentIndex(list(theme.FONT_SIZES).index(saved_size))
         inner.addWidget(field("نوع الخط", self.family))
         inner.addWidget(field("حجم الخط", self.size))
@@ -381,9 +382,13 @@ class UsersTab(QWidget):
         self.discount_cap = QSpinBox()
         self.discount_cap.setRange(0, 100)
         self.discount_cap.valueChanged.connect(lambda _v: self._perm_changed("sales.discount", self.checks["sales.discount"].isChecked()))
+        self.trade_in_cap = ltr_edit("0 = للمدير فقط")
+        self.trade_in_cap.editingFinished.connect(lambda: self._perm_changed(
+            "sales.trade_in", self.checks["sales.trade_in"].isChecked()))
         inner.addWidget(AdaptiveFields([
             field("الدور", self.role),
             field("الحد الأقصى للخصم (٪)", self.discount_cap),
+            field("الحد الأقصى لتقييم القديم في الفاتورة (ج.م)", self.trade_in_cap),
         ]))
         heading = QLabel("الصلاحيات")
         heading.setObjectName("cardTitle")
@@ -464,7 +469,9 @@ class UsersTab(QWidget):
                                            else QSpinBox.ButtonSymbols.UpDownArrows)
         self.discount_cap.setSpecialValueText("غير محدود" if u.is_manager else "")
         self.discount_cap.setValue(users.configured_permission_limit(self.session.con, u, "sales.discount") or 0)
-        self.discount_cap.setEnabled(editable and not u.is_manager)
+        cap = users.configured_permission_limit(self.session.con, u, "sales.trade_in")
+        self.trade_in_cap.setText("غير محدود" if u.is_manager else fmt(cap) if cap else "")
+        self._sync_caps()
         self.active_btn.setText("إيقاف الحساب" if u.active else "تفعيل الحساب")
         self.active_btn.setEnabled(editable and u.id != self.session.user.id)
         self.notice.show_message("")
@@ -489,15 +496,33 @@ class UsersTab(QWidget):
     def _perm_changed(self, key: str, on: bool) -> None:
         if self._loading or not self.current or self.current.is_manager:
             return
-        limit = self.discount_cap.value() if key == "sales.discount" else None
         try:
+            # A right that carries a cap always sends its current cap, so toggling never resets it.
+            limit = {"sales.discount": lambda: self.discount_cap.value(),
+                     "sales.trade_in": self._trade_in_cap_value}.get(key, lambda: None)()
             users.set_permission(self.session.con, self.session.user, self.current.id, key, on, limit)
-        except users.AuthError as e:
+        except (users.AuthError, MoneyError) as e:
             self.reload(self.current.id)
             self.notice.show_message(str(e))
             return
         if self.current.id == self.session.user.id:
             self.reload(self.current.id)
+        else:
+            self._sync_caps()
+
+    def _sync_caps(self) -> None:
+        """Grey a cap while its right is off; the stored cap stays shown and grants nothing."""
+        usable = bool(self.current) and self.session.can("users.manage") and not self.current.is_manager
+        for key, edit in (("sales.discount", self.discount_cap), ("sales.trade_in", self.trade_in_cap)):
+            edit.setEnabled(usable and self.checks[key].isChecked())
+
+    def _trade_in_cap_value(self) -> int:
+        """Return the typed old-goods cap in piasters; empty means zero (manager only)."""
+        text = self.trade_in_cap.text().strip()
+        cap = parse_money(text) if text else 0
+        if cap < 0:
+            raise MoneyError("الحد لا يكون سالبًا")
+        return cap
 
     def new_user(self) -> None:
         if not self.session.can("users.manage"):
@@ -922,8 +947,7 @@ class BackupTab(QWidget):
                 return
         if not self._allow_sensitive():
             return
-        settings.put(self.session.con, "backup.usb_dir", folder)
-        users.audit(self.session.con, self.session.user, "settings.usb", None, None, folder)
+        backup.set_usb_dir(self.session.con, self.session.user, folder)
         self.notice.show_message("تم حفظ مجلد الفلاشة" + (" (على نفس القرص — مؤقتًا)" if folder and backup.same_drive_as_data(folder) else ""), "success")
         self.refresh()
         self.usb_dialog.accept()
@@ -937,11 +961,10 @@ class BackupTab(QWidget):
         if not self._allow_sensitive():
             return
         try:
-            backup.change_backup_password(self.session.con, dlg.secret, dlg.new_secret)
+            backup.change_backup_password(self.session.con, dlg.secret, dlg.new_secret, by=self.session.user)
         except (vault.VaultError, backup.BackupError) as e:
             info(self, "خطأ", str(e), error=True)
             return
-        users.audit(self.session.con, self.session.user, "backup.password")
         self.notice.show_message("تم تغيير كلمة مرور النسخ. النسخ الجديدة تُفتح بها، والقديمة بالقديمة أو بمفتاح الاسترداد.", "success")
 
     def new_recovery_key(self) -> None:
@@ -954,11 +977,10 @@ class BackupTab(QWidget):
             return
         key = security.new_recovery_key()
         try:
-            backup.regenerate_recovery_key(self.session.con, dlg.secret, key)
+            backup.regenerate_recovery_key(self.session.con, dlg.secret, key, by=self.session.user)
         except (vault.VaultError, backup.BackupError) as e:
             info(self, "خطأ", str(e), error=True)
             return
-        users.audit(self.session.con, self.session.user, "backup.recovery_key")
         ShowKeyDialog(key, self).exec()
         self.notice.show_message("أُنشئ مفتاح استرداد جديد. المفتاح القديم يفتح النسخ القديمة فقط.", "success")
 
@@ -971,11 +993,10 @@ class BackupTab(QWidget):
         if self.session.readonly:
             return
         try:
-            backup.relink_device(self.session.con, dlg.secret)
+            backup.relink_device(self.session.con, dlg.secret, by=self.session.user)
         except (vault.VaultError, backup.BackupError) as e:
             info(self, "خطأ", str(e), error=True)
             return
-        users.audit(self.session.con, self.session.user, "backup.relink")
         self.notice.show_message("أُعيد ربط الجهاز، وعاد النسخ التلقائي يعمل", "success")
         self.refresh()
 

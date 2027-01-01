@@ -197,6 +197,14 @@ class PartialModificationMigrationTest(unittest.TestCase):
             con.execute("CREATE VIEW active_interest_recognitions AS SELECT * FROM interest_recognitions")
             # Same for the spread interest tax: current collection code reads installment_rows.tax (0044)
             con.execute("ALTER TABLE installment_rows ADD COLUMN tax INTEGER NOT NULL DEFAULT 0")
+            # And the instalment event views of 0082: before any reversal exists they equal the plain tables
+            con.execute("CREATE VIEW installment_line_events AS SELECT l.row_id AS row_id, l.payment_id AS payment_id, "
+                        "p.contract_id AS contract_id, p.payment_date AS event_date, p.method AS method, "
+                        "l.amount AS amount FROM installment_payment_lines l "
+                        "JOIN installment_payments p ON p.id = l.payment_id")
+            con.execute("CREATE VIEW installment_payment_events AS SELECT p.id AS payment_id, "
+                        "p.contract_id AS contract_id, p.payment_date AS event_date, p.method AS method, "
+                        "p.amount AS amount FROM installment_payments p")
             interest_recognition.recognise_month(
                 con, manager, contract_id=contract.id, period="2025-07",
                 entry_date="2025-08-01",

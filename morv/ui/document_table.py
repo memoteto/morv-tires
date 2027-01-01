@@ -283,7 +283,7 @@ class DocumentTableDialog(Modal):
         self.clear_btn.setEnabled(any(self.model.quantities))
 
     def add_document_table(self, model, delegate, *, stretch_column, select_all=None,
-                           column_weights=None, compact_columns=(), empty_text=""):
+                           column_weights=None, compact_columns=(), empty_text="", multiline_rows=False):
         view = DocumentTableView(empty_text) if empty_text else QTableView()
         view.setModel(model)
         if select_all is not None:
@@ -306,7 +306,7 @@ class DocumentTableDialog(Modal):
             compact = dict(compact_columns)
             if select_all is not None:
                 compact[0] = view.horizontalHeader().preferred_width
-            view.columns = AdaptiveTableColumns(view, column_weights, {}, multiline_rows=False,
+            view.columns = AdaptiveTableColumns(view, column_weights, {}, multiline_rows=multiline_rows,
                                                 compact_columns=compact)
             for signal in (model.rowsInserted, model.rowsRemoved, model.modelReset):
                 signal.connect(view.columns.schedule)
@@ -656,6 +656,10 @@ class HistoryDialog(DocumentTableDialog):
         self._loading = False
         self._reload_pending = None
         self.set_records([])
+
+    def reverse_selected(self) -> None:
+        """Read-only histories never enable the button; a history with reversible records overrides this."""
+        raise NotImplementedError
 
     def _apply_screen_limits(self, screen):
         center = self.frameGeometry().center() if self.isVisible() else None

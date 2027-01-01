@@ -3,7 +3,8 @@ from PySide6.QtWidgets import QDialog, QGridLayout, QLabel, QPushButton, QWidget
 
 from morv.core.money import fmt
 from morv.core.text import ltr
-from morv.infra import cash_closing, internal_documents, safe_count, shared_documents, treasury, treasury_view
+from morv.infra import cash_closing, expense_reclassification, internal_documents, reports, safe_count, shared_documents, treasury, treasury_view
+from morv.ui.expense_reclassification_dialog import ExpenseReclassifyDialog, ExpenseReclassifyReverseDialog
 from morv.ui.listpage import ListPage
 from morv.ui.notifications import notify
 from morv.ui.reconciliation_dialogs import ReconciliationDialog
@@ -11,8 +12,9 @@ from morv.ui.treasury_dialogs import CloseDialog, MovementDialog, ReverseDialog,
 from morv.ui.widgets import danger_button, info as show_info, kpi_tile, muted
 
 ACCOUNT_NAMES = {"1110": "الصندوق", "1130": "الخزنة", "1210": "بنك التحويلات", "1220": "بنك البطاقات", "1230": "المحافظ الإلكترونية"}
-SOURCE_LABELS = {"sale": "فاتورة بيع", "sale_return": "مرتجع بيع", "purchase_invoice": "فاتورة شراء",
-                 "installment_payment": "تحصيل قسط", "customer_receipt": "سند قبض عميل", "installment_contract": "عقد تقسيط",
+SOURCE_LABELS = {**reports.SOURCE_TEXT, "sale": "فاتورة بيع", "sale_return": "مرتجع بيع", "purchase_invoice": "فاتورة شراء",
+                 "installment_payment": "تحصيل قسط", "installment_payment_reversal": "عكس تحصيل قسط",
+                 "old_goods_sale_reversal": "عكس بيع قديم", "customer_receipt": "سند قبض عميل", "installment_contract": "عقد تقسيط",
                  "treasury_movement": "حركة خزينة", "cash_closing": "فرق إقفال الصندوق", "safe_count": "فرق جرد الخزنة",
                  "personal_funding": "مستحقات مسؤول"}
 
@@ -84,7 +86,8 @@ class TreasuryPage(ListPage):
             self._balance_values[key] = value
             grid.addWidget(box, 0, i)
         if self.session.can("treasury.close"):
-            self.close_note = muted("")
+            # Two Arabic lines from the start: a note that grows late squeezes the tiles above it
+            self.close_note = muted("لم يُقفل الصندوق بعد\nلم تُجرد الخزنة بعد")
             grid.addWidget(self.close_note, 1, 0, 1, len(tiles))
         return grid_host
 
@@ -173,7 +176,7 @@ class TreasuryPage(ListPage):
         if self.close_note is not None:
             last = rows.closing
             text = f"آخر إقفال {ltr(last[2])} · {ltr(last[3])}" if last else "لم يُقفل الصندوق بعد"
-            text += f" · {rows.unclosed} يوم بلا إقفال" if rows.unclosed else ""
+            text += f" · أيام بلا إقفال: {ltr(str(rows.unclosed))}" if rows.unclosed else ""
             safe = f"آخر جرد للخزنة {ltr(rows.safe[2])}" if rows.safe else "لم تُجرد الخزنة بعد"
             self.close_note.setText(text + "\n" + safe)
 
@@ -219,10 +222,49 @@ class TreasuryPage(ListPage):
         elif info and self.session.can_read("treasury.view"):
             self.record_feature_action("treasury.internal_voucher.document", "مستند الحركة",
                                        lambda: self._open_internal_voucher(row_id, entry.source_id), "fa6-eye")
-        if info and info[1] != "reversal" and info[4] is None and self.can_edit():
+        offer = self._reclassification_section(entry.source_id) if info and info[1] == "expense" else None
+        if offer == "reverse":
+            self.record_feature_action("treasury.expense.reclassify.reverse", "عكس إعادة التصنيف",
+                                       lambda: self._reclassify(entry.source_id, row_id, True), "fa6-clock-rotate-left")
+        elif offer == "reclassify":
+            self.record_feature_action("treasury.expense.reclassify", "إعادة تصنيف المصروف",
+                                       lambda: self._reclassify(entry.source_id, row_id, False), "fa6-pen")
+        moved = bool(info) and info[1] == "expense" and any(
+            h[2] == "reclassification" and not h[8] for h in expense_reclassification.history(self.session.con, entry.source_id))
+        if info and info[1] != "reversal" and info[4] is None and self.can_edit() and not moved:
             reverse = danger_button("عكس الحركة")
             reverse.clicked.connect(lambda: self._reverse(entry.source_id, row_id))
             self.actions(reverse)
+
+    def can_reclassify(self) -> bool:
+        from morv.infra import users
+        return (self.session.can("treasury.manage") and self.session.can(expense_reclassification.PERMISSION)
+                and users.is_active_manager(self.session.con, self.session.user))
+
+    def _reclassification_section(self, movement_id: int) -> str | None:
+        """Shows the history of an expense's reclassifications; returns the action to offer, if any."""
+        con = self.session.con
+        past = expense_reclassification.history(con, movement_id)
+        if past:
+            self.summary_section("إعادة تصنيف المصروف", "alert")
+            if any(h[2] == "reclassification" and not h[8] for h in past):
+                self.summary_details([("عكس الحركة الأصلية", "غير متاح قبل عكس إعادة التصنيف الفعّالة")])
+            names = dict(treasury_view.account_names(con, [c for h in past for c in (h[3], h[4])]))
+            self.summary_table(
+                ["المستند", "من", "إلى", "التاريخ", "الحالة"],
+                [(ltr(h[1]), f"{ltr(h[3])} {names.get(h[3], '')}", f"{ltr(h[4])} {names.get(h[4], '')}", ltr(h[6]),
+                  "عكس" if h[2] == "reversal" else ("معكوس" if h[8] else "فعّال")) for h in past])
+        if not self.can_reclassify():
+            return None
+        if any(h[2] == "reclassification" and not h[8] for h in past):
+            return "reverse"
+        return "reclassify" if expense_reclassification.refusal(con, movement_id) is None else None
+
+    def _reclassify(self, movement_id: int, row_id: int, reverse: bool) -> None:
+        dialog = (ExpenseReclassifyReverseDialog if reverse else ExpenseReclassifyDialog)(self.session, movement_id, self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.reload(row_id)
+            notify(self, "تم عكس إعادة تصنيف المصروف" if reverse else "تمت إعادة تصنيف المصروف بنجاح")
 
     def _open_internal_voucher(self, row_id, movement_id):
         from morv.infra import shop

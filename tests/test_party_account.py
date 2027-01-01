@@ -101,6 +101,46 @@ class PartyAccountTest(unittest.TestCase):
                          "نوع الحساب")
         self.assertEqual(tuple(con.iterdump()), before)
 
+    def test_installment_entry_without_a_document_is_shown_as_a_diagnostic_and_attributed_to_no_one(self):
+        from morv.infra import ledger
+        from morv.infra.db.connection import transaction
+        con = self.con
+        before = party_ledger.page(con, self.admin, "customer", self.customer, mode="1320")
+        self.assertEqual(before.diagnostics, ())
+        with transaction(con):
+            entry = ledger.post_entry(con, self.admin, self.day, "manual", 901, "قيد يدوي وهمي",
+                                      [("1320", 25000, 0), ("4130", 0, 25000)])
+        snapshot = tuple(con.iterdump())
+        view = party_ledger.page(con, self.admin, "customer", self.customer, mode="1320")
+        self.assertEqual(view.diagnostics, ((entry, self.day, 25000, 0),))
+        self.assertEqual((view.period, view.rows), (before.period, before.rows))
+        self.assertEqual(party_account.page(con, self.admin, "customer", self.customer).metrics[1],
+                         before.account.metrics[1])
+        self.assertEqual(party_ledger.report(con, self.admin, "customer", self.customer, mode="1320").rows[-1][1][-1],
+                         before.period.closing)
+        for mode in ("all", "1310", "2340"):
+            self.assertEqual(party_ledger.page(con, self.admin, "customer", self.customer, mode=mode).diagnostics, ())
+        self.assertEqual(tuple(con.iterdump()), snapshot)
+
+    def test_the_unattributed_installment_entry_reaches_only_those_who_may_read_the_1320_statement(self):
+        from morv.infra import ledger
+        from morv.infra.db.connection import transaction
+        con = self.con
+        with transaction(con):
+            ledger.post_entry(con, self.admin, self.day, "manual", 902, "قيد يدوي وهمي",
+                              [("1320", 25000, 0), ("4130", 0, 25000)])
+        cashier = users.create_user(con, self.admin, "diag_cashier", "Cashier", "Cashier12345", "cashier")
+        for mode in ("1320", "all"):
+            with self.subTest(mode=mode):
+                try:
+                    seen = party_ledger.page(con, cashier, "customer", self.customer, mode=mode).diagnostics
+                except ValueError:
+                    seen = ()
+                self.assertEqual(seen, ())
+        users.set_permission(con, self.admin, cashier.id, "installments.manage", True)
+        self.assertEqual(len(party_ledger.page(con, cashier, "customer", self.customer, mode="1320").diagnostics), 1)
+        self.assertEqual(len(party_ledger.page(con, self.admin, "customer", self.customer, mode="1320").diagnostics), 1)
+
     def test_reversal_and_party_identity(self):
         con = self.con
         receipt = con.execute("SELECT id FROM customer_receipts").fetchone()[0]

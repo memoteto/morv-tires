@@ -31,7 +31,7 @@ class DefectivePage(ListPage):
         ("الصنف", lambda r: r[1]),
         ("DOT", lambda r: ltr(r[3]) if r[3] else "—"),
         ("الكمية", lambda r: ltr(str(r[4]))),
-        ("القيمة الدفترية", lambda r: ltr(fmt(r[5]))),
+        ("القيمة الدفترية", lambda r: ltr(fmt(r[5])) if r[5] is not None else "—"),
         ("الحالة", lambda r: defective_view.STATUS_TEXT[r[6]]),
         ("تاريخ الدخول", lambda r: ltr(r[7])),
         ("المستند الأصلي", lambda r: ltr(r[8])),
@@ -61,12 +61,18 @@ class DefectivePage(ListPage):
                                            "history")]
 
     def fetch(self, con, query, filter_key, offset):
-        return defective_view.rows(con, query, filter_key, offset=offset)
+        rows = defective_view.rows(con, query, filter_key, offset=offset)
+        if self.session.can_see_cost(con):
+            return rows
+        return [r[:5] + (None,) + r[6:] for r in rows]
 
     def on_loaded(self, rows: list) -> None:
         totals = defective_view.totals(self.session.con)
         for key, label in self._cards.items():
-            label.setText(ltr(fmt(totals[key])) if key == "value" else ltr(str(totals[key])))
+            if key == "value":
+                label.setText(ltr(fmt(totals[key])) if self.session.can_see_cost() else "—")
+            else:
+                label.setText(ltr(str(totals[key])))
 
     def total(self) -> str:
         return ""
@@ -84,12 +90,14 @@ class DefectivePage(ListPage):
         status = defective_view.STATUS_TEXT[info["status"]]
         self.heading(info["item"], f"{ltr(info['code'])} · {status}")
         self.summary_section("بيانات القطعة", "tire")
-        self.summary_details([
-            ("DOT الأصلي", ltr(info["dot"]) if info["dot"] else "—"), ("الحالة", status),
-            ("الكمية المتبقية", ltr(str(info["qty_left"]))), ("القيمة الدفترية", ltr(fmt(info["carried"]))),
-            ("التكلفة التاريخية للكمية الداخلة", ltr(fmt(info["hist_in"]))),
-            ("الكمية الداخلة", ltr(str(info["qty_in"]))), ("تاريخ الدخول", ltr(info["received"])),
-            ("المستند الأصلي", ltr(info["reference"])), ("المورد", info["supplier"] or "—")])
+        details = [("DOT الأصلي", ltr(info["dot"]) if info["dot"] else "—"), ("الحالة", status),
+                   ("الكمية المتبقية", ltr(str(info["qty_left"])))]
+        if self.session.can_see_cost():
+            details += [("القيمة الدفترية", ltr(fmt(info["carried"]))),
+                        ("التكلفة التاريخية للكمية الداخلة", ltr(fmt(info["hist_in"])))]
+        details += [("الكمية الداخلة", ltr(str(info["qty_in"]))), ("تاريخ الدخول", ltr(info["received"])),
+                    ("المستند الأصلي", ltr(info["reference"])), ("المورد", info["supplier"] or "—")]
+        self.summary_details(details)
         self.record_feature_actions(self.allowed_actions(row_id, info), compact=True, spaced_icons=True)
 
     def allowed_actions(self, row_id: int, info: dict) -> list:
