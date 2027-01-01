@@ -6,7 +6,7 @@ import unittest
 from datetime import date
 from pathlib import Path
 
-from morv.core.old_goods import TradeIn
+from morv.core.old_goods import TradeIn, deal_breakeven
 from morv.core.sales_rules import Payment
 from morv.infra import items, old_goods, purchasing, reports, sale_returns, sales, tax_settings, tradein_report, users
 from morv.infra.db.bootstrap import open_main_db
@@ -77,7 +77,7 @@ class TradeinReportTest(unittest.TestCase):
         self.assertEqual(r.remaining_value, 2000)          # untouched, still the full received value
         self.assertEqual(r.realized_old_profit, 0)
         self.assertEqual(r.deal_profit, 1000)              # new profit alone; received value adds nothing
-        self.assertIsNone(r.compensation_needed)           # a loss has not even been asked about yet: no loss
+        self.assertIsNone(r.compensation_before_tax)           # a loss has not even been asked about yet: no loss
 
     def test_realized_profit_and_remaining_value_after_a_partial_resale(self):
         sale = self.sell(price=7000, value=2000)
@@ -86,26 +86,26 @@ class TradeinReportTest(unittest.TestCase):
         self.assertEqual(r.remaining_value, 0)             # the only unit received is now gone
         self.assertEqual(r.realized_old_profit, 1800 - 2000)
         self.assertEqual(r.deal_profit, 1000 + (1800 - 2000))
-        self.assertIsNone(r.compensation_needed)           # nothing left in stock: no figure is shown at all
+        self.assertIsNone(r.compensation_before_tax)           # nothing left in stock: no figure is shown at all
 
     def test_compensation_is_the_breakeven_sale_price_only_while_stock_remains(self):
         sale = self.sell(price=5500, value=2000)           # new item alone already a 500 loss (cost 6,000)
         r = self.row(sale.id)
         self.assertEqual(r.new_profit, -500)
         self.assertEqual(r.remaining_value, 2000)
-        self.assertEqual(r.compensation_needed, 2000 + 500)  # book value plus the open loss: the price to break even
+        self.assertEqual(r.compensation_before_tax, 2000 + 500)  # book value plus the open loss: the price to break even
         self.resell(self.trade_in_id(sale.id), 2500)        # sells for exactly that price: breakeven reached
         r = self.row(sale.id)
         self.assertEqual(r.remaining_value, 0)
         self.assertEqual(r.deal_profit, 0)
-        self.assertIsNone(r.compensation_needed)             # nothing left, whatever the outcome
+        self.assertIsNone(r.compensation_before_tax)             # nothing left, whatever the outcome
 
     def test_a_resale_above_book_value_can_still_fall_short_the_gap_is_shown_as_a_fact(self):
         sale = self.sell(price=4000, value=2000)            # new item alone a 2,000 loss
         self.resell(self.trade_in_id(sale.id), 2400)         # sold above its 2,000 book value, still not enough
         r = self.row(sale.id)
         self.assertEqual(r.deal_profit, (4000 - 6000) + (2400 - 2000))
-        self.assertIsNone(r.compensation_needed)             # nothing left in stock to size a gap against
+        self.assertIsNone(r.compensation_before_tax)             # nothing left in stock to size a gap against
 
     def test_old_goods_sale_reversal_undoes_its_realized_profit_and_restores_remaining_value(self):
         sale = self.sell(price=7000, value=2000)
@@ -291,6 +291,64 @@ class TradeinReportTest(unittest.TestCase):
             return_date=max(today, "2026-11-30"), old_goods_handling="item")
         r = self.row(sale.id, end=max(today, "2026-11-30"))
         self.assertEqual(r.remaining_value, 0)               # handed back physically, as of its own return date
+
+    def test_breakeven_price_is_shown_before_and_including_tax(self):
+        tax_settings.save(self.con, self.admin, tax_settings.TaxSettings(enabled=True, rate_bp=1400), "تفعيل")
+        self.n += 1
+        sale = sales.post_sale(
+            self.con, self.admin, request_key=f"sale-key-{self.n:04d}", customer_id=None, sale_date="2026-11-10",
+            lines=[SaleLineIn(self.acc, 1, 5500)], payments=[Payment("cash", 4270, received=4270)],
+            trade_ins=[TradeIn("battery", "بطارية قديمة", 1, 2000)], prices_tax_inclusive=False)
+        r = self.row(sale.id)
+        self.assertEqual(r.compensation_before_tax, 2500)
+        self.assertEqual(r.compensation_with_tax, 2500 + round(2500 * 0.14))  # VAT added on top, not a judgment
+        table = reports.build(self.con, "tradein_profitability", "2026-11-01", "2026-11-30")
+        self.assertEqual(table.headers[-2], "التعادل قبل الضريبة")
+        self.assertEqual(table.headers[-1], "التعادل شامل الضريبة")
+        line = next(cells for kind, cells in table.rows if kind == "line")
+        self.assertEqual(line[-2], r.compensation_before_tax)
+        self.assertEqual(line[-1], r.compensation_with_tax)
+
+    def test_tax_inclusive_breakeven_column_is_hidden_while_tax_is_disabled(self):
+        self.sell(price=5500, value=2000)
+        table = reports.build(self.con, "tradein_profitability", "2026-11-01", "2026-11-30")
+        self.assertEqual(table.headers[-1], "التعادل قبل الضريبة")
+        self.assertNotIn("التعادل شامل الضريبة", table.headers)
+
+    def test_breakeven_price_still_shows_when_physical_quantity_remains_despite_a_zero_book_value(self):
+        """Not reachable through old_goods.sell's own cost split today (the DB itself requires every trade-in's
+        own value to be positive, and a unit's share of it can never round down to zero while it alone remains
+        unsold) - so this exercises the central pure rule directly rather than through the database, to prove
+        the gate really is on physical quantity, not book value: hiding the price here would hide a real
+        recovery opportunity if a zero book value for a still-held unit ever arose some other way."""
+        before_tax, with_tax = deal_breakeven(
+            remaining_value=0, remaining_qty=1, new_profit=-500, realized_old_profit=0, rate_bp=1400)
+        self.assertEqual(before_tax, 0 + 500)                # its (zero) book value plus the open loss
+        self.assertEqual(with_tax, 500 + round(500 * 0.14))  # still computed; reports.py hides it when tax is off
+
+    def test_net_collected_is_paid_minus_returns_refund_value_handling_refunds_the_whole_invoice(self):
+        self.fund(10000)
+        kept = self.sell(price=7000, value=2000)             # paid 5,000 cash; trade-in covers the other 2,000
+        r = self.row(kept.id)
+        self.assertEqual(r.cash_paid, 5000)
+        self.assertEqual(r.net_collected, 5000)              # nothing returned yet
+        sale_returns.post_return(self.con, self.admin, request_key="ret-nc-0001", sale_id=kept.id,
+                                 lines=[ReturnLineIn(self.line_id(kept.id), 1, "sound")], reason="إرجاع",
+                                 return_date="2026-11-12", old_goods_handling="value")
+        r = self.row(kept.id)
+        # "value" handling refunds the full 7,000 in cash (the shop keeps the old item instead of cash for its
+        # share), so more comes back out than this invoice itself ever took in - net_collected can go negative.
+        self.assertEqual(r.net_collected, 5000 - 7000)
+
+    def test_net_collected_item_handling_refunds_only_the_cash_portion_of_the_invoice(self):
+        self.fund(10000)
+        given_back = self.sell(price=7000, value=2000)
+        sale_returns.post_return(self.con, self.admin, request_key="ret-nc-0002", sale_id=given_back.id,
+                                 lines=[ReturnLineIn(self.line_id(given_back.id), 1, "sound")], reason="إرجاع",
+                                 return_date="2026-11-12", old_goods_handling="item")
+        r = self.row(given_back.id)
+        self.assertEqual(r.cash_paid, 5000)
+        self.assertEqual(r.net_collected, 0)                 # the 2,000 trade-in share went back as the item itself
 
     def test_report_is_denied_to_a_user_without_cost_visibility(self):
         clerk = users.create_user(self.con, self.admin, "clerk1", "موظف", "Clerk12345", "cashier")

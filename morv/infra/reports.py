@@ -19,7 +19,7 @@ from morv.core import dot as dot_rules
 from morv.infra import (installment_report, installment_view, inventory_report, profit_report, purchase_report, balance_sheet as balance_sheet_report, bank_report, cash_flow as cash_flow_report, customer_receipts,
                         deposit_report, distribution_report, income_statement, stock_asof, suspended_balances, users)
 from morv.infra.db.connection import read_snapshot
-from morv.infra import item_kind_sql, lot_dot, old_goods, quantity_corrections, tradein_report
+from morv.infra import item_kind_sql, lot_dot, old_goods, quantity_corrections, tax_settings, tradein_report
 
 TEXT, CODE, MONEY, DATE = "text", "code", "money", "date"
 # The catalogue in reading order, grouped: a flat list of twenty mixed reports is not scannable,
@@ -1298,24 +1298,35 @@ def tradein_profitability(con, start: str, end: str) -> Table:
     """
     start, end = _range(start, end)
     rows_data = tradein_report.collect(con, start, end)
-    rows, totals = [], [0] * 8
+    with_tax = tax_settings.load(con).enabled          # the tax-inclusive breakeven column only means anything then
+    rows, totals = [], [0] * 9   # neither compensation column is ever summed - ties change per invoice, not added
     for r in rows_data:
-        rows.append(("line", (r.number, r.sale_date, r.customer, r.new_revenue, r.new_cost, r.new_profit,
-                              r.received_value, r.cash_paid, r.remaining_value, r.realized_old_profit,
-                              r.deal_profit, r.compensation_needed)))
-        for i, v in enumerate((r.new_revenue, r.new_cost, r.new_profit, r.received_value, r.cash_paid,
-                              r.remaining_value, r.realized_old_profit, r.deal_profit)):
+        cells = [r.number, r.sale_date, r.customer, r.new_revenue, r.new_cost, r.new_profit, r.received_value,
+                 r.cash_paid, r.net_collected, r.remaining_value, r.realized_old_profit, r.deal_profit,
+                 r.compensation_before_tax]
+        if with_tax:
+            cells.append(r.compensation_with_tax)
+        rows.append(("line", tuple(cells)))
+        summed = (r.new_revenue, r.new_cost, r.new_profit, r.received_value, r.cash_paid, r.net_collected,
+                 r.remaining_value, r.realized_old_profit, r.deal_profit)
+        for i, v in enumerate(summed):
             totals[i] += v
-    rows.append(("grand", ("", "", "الإجمالي", *totals, None)))
-    note = ("لا مبلغ تعويض ظاهريًا حيث لا قديم متبقٍ بالمخزون لتلك الفاتورة؛ حيث ظهر فهو الإيراد الإضافي المطلوب "
-           "من بيعه ليصل الربح المحقق للصفقة صفرًا، لا حكمًا بإمكانية تحقّقه")
+    grand = ["", "", "الإجمالي", *totals, None]
+    if with_tax:
+        grand.append(None)
+    rows.append(("grand", tuple(grand)))
+    note = ("لا سعر تعادل ظاهر ما لم تبقَ كمية فعلية من القديم ومع وجود خسارة محقَّقة؛ حيث ظهر فهو كامل سعر بيع "
+           "المتبقي (قيمته الدفترية زائد الخسارة المفتوحة)، لا الإيراد الإضافي وحده، ولا حكمًا بإمكانية تحقّقه")
+    headers = ["الفاتورة", "التاريخ", "العميل", "إيراد الجديد", "تكلفة الجديد", "ربح/خسارة الجديد",
+              "قيمة القديم المستلم", "المدفوع عند البيع", "صافي المحصل", "قيمة القديم المتبقي",
+              "ربح القديم المباع", "الربح المحقق للصفقة", "التعادل قبل الضريبة"]
+    kinds = [CODE, DATE, TEXT, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY]
+    if with_tax:
+        headers.append("التعادل شامل الضريبة")
+        kinds.append(MONEY)
     return Table("tradein_profitability", TITLES["tradein_profitability"],
                  f"من {start} إلى {end} · حسب تاريخ الفاتورة، والقديم كما وقف عليه الدفتر حتى {end} · {note}",
-                 ("الفاتورة", "التاريخ", "العميل", "إيراد الجديد", "تكلفة الجديد", "ربح/خسارة الجديد",
-                  "قيمة القديم المستلم", "المدفوع", "قيمة القديم المتبقي", "ربح القديم المباع",
-                  "الربح المحقق للصفقة", "المطلوب للتعادل"),
-                 (CODE, DATE, TEXT, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY, MONEY),
-                 tuple(rows), 2)
+                 tuple(headers), tuple(kinds), tuple(rows), 2)
 
 
 def supplier_aging(con, end: str, *, due_only: bool = False) -> Table:
