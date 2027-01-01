@@ -6,6 +6,7 @@ import unittest
 from datetime import date
 from pathlib import Path
 
+from morv.core import sales_rules as sales_rules_module
 from morv.core.old_goods import TradeIn, deal_breakeven
 from morv.core.sales_rules import Payment
 from morv.infra import items, old_goods, purchasing, reports, sale_returns, sales, tax_settings, tradein_report, users
@@ -315,16 +316,38 @@ class TradeinReportTest(unittest.TestCase):
         self.assertEqual(table.headers[-1], "التعادل قبل الضريبة")
         self.assertNotIn("التعادل شامل الضريبة", table.headers)
 
-    def test_breakeven_price_still_shows_when_physical_quantity_remains_despite_a_zero_book_value(self):
-        """Not reachable through old_goods.sell's own cost split today (the DB itself requires every trade-in's
-        own value to be positive, and a unit's share of it can never round down to zero while it alone remains
-        unsold) - so this exercises the central pure rule directly rather than through the database, to prove
-        the gate really is on physical quantity, not book value: hiding the price here would hide a real
-        recovery opportunity if a zero book value for a still-held unit ever arose some other way."""
+    def test_breakeven_price_gate_on_the_pure_rule_itself(self):
+        """Unit-tests the central gate directly: quantity, not book value, decides whether a price is shown."""
         before_tax, with_tax = deal_breakeven(
             remaining_value=0, remaining_qty=1, new_profit=-500, realized_old_profit=0, rate_bp=1400)
         self.assertEqual(before_tax, 0 + 500)                # its (zero) book value plus the open loss
         self.assertEqual(with_tax, 500 + round(500 * 0.14))  # still computed; reports.py hides it when tax is off
+
+    def test_breakeven_price_still_shows_when_a_reversed_partial_resale_left_book_value_at_zero(self):
+        """A real, reachable divergence through the ordinary API, not a hypothetical: a trade-in row of qty=3
+        worth only 1 piastre total means the FIRST partial resale's cost share rounds down to exactly 0 (floor
+        division), so the second resale of the remaining 2 units takes the entire recorded value as its own
+        cost. Reversing that first (already-costless) resale hands its 1 unit back to the shelf without
+        restoring any value to go with it, since none was ever charged against it - leaving a unit physically
+        present with a book value of zero. An earlier version of this report's design notes claimed this could
+        never happen; it can, and the qty-based gate must still show the breakeven price here."""
+        self.n += 1
+        sale = sales.post_sale(
+            self.con, self.admin, request_key=f"sale-key-{self.n:04d}", customer_id=None, sale_date="2026-11-10",
+            lines=[SaleLineIn(self.acc, 1, 5500)], payments=[Payment("cash", 5499, received=5499)],
+            trade_ins=[TradeIn("battery", "بطارية تقريبًا بلا قيمة", 3, 1)])   # new item alone a 500 loss
+        trade_in = self.trade_in_id(sale.id)
+        # Both resold at exactly their own cost (1 piastre total split 0/1), so neither resale itself realizes
+        # a profit or loss - only the new item's own 500 loss should end up driving the deficit below.
+        first = old_goods.sell(self.con, self.admin, request_key="resell-zero-0001",
+                               lines=[(trade_in, 1, 1)], method="cash", sale_date="2026-11-15")
+        old_goods.sell(self.con, self.admin, request_key="resell-zero-0002",
+                       lines=[(trade_in, 2, 1)], method="cash", sale_date="2026-11-16")
+        old_goods.reverse_sale(self.con, self.admin, request_key="rev-zero-0001", sale_id=first.id, reason="غلط")
+        today = date.today().isoformat()
+        r = self.row(sale.id, end=max(today, "2026-11-30"))
+        self.assertEqual(r.remaining_value, 0)               # the second resale's cost took all of the 1 piastre
+        self.assertEqual(r.compensation_before_tax, 0 + 500)  # yet a unit remains, so the price is still shown
 
     def test_net_collected_is_paid_minus_returns_refund_value_handling_refunds_the_whole_invoice(self):
         self.fund(10000)
@@ -349,6 +372,41 @@ class TradeinReportTest(unittest.TestCase):
         r = self.row(given_back.id)
         self.assertEqual(r.cash_paid, 5000)
         self.assertEqual(r.net_collected, 0)                 # the 2,000 trade-in share went back as the item itself
+
+    def test_net_collected_ignores_a_refund_dated_after_the_reports_own_end(self):
+        self.fund(10000)
+        sale = self.sell(price=7000, value=2000)             # paid 5,000 cash
+        sale_returns.post_return(self.con, self.admin, request_key="ret-nc-0003", sale_id=sale.id,
+                                 lines=[ReturnLineIn(self.line_id(sale.id), 1, "sound")], reason="إرجاع",
+                                 return_date="2026-12-15", old_goods_handling="value")
+        r = self.row(sale.id, end="2026-11-30")              # the refund is dated after this cutoff
+        self.assertEqual(r.net_collected, 5000)              # unaffected - as of end, nothing was refunded yet
+        r = self.row(sale.id, end="2026-12-31")              # now the refund is in view
+        self.assertEqual(r.net_collected, 5000 - 7000)
+
+    def test_net_collected_aggregates_two_separate_return_documents_on_one_invoice(self):
+        self.n += 1
+        sale = sales.post_sale(
+            self.con, self.admin, request_key=f"sale-key-{self.n:04d}", customer_id=None, sale_date="2026-11-10",
+            lines=[SaleLineIn(self.acc, 2, 5000)], payments=[Payment("cash", 8000, received=8000)],
+            trade_ins=[TradeIn("battery", "بطارية قديمة", 1, 2000)])            # 2 units @5,000; paid 8,000 cash
+        self.fund(10000)
+        line = self.line_id(sale.id)
+        sale_returns.post_return(self.con, self.admin, request_key="ret-nc-multi-0001", sale_id=sale.id,
+                                 lines=[ReturnLineIn(line, 1, "sound")], reason="إرجاع",
+                                 return_date="2026-11-12", old_goods_handling="value")
+        sale_returns.post_return(self.con, self.admin, request_key="ret-nc-multi-0002", sale_id=sale.id,
+                                 lines=[ReturnLineIn(line, 1, "sound")], reason="إرجاع",
+                                 return_date="2026-11-20", old_goods_handling="value")
+        # Cross-check against the ledger directly, rather than hand-deriving old_goods.return_share's own
+        # per-return proration, to prove the two return documents are genuinely summed, not just the last one.
+        codes = tuple(set(sales_rules_module.PAYMENT_ACCOUNT.values()))
+        refunded = self.con.execute(
+            f"SELECT sum(jl.credit) FROM sale_returns r JOIN journal_lines jl ON jl.entry_id = r.journal_entry_id "
+            f"AND jl.account_code IN ({','.join('?' * len(codes))}) WHERE r.sale_id=?",
+            (*codes, sale.id)).fetchone()[0]
+        r = self.row(sale.id)
+        self.assertEqual(r.net_collected, 8000 - refunded)
 
     def test_report_is_denied_to_a_user_without_cost_visibility(self):
         clerk = users.create_user(self.con, self.admin, "clerk1", "موظف", "Clerk12345", "cashier")
