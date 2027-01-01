@@ -1,0 +1,5 @@
+source_ref=fix/logout-close-lifecycle
+source_sha=b64903225842b3a0cd012970d4da8f04b300f255
+checkout_sha=c00a9fe617f67e12501a16119c3a5092c1fde907
+run_id=53122169853
+run_attempt=1
