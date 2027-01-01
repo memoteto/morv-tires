@@ -323,7 +323,45 @@ def _remove_verified_total(rest, qty, source):
     return rest[:match.start()] + " " + match.group("unit")
 
 
-def _parse_line(line_no, source, context, foreign_context=False):
+_CARD_QUALIFIERS = re.compile(r"(?<!\w)(?:كسر زيرو|وش عالي|يمين|شمال|يسار|خط)(?!\w)")
+
+
+def _card_brand(kind, value):
+    """Separate a known brand or a saved compound name from explicit country and variant text."""
+    raw = norm_ar(value or "")
+    if entry := brand_catalog.find(kind, raw):
+        return entry.display, "", ()
+    origins = tuple(dict.fromkeys(_ORIGINS[m.group()] for m in _ORIGIN.finditer(raw)))
+    text = " ".join(_ORIGIN.sub(" ", raw).split())
+    mentions = brand_catalog.mentions(kind, text)
+    if len(mentions) == 1:
+        start, end, entry = mentions[0]
+        return entry.display, " ".join((text[:start] + " " + text[end:]).split()), origins
+    if mentions:
+        return text, "", origins
+    qualifiers = tuple(m.group() for m in _CARD_QUALIFIERS.finditer(text))
+    base = " ".join(_CARD_QUALIFIERS.sub(" ", text).split())
+    return base, " ".join(qualifiers), origins
+
+
+def _local_brand_names(brands):
+    return {kind: tuple(sorted({norm_ar(base) for raw in values
+                                if (base := _card_brand(kind, raw)[0]) and not brand_catalog.find(kind, base)},
+                               key=lambda name: (-len(name), name)))
+            for kind, values in brands.items()}
+
+
+def _brand_mentions(kind, text, local):
+    found = [(start, end, entry.display) for start, end, entry in brand_catalog.mentions(kind, text)]
+    for name in local.get(kind, ()):
+        for match in re.finditer(rf"(?<!\w){re.escape(name)}(?!\w)", text):
+            if not any(start < match.end() and match.start() < end for start, end, _ in found):
+                found.append((match.start(), match.end(), name))
+    return sorted(found, key=lambda hit: hit[0])
+
+
+def _parse_line(line_no, source, context, foreign_context=False, local_brands=None):
+    local_brands = local_brands or {}
     line = _normal_source(source)
     line = _BULLET.sub("", line)
     line = _strip_field_dashes(line)
@@ -479,29 +517,28 @@ def _parse_line(line_no, source, context, foreign_context=False):
     label = re.match(r"^(?:ماركه|ماركة|brand)(?:\s*[:=]\s*|\s+)", normalized, re.I)
     if label:
         candidate = normalized[label.end():]
-        mentions = brand_catalog.mentions(kind, candidate)
+        mentions = _brand_mentions(kind, candidate, local_brands)
         if mentions and mentions[0][0] == 0:
             normalized = candidate
-    origins = tuple(_ORIGIN.finditer(normalized))
+    origins = tuple(dict.fromkeys(_ORIGINS[m.group()] for m in _ORIGIN.finditer(normalized)))
     origin = None
     if len(origins) == 1:
         if _BRAND_ORIGIN.search(normalized):
             issues.append("بلد الماركة ليس بلد التصنيع")
         else:
-            origin = _ORIGINS[origins[0].group()]
+            origin = origins[0]
             normalized = _ORIGIN.sub(" ", normalized)
     elif len(origins) > 1:
         issues.append("بلد التصنيع غير محدد")
     normalized = " ".join(normalized.split())
-    mentions = brand_catalog.mentions(kind, normalized)
-    if len({entry.brand for _, _, entry in mentions}) > 1:
+    mentions = _brand_mentions(kind, normalized, local_brands)
+    if len({_brand_key(kind, name) for _, _, name in mentions}) > 1:
         return ParsedLine(line_no, source, "unparsed", kind, size, ah, price=price, qty=qty, dot=date_code,
                           issues=(*issues, "أكثر من ماركة في الصنف؛ حدد المقصودة"), notes=normalized,
                           pr=pr, code=code, barcode=barcode), None
     leading = ""
     if mentions:
-        start, end, entry = mentions[0]
-        brand = entry.display
+        start, end, brand = mentions[0]
         leading = normalized[:start].strip(" :;،,-=")
         remaining = normalized[end:].strip(" :;،,-=")
         if leading:
@@ -511,12 +548,14 @@ def _parse_line(line_no, source, context, foreign_context=False):
                 leading = ""
     else:
         brand, remaining = _unlisted_brand(normalized)
+    if normalized in labels[kind] or not _CARD_QUALIFIERS.sub(" ", normalized).strip():
+        brand, remaining = None, normalized
     # Match full catalogue brands first (e.g. JK Tyre); only an isolated trailing kind label is removable.
     product_label = remaining.strip(" :=")
     if any(product_label in words for words in labels.values()):
         if product_label not in labels[kind]:
             return ParsedLine(line_no, source, "unparsed", issues=("نوع الصنف لا يطابق المقاس أو السعة",)), None
-        if brand_catalog.find(kind, brand):
+        if mentions:
             remaining = ""
     identified = bool(code or barcode)
     if not brand and not identified:
@@ -556,27 +595,28 @@ def _parse_line(line_no, source, context, foreign_context=False):
                       notes, tuple(issues), pr, model, unresolved, conditions, code, barcode), next_context
 
 
-def parse_offer_text(text: str) -> tuple[ParsedLine, ...]:
+def parse_offer_text(text: str, *, brands=None) -> tuple[ParsedLine, ...]:
     if len(text) > MAX_TEXT:
         raise ValueError("النص أكبر من الحد المسموح")
     sources = text.split("\n")
     if len(sources) > MAX_LINES or any(len(source) > MAX_LINE for source in sources):
         raise ValueError("عدد الأصناف والعناوين أو طول أحدها أكبر من الحد المسموح")
-    result, declarations = _parse_sources(sources)
+    local = _local_brand_names(brands or {})
+    result, declarations = _parse_sources(sources, local=local)
     last_item = max((row.line_no for row in result if row.status == "item"), default=0)
     foreign_before = max((line_no for line_no, foreign, all_prices in declarations
                           if foreign and (all_prices or line_no > last_item)), default=0)
     if len({foreign for _, foreign, all_prices in declarations if all_prices}) > 1:
         foreign_before = len(sources) + 1  # Conflicting message-wide declarations cannot resolve bare prices.
     if last_item and foreign_before:
-        result, _ = _parse_sources(sources, foreign_before=foreign_before)
+        result, _ = _parse_sources(sources, foreign_before=foreign_before, local=local)
     return tuple(result)
 
 
-def _parse_sources(sources, foreign_before=0):
+def _parse_sources(sources, foreign_before=0, local=None):
     result, declarations, context, foreign_context = [], [], None, False
     for line_no, source in enumerate(sources, 1):
-        parsed, context = _parse_line(line_no, source, context, foreign_context or line_no < foreign_before)
+        parsed, context = _parse_line(line_no, source, context, foreign_context or line_no < foreign_before, local)
         if parsed.status == "condition":
             line = _BULLET.sub("", _normal_source(source))
             declaration = _price_currency(line, norm_ar(line), *_currency_flags(line))
@@ -600,6 +640,7 @@ ORIGIN_MISSING = "origin_missing"
 ORIGIN_DIFFERS = "origin_differs"
 IDENTITY_CONFLICT = "identity_conflict"
 BRAND_UNLISTED = "brand_unlisted"
+BRAND_DETAIL = "brand_detail"
 CODE_UNKNOWN = "code_unknown"
 
 
@@ -617,6 +658,8 @@ class Near:
             return "الكود أو الباركود يطابق هذا الصنف لكن الآخر أو مواصفات الصنف لا تطابق العرض؛ احسم التعارض"
         if self.reason == CODE_UNKNOWN:
             return "الكود أو الباركود المكتوب في العرض غير موجود في بطاقات الأصناف؛ تحقق أنه الصنف المقصود"
+        if self.reason == BRAND_DETAIL:
+            return "راجع الوصف الإضافي في بطاقة الصنف قبل المطابقة"
         if self.reason == BRAND_UNLISTED:
             return "الماركة غير مدرجة في الكتالوج وتهجئتها تختلف عن العرض؛ تأكد أنها الماركة نفسها"
         return f"بلد الصنع في بطاقة الصنف {self.card_origin} والعرض {offered}"
@@ -647,9 +690,13 @@ def spec_mismatch(line: ParsedLine, item, *, identity: bool = False, brand: bool
         return "الصنف غير نشط"
     if line.kind and item.kind != line.kind:
         return "نوع الصنف يختلف"
-    if brand and (line.brand or not identity) and _brand_key(item.kind, item.brand) != _brand_key(
-            line.kind, line.brand):
+    card_brand, detail, _ = _card_brand(item.kind, item.brand)
+    if brand and (line.brand or not identity) and (not card_brand or _brand_key(item.kind, card_brand) != _brand_key(
+            line.kind, line.brand)):
         return f"الماركة في البطاقة {item.brand or 'غير محددة'} والعرض {line.brand}"
+    detail_agrees = bool(detail and norm_ar(line.notes or "") == detail)
+    if brand and detail and (not identity or line.notes) and not detail_agrees:
+        return f"وصف الماركة في البطاقة {detail} يحتاج مراجعة"
     attrs = item.attrs
     if line.size:
         try:
@@ -661,7 +708,8 @@ def spec_mismatch(line: ParsedLine, item, *, identity: bool = False, brand: bool
         return f"السعة في البطاقة {attrs.get('ah') or 'غير محددة'} والعرض {line.ah}"
     if line.pr and norm_ar(attrs.get("pr", "")).replace(" ", "") != norm_ar(line.pr):
         return f"PR في البطاقة {attrs.get('pr') or 'غير محدد'} والعرض {line.pr}"
-    if not identity and line.unresolved_specs and (not line.model or norm_ar(item.model) != norm_ar(line.model)):
+    model_matches = bool(line.model and norm_ar(item.model) == norm_ar(line.model))
+    if not identity and line.unresolved_specs and not (model_matches or detail_agrees and not item.model):
         return f"الموديل في البطاقة {item.model or 'غير محدد'} والعرض {line.model or 'وصف غير محسوم'}"
     return ""
 
@@ -671,7 +719,11 @@ def _same_item_spec(line: ParsedLine, item, *, identity: bool = False, brand: bo
 
 
 def _origin_ok(line, item) -> bool:
-    return not line.origin or countries.same(item.attrs.get("origin", ""), line.origin)
+    _, _, embedded = _card_brand(item.kind, item.brand)
+    actual = item.attrs.get("origin", "")
+    if embedded and (len(embedded) != 1 or actual and not countries.same(actual, embedded[0])):
+        return False
+    return not line.origin or countries.same(actual, line.origin)
 
 
 def match_candidates(line: ParsedLine, items) -> tuple[int, ...]:
@@ -693,6 +745,9 @@ def match_candidates(line: ParsedLine, items) -> tuple[int, ...]:
 
 def _origin_near(line, item):
     card = str(item.attrs.get("origin") or "").strip()
+    _, _, embedded = _card_brand(item.kind, item.brand)
+    if embedded and (len(embedded) != 1 or card and not countries.same(card, embedded[0])):
+        return Near(item.id, BRAND_DETAIL)
     if not card:
         return Near(item.id, ORIGIN_MISSING)
     return None if countries.same(card, line.origin) else Near(item.id, ORIGIN_DIFFERS, card)
@@ -715,7 +770,7 @@ def near_matches(line: ParsedLine, items) -> tuple[Near, ...]:
             continue
         if not _identity_agrees(line, item) or not _same_item_spec(line, item, identity=True):
             found[item.id] = Near(item.id, IDENTITY_CONFLICT)
-        elif line.origin and (near := _origin_near(line, item)):
+        elif not _origin_ok(line, item) and (near := _origin_near(line, item)):
             found[item.id] = near
     if identified:
         return tuple(found.values())
@@ -723,12 +778,16 @@ def near_matches(line: ParsedLine, items) -> tuple[Near, ...]:
         return ()
     unowned = bool(line.code or line.barcode)
     for item in items:
-        if _same_item_spec(line, item) and unowned:
+        card_brand, detail, _ = _card_brand(item.kind, item.brand)
+        if (detail and not line.notes and _brand_key(item.kind, card_brand) == _brand_key(line.kind, line.brand)
+                and _same_item_spec(line, item, brand=False) and _origin_compatible_or_blank(line, item)):
+            found[item.id] = Near(item.id, BRAND_DETAIL)
+        elif _same_item_spec(line, item) and unowned:
             found[item.id] = Near(item.id, CODE_UNKNOWN)
         elif _same_item_spec(line, item):
-            if line.origin and (near := _origin_near(line, item)):
+            if not _origin_ok(line, item) and (near := _origin_near(line, item)):
                 found[item.id] = near
-        elif (not _listed(line.kind, line.brand) and not _listed(item.kind, item.brand) and item.brand
+        elif (not _listed(line.kind, line.brand) and not _listed(item.kind, card_brand) and card_brand
               and _same_item_spec(line, item, brand=False) and _origin_compatible_or_blank(line, item)):
             found[item.id] = Near(item.id, BRAND_UNLISTED)
     return tuple(found.values())

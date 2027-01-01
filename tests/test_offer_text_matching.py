@@ -534,3 +534,64 @@ class BrandInTextTest(unittest.TestCase):
                 with self.subTest(kind=kind, name=name):
                     hits = brand_catalog.mentions(kind, norm_ar(f"متوفر الآن {name}"))
                     self.assertEqual([entry for _, _, entry in hits], [brand_catalog.find(kind, name)])
+
+
+class SavedBrandTest(unittest.TestCase):
+    def test_catalogue_brand_is_extracted_from_a_composite_card_without_rewriting_it(self):
+        cards = [item(1, "Atlas Thailand خط", size="205/70R15", origin="Thailand"),
+                 item(2, "Atlas Thailand", size="205/70R15", origin="Thailand")]
+        parsed = row("Atlas Thailand خط 3500")
+        self.assertEqual(match_candidates(parsed, cards[:1]), (1,))
+        self.assertEqual(match_candidates(parsed, cards), (1, 2))
+        self.assertEqual(cards[0].brand, "Atlas Thailand خط")
+        self.assertEqual(match_candidates(row("Atlas Thailand 3500"), cards), (2,))
+        self.assertEqual([n.item_id for n in near_matches(row("Atlas Thailand 3500"), cards)], [1])
+
+    def test_unknown_compound_brand_is_recognized_from_the_active_card_names(self):
+        cards = [item(1, "Test Compound", size="205/70R15", origin="China"),
+                 item(2, "Test", size="205/70R15", origin="China")]
+        brands = {"tire": [c.brand for c in cards]}
+        parsed = parse_offer_text("متوفر Test Compound 205/70R15 China 3500", brands=brands)[0]
+        self.assertEqual(parsed.brand, "test compound")
+        self.assertEqual(match_candidates(parsed, cards), (1,))
+        self.assertTrue(parsed.issues)
+
+    def test_left_right_and_used_qualifiers_are_not_discarded(self):
+        cards = [item(1, "Example Nova يمين", "battery", ah="70", origin="Egypt"),
+                 item(2, "Example Nova شمال", "battery", ah="70", origin="Egypt"),
+                 item(3, "Example Nova كسر زيرو", "battery", ah="70", origin="Egypt")]
+        brands = {"battery": [c.brand for c in cards]}
+        for suffix, expected in (("يمين", 1), ("شمال", 2), ("كسر زيرو", 3)):
+            parsed = parse_offer_text(f"Example Nova {suffix} 70 أمبير مصري 3500", brands=brands)[0]
+            self.assertEqual(parsed.brand, "example nova")
+            self.assertEqual(match_candidates(parsed, cards), (expected,))
+            self.assertTrue(parsed.issues)
+        parsed = parse_offer_text("Example Nova 70 أمبير مصري 3500", brands=brands)[0]
+        self.assertEqual(match_candidates(parsed, cards), ())
+        self.assertEqual([n.item_id for n in near_matches(parsed, cards)], [1, 2, 3])
+
+    def test_embedded_country_is_not_a_structured_manufacturing_origin(self):
+        cards = [item(1, "Atlas Thailand", size="205/70R15"),
+                 item(2, "Atlas Thailand", size="205/70R15", origin="China")]
+        parsed = row("Atlas Thailand 3500")
+        self.assertFalse(match_candidates(parsed, cards))
+        self.assertEqual([n.reason for n in near_matches(parsed, cards)],
+                         [ORIGIN_MISSING, offer_text.BRAND_DETAIL])
+
+    def test_same_country_mentioned_twice_is_not_a_country_conflict(self):
+        parsed = row("Atlas تايلندي Thailand 3500")
+        self.assertEqual(parsed.origin, "تايلاند")
+        self.assertFalse(parsed.issues)
+        self.assertEqual(match_candidates(parsed, [item(1, size="205/70R15", origin="Thailand")]), (1,))
+
+    def test_description_without_brand_never_becomes_a_brand(self):
+        for text in ("بطارية 70 أمبير 3500", "كسر زيرو 70 أمبير 3500"):
+            parsed = parse_offer_text(text)[0]
+            self.assertFalse(parsed.brand)
+            self.assertTrue(parsed.issues)
+            self.assertFalse(match_candidates(parsed, [item(1, "كسر زيرو", "battery", ah="70")]))
+
+    def test_conflicting_structured_model_is_not_overridden_by_composite_brand(self):
+        card = item(1, "Atlas M36", size="205/70R15", model="M99")
+        parsed = row("Atlas M36 3500")
+        self.assertFalse(match_candidates(parsed, [card]))

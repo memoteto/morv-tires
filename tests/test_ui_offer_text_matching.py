@@ -48,6 +48,19 @@ class PasteDialogRealCardsTest(unittest.TestCase):
         dlg.analyze()
         return dlg, [r for r in dlg.model.rows if r.parsed.status == "item"]
 
+    def test_paste_uses_saved_compound_brand_names_without_editing_cards(self):
+        from morv.infra.items import Item, create
+        attrs = {"size": "205/70R15", "cat": "ملاكي", "cons": "Radial", "li": "95", "si": "H",
+                 "origin": "China"}
+        card = create(self.f.con, self.f.by, Item(None, "tire", "LOCAL-COMPOUND", "Local Nova",
+                      brand="Local Nova", price_retail=100000, attrs=attrs))
+        before = self.snapshot()
+        _, rows = self.paste("Local Nova 205/70R15 China 3500")
+        self.assertEqual(rows[0].parsed.brand, "local nova")
+        self.assertEqual(rows[0].item.id, card.id)
+        self.assertTrue(rows[0].confirmed)
+        self.assertEqual(self.snapshot(), before)
+
     def snapshot(self):
         return {t: self.f.con.execute(f"SELECT * FROM {t} ORDER BY 1, 2").fetchall() for t in ("items", "item_attrs")}
 

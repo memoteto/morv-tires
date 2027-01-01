@@ -406,11 +406,11 @@ def by_barcode(con, code: str, *, unique: bool = False) -> Item | None:
     return get(con, rows[0][0]) if len(rows) == 1 else None
 
 
-def brand_choices(con, kind: str) -> list[str]:
+def brand_choices(con, kind: str, *, active_only: bool = False) -> list[str]:
     """Saved brands of a kind first, then listed brands not already saved under another spelling."""
     chosen, seen = [], set()
     saved = con.execute("SELECT DISTINCT brand FROM items WHERE kind=? AND brand IS NOT NULL AND trim(brand)<>'' "
-                        "ORDER BY brand COLLATE NOCASE", (kind,))
+                        "AND (?=0 OR active=1) ORDER BY brand COLLATE NOCASE", (kind, active_only))
     for (brand,) in saved:
         if (key := norm_ar(brand)) not in seen:
             seen.add(key)

@@ -19,7 +19,8 @@ from morv.infra import items  # noqa: E402
 def explain(con, text: str) -> list[str]:
     """One report line per parsed item line and per card with the same marking."""
     out = []
-    for line in offer_text.parse_offer_text(text):
+    brands = {kind: items.brand_choices(con, kind, active_only=True) for kind in ("tire", "battery")}
+    for line in offer_text.parse_offer_text(text, brands=brands):
         if line.status != "item":
             continue
         out.append(f"[{line.line_no}] {line.source}  ->  brand={line.brand} size={line.size or line.ah} "

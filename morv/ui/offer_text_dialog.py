@@ -348,7 +348,9 @@ class OfferTextDialog(DocumentTableDialog):
             self.notice.show_message('لا توجد صلاحية لتسجيل عروض الموردين')
             return
         try:
-            parsed_lines = parse_offer_text(self.source.toPlainText())
+            brands = {kind: items.brand_choices(self.session.con, kind, active_only=True)
+                      for kind in ("tire", "battery")}
+            parsed_lines = parse_offer_text(self.source.toPlainText(), brands=brands)
             cache = {}
             rows = []
             for parsed in parsed_lines:
