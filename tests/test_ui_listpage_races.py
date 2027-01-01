@@ -138,5 +138,51 @@ class ListPageFailureTest(unittest.TestCase):
         self.assertEqual(page.model.rowCount(), 5)
 
 
+@require_qt()
+class ColumnScrollbarReconciliationTest(unittest.TestCase):
+    """Qt's own Stretch-column layout can leave a stale 1-2px scrollbar range even once the header's
+    measured length already fits the viewport exactly; _fit_columns must close that gap, and must
+    never touch a genuine overflow."""
+
+    def _page(self):
+        from morv.ui.listpage import ListPage
+
+        class Wide(ListPage):
+            columns = [("Name", lambda r: r[1])] + [(f"C{i}", lambda r, i=i: str(r[2 + i])) for i in range(6)]
+            add_label = None
+            cache_column_widths = True
+
+            def fetch(self, con, query, filter_key, offset):
+                return [(1, "a name here", *range(6))]
+
+            def build_preview(self, row_id):
+                self.heading("x")
+
+        get_app()
+        page = own_widget(self, Wide(SimpleNamespace(con=None)))
+        page.resize(900, 400)
+        page.show()
+        return page
+
+    def test_a_stale_spurious_range_left_by_qt_is_closed_once_the_header_fits(self):
+        page = self._page()
+        header = page.view.horizontalHeader()
+        bar = page.view.horizontalScrollBar()
+        self.assertLessEqual(header.length(), page.view.viewport().width())
+        bar.setRange(0, 1)        # simulate the native rounding quirk this fix guards against
+        page._fit_columns()
+        self.assertEqual(bar.maximum(), 0)
+
+    def test_a_genuine_overflow_is_left_alone(self):
+        page = self._page()
+        header = page.view.horizontalHeader()
+        bar = page.view.horizontalScrollBar()
+        header.setMinimumSectionSize(400)   # force the fixed columns past any viewport this test gives them
+        page.resize(300, 300)
+        page._fit_columns()
+        self.assertGreater(header.length(), page.view.viewport().width())
+        self.assertGreater(bar.maximum(), 0)
+
+
 if __name__ == "__main__":
     unittest.main()

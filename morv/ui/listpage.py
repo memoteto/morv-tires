@@ -221,6 +221,16 @@ class ListPage(QWidget):
     def _schedule_column_fit(self, *_args) -> None:
         self._column_fit_timer.start()
 
+    def _reconcile_horizontal_scrollbar(self, header) -> None:
+        """Qt's own Stretch-section layout can leave a 1-2px residual scrollbar range even when the
+        header's own measured length already fits the viewport exactly (a native rounding quirk, not
+        a real overflow); narrow that gap to zero so no bar is shown when nothing actually needs it.
+        Never touches a genuine overflow: that only ever makes header.length() exceed the viewport.
+        """
+        bar = self.view.horizontalScrollBar()
+        if header.length() <= self.view.viewport().width() and bar.maximum() != 0:
+            bar.setRange(0, 0)
+
     def _column_sizing_key(self) -> tuple:
         header = self.view.horizontalHeader()
         precision = header.resizeContentsPrecision()
@@ -251,6 +261,7 @@ class ListPage(QWidget):
         header = self.view.horizontalHeader()
         key = self._column_sizing_key()
         if key == self._column_fit_key:
+            self._reconcile_horizontal_scrollbar(header)
             return
         precision, rows = key[:2]
         # Changed sampling conditions restore native Qt sizing until the next settled hide.
@@ -265,6 +276,7 @@ class ListPage(QWidget):
             if not automatic or self.cache_sampled_column_widths:
                 self.view.resizeColumnToContents(column)
         self._column_fit_key = key
+        self._reconcile_horizontal_scrollbar(header)
         if self.fit_preview_to_columns:
             name_width = max(header.minimumSectionSize(), header.sectionSizeHint(self._stretch_column),
                              self.view.sizeHintForColumn(self._stretch_column))
@@ -370,6 +382,10 @@ class ListPage(QWidget):
                       max(0, available - preview_width - LAYOUT["pane_gap"]))
         self._arrange_filters(list_width)
         self._arrange_actions(max(0, preview_width - 2 * LAYOUT["preview_padding"]))
+        # The view's own width only settles on the next event loop turn; defer through the existing
+        # column-fit timer (where present) so the scrollbar reconciliation reads the real, post-layout size.
+        if getattr(self, "_column_fit_timer", None) is not None:
+            self._schedule_column_fit()
 
     def _arrange_filters(self, available: int) -> None:
         buttons = [self.filter_combo] if self.filter_combo else list(self.filter_buttons.values())
