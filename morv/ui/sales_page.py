@@ -16,6 +16,7 @@ from morv.ui.widgets import muted_icon
 
 class SalesPage(ListPage):
     cache_column_widths = True
+    stretch_column = 2   # the free-text customer name, not the fixed-format invoice number
     title = "فواتير البيع والمرتجعات"
     add_label = "فاتورة بيع جديدة"
     search_placeholder = "رقم الفاتورة، اسم العميل، أو الموبايل (F2)"

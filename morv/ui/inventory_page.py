@@ -17,7 +17,7 @@ from morv.ui.notifications import notify
 from morv.ui.modal import Modal
 from morv.ui.stock_pages import LotsPage, StockPage
 from morv.ui.widgets import (Notice, ask, field, ltr_edit, muted, muted_icon, primary_button,
-                             search_completer, searchable_edit)
+                             search_completer, searchable_edit, ScrollSettler)
 
 
 OLD_GOODS_TITLE = "المخزون القديم"
@@ -655,6 +655,7 @@ class ItemFieldsTab(QWidget):
         lay.addLayout(top)
         self.table = QTableWidget(0, len(self.COLS))
         self.table.setHorizontalHeaderLabels(self.COLS)
+        ScrollSettler(self.table)
         controls = {}
         for col, (label, name) in self.CONTROLS.items():
             head = self.table.horizontalHeaderItem(col)

@@ -8,7 +8,7 @@ from morv.core.text import ltr
 from morv.ui import icons, tokens
 from morv.ui.table_model import TupleModel
 from morv.ui.modal import Modal
-from morv.ui.widgets import field, muted, style_calendar
+from morv.ui.widgets import ScrollSettler, field, muted, style_calendar
 
 
 class _InputIndicator(QObject):
@@ -142,6 +142,7 @@ class _StatementContent:
         ])
         self.view = QTableView()
         self.view.setModel(self.model)
+        ScrollSettler(self.view)
         self.view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.view.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.view.setAlternatingRowColors(True)

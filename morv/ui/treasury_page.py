@@ -29,6 +29,7 @@ class _RowsWithBalances(list):
 
 class TreasuryPage(ListPage):
     cache_column_widths = True
+    stretch_column = 2   # the free-text statement column, not the fixed-width date in column 0
     title = "الخزينة وحركة الأموال"
     add_label = "حركة جديدة"
     search_placeholder = "البيان أو التاريخ (F2)"

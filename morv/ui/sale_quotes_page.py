@@ -20,6 +20,7 @@ STORAGE_PERMISSIONS = {"archive": "sales.quote.archive", "trash": "sales.quote.d
 
 class SaleQuotesPage(ListPage):
     cache_column_widths = True
+    stretch_column = 1   # the free-text customer name, not the fixed-format quote number
     title = "عروض أسعار المبيعات"
     add_label = "عرض سعر جديد"
     search_placeholder = "رقم العرض أو اسم العميل"

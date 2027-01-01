@@ -25,7 +25,7 @@ from morv.ui.table_model import TupleModel
 from morv.ui.notifications import notify
 from morv.ui.workers import run_async
 from morv.ui.widgets import (DateEdit, Notice, action_row, card, deferred_button, field, kpi_tile, ltr_edit, muted,
-                              primary_button, ro_field)
+                              primary_button, ro_field, ScrollSettler)
 
 DOWN_METHODS = (("cash", "نقدي"), ("card", "بطاقة / ماكينة POS"), ("transfer", "تحويل / محفظة"))
 RELATIONS = ("قريب", "زميل عمل", "صديق", "أخرى")
@@ -539,6 +539,7 @@ class ContractForm(QWidget):
         ])
         self.view = QTableView()
         self.view.setModel(self.model)
+        ScrollSettler(self.view)
         self.view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.view.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.view.setAlternatingRowColors(True)
@@ -805,6 +806,7 @@ class CollectPage(QWidget):
         ])
         self.table = QTableView()
         self.table.setModel(self.model)
+        ScrollSettler(self.table)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setAlternatingRowColors(True)
