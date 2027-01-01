@@ -212,6 +212,8 @@ class SaleQuantityCorrectionUiTest(PosFixture):
         dlg.refresh()
         self.assertFalse(dlg.confirm.isChecked())
         dlg.confirm.setChecked(True)
+        if not dlg.period_confirm.isHidden():                        # today may fall outside the fixture's month
+            dlg.period_confirm.setChecked(True)
         with mock.patch("morv.ui.sale_quantity_correction_dialog.ask", return_value=True):
             dlg.save()
         self.assertEqual(self.con.execute("SELECT count(*) FROM quantity_corrections").fetchone()[0], 2)
