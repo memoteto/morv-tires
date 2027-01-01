@@ -222,6 +222,17 @@ class ListPage(QWidget):
     def _schedule_column_fit(self, *_args) -> None:
         self._column_fit_timer.start()
 
+    def _schedule_deferred_column_fit(self) -> None:
+        """Call after a resize or a preview toggle only: the view's own width settles on the next
+        event loop turn, so the scrollbar reconciliation needs the existing column-fit timer to read
+        the real, post-layout size. Not called from __init__ (reload()'s modelReset already schedules
+        the first fit there) or from inside _fit_columns itself (that fit just ran; scheduling another
+        one immediately after is redundant and, during bulk page construction at app start-up, needlessly
+        multiplies in-flight 0ms timers on pages about to be torn down).
+        """
+        if getattr(self, "_column_fit_timer", None) is not None:
+            self._schedule_column_fit()
+
     def _reconcile_horizontal_scrollbar(self, header) -> None:
         """Qt's own Stretch-section layout can leave a 1-2px residual scrollbar range even when the
         header's own measured length already fits the viewport exactly (a native rounding quirk, not
@@ -361,6 +372,7 @@ class ListPage(QWidget):
         super().resizeEvent(event)
         if hasattr(self, "current_id"):
             self._update_responsive_layout()
+            self._schedule_deferred_column_fit()
 
     def _update_responsive_layout(self) -> None:
         available = max(0, self.width() - 2 * LAYOUT["page_margin"])
@@ -383,10 +395,6 @@ class ListPage(QWidget):
                       max(0, available - preview_width - LAYOUT["pane_gap"]))
         self._arrange_filters(list_width)
         self._arrange_actions(max(0, preview_width - 2 * LAYOUT["preview_padding"]))
-        # The view's own width only settles on the next event loop turn; defer through the existing
-        # column-fit timer (where present) so the scrollbar reconciliation reads the real, post-layout size.
-        if getattr(self, "_column_fit_timer", None) is not None:
-            self._schedule_column_fit()
 
     def _arrange_filters(self, available: int) -> None:
         buttons = [self.filter_combo] if self.filter_combo else list(self.filter_buttons.values())
@@ -541,6 +549,7 @@ class ListPage(QWidget):
         self.preview_layout.addStretch(1)
         self.preview.show()
         self._update_responsive_layout()
+        self._schedule_deferred_column_fit()
         self.preview_scroll.verticalScrollBar().setValue(0)
 
     def hide_preview(self) -> None:
@@ -549,6 +558,7 @@ class ListPage(QWidget):
         self.preview.hide()
         self.list_panel.show()
         self._update_responsive_layout()
+        self._schedule_deferred_column_fit()
         self.view.clearSelection()
 
     # ---------- Preview helpers ----------
