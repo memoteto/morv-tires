@@ -10,7 +10,7 @@ from morv.ui import icons, tokens
 from morv.ui.adaptive_layout import AdaptiveFields, AdaptiveTableColumns
 from morv.ui.table_model import TupleModel
 from morv.ui.tokens import LAYOUT
-from morv.ui.widgets import muted
+from morv.ui.widgets import ScrollSettler, muted
 
 
 class SummaryDetailRow(QWidget):
@@ -371,6 +371,7 @@ def add_table(layout, headers: list[str], rows: list[tuple], *,
         header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
     table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
     table.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+    ScrollSettler(table)
     table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
     table.setTextElideMode(Qt.TextElideMode.ElideNone)
     table.setFixedHeight(40 + row_height *
@@ -396,6 +397,7 @@ def read_only_table(model, layout, weights, *, multiline_rows=False):
     view = QTableView()
     view.setObjectName("summaryTable")
     view.setModel(model)
+    ScrollSettler(view)
     view.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
     view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
     view.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)

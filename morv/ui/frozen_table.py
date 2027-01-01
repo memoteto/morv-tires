@@ -2,6 +2,8 @@
 from PySide6.QtCore import QEvent, QItemSelectionModel, Qt, QTimer
 from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout, QLabel, QTableView, QVBoxLayout, QWidget
 
+from morv.ui.widgets import ScrollSettler
+
 
 class FrozenDocumentTable(QWidget):
     def __init__(self, model, summary_model, widths, parent=None, *, summary_caption='',
@@ -72,6 +74,7 @@ class FrozenDocumentTable(QWidget):
     def _view(self, model):
         view = QTableView(self)
         view.setModel(model)
+        ScrollSettler(view)
         view.verticalHeader().hide()
         view.horizontalHeader().setMinimumSectionSize(20)
         view.horizontalHeader().setFixedHeight(self.fontMetrics().lineSpacing()*2+14)
