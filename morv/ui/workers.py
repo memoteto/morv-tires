@@ -13,6 +13,15 @@ SYNC = False
 _LIVE: set = set()
 
 
+def _retired(owner) -> bool:
+    """Reject new work and queued results for the old window, including nested pages."""
+    while isinstance(owner, QObject):
+        if not isValid(owner) or getattr(owner, "_morv_retired", False):
+            return True
+        owner = QObject.parent(owner)
+    return False
+
+
 class _Worker(QObject):
     done = Signal(object, str)
 
@@ -48,7 +57,7 @@ class _Receiver(QObject):
     @Slot(object, str)
     def deliver(self, result, err) -> None:
         # The owner may have been destroyed while the fetch was running.
-        if not isValid(self._owner):
+        if _retired(self._owner):
             return
         try:
             self._on_done(result, err)
@@ -66,6 +75,8 @@ def run_async(fn, on_done, owner: QObject, con) -> None:
     fn gets a private read-only connection, so it never sees uncommitted writes of the UI thread.
     Tests and in-memory databases run fn(con) inline on the main connection instead.
     """
+    if _retired(owner):
+        return
     path = db_path(con) if con is not None else ""
     if SYNC or not path:
         try:
@@ -79,6 +90,8 @@ def run_async(fn, on_done, owner: QObject, con) -> None:
 
 def run_task(fn, on_done, owner: QObject) -> None:
     """Run a task with no database connection and deliver its result on the GUI thread."""
+    if _retired(owner):
+        return
     if SYNC:
         try:
             result, err = fn(), ""

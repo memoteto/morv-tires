@@ -406,13 +406,18 @@ def _run(argv, license_gate) -> int:
         win.health_timer.stop()
         # Qt quits when the last window closes; that quit would reject the login dialog shown next.
         app.setQuitOnLastWindowClosed(False)
-        try:
-            win.close()
-        finally:       # a failing closing backup must still lead back to the login screen
-            QTimer.singleShot(0, lambda: back_to_login(win))
+        if not win.close():
+            state["window"] = win
+            app.setQuitOnLastWindowClosed(True)
+            win.health_timer.start()
+            state["eir"].start()
+            return
+        QTimer.singleShot(0, lambda: back_to_login(win))
 
     def release_window(window) -> None:
         """Destroy a window after its backup thread ended; Qt aborts on a running child thread."""
+        if window is not None:
+            window.stop_session()
         runner = state.pop("runner", None)
         if runner is not None and isValid(runner):
             runner.wait()
@@ -421,7 +426,15 @@ def _run(argv, license_gate) -> int:
 
     def back_to_login(closed_window) -> None:
         try:
+            pending = closed_window.closing_copy_pending
             release_window(closed_window)       # runs outside the slot that asked to log out
+            if pending:
+                # A timed-out writer has no Qt parent and must not overlap the next session.
+                app.setQuitOnLastWindowClosed(True)
+                _startup_error(argv, "نسخة احتياطية قيد الكتابة",
+                               "انتهت مهلة نسخة الإغلاق. سيُغلق البرنامج لتجنب بدء جلسة أثناء الكتابة.")
+                app.exit(0)
+                return
             show_login()
         except Exception as e:  # noqa: BLE001 - Qt swallows slot errors and the program would hang
             log.exception("تعذّرت العودة إلى شاشة الدخول بعد تسجيل الخروج")
@@ -451,30 +464,33 @@ def _run(argv, license_gate) -> int:
         window.showMaximized()
         _mark(log, "window_shown")
         app.setQuitOnLastWindowClosed(True)     # closing this window ends the program again
-        QTimer.singleShot(1500, lambda: _scheduled(window, session))
         eir_cache.enable()
-        QTimer.singleShot(10_000, lambda: state["window"] is window and state["eir"].start())
+        window.startup_timer.timeout.connect(lambda: _scheduled(window, session))
+        window.startup_timer.start(1500)
+        timer = QTimer(window, singleShot=True)
+        timer.timeout.connect(state["eir"].start)
+        timer.start(10_000)
         return True
 
     def _scheduled(window, session) -> None:
-        if state["window"] is not window:       # logged out before the first scheduled backup
+        if state["window"] is not window or window._closing:
             return
         from morv.ui.backup_runner import BackupRunner
         runner = BackupRunner(session.user.username, window, license_gate=license_gate)
-        state["runner"] = runner
+        state["runner"] = window.startup_backup = runner
         runner.done.connect(lambda lines: _scheduled_done(window, lines))
         runner.start()
 
     def _scheduled_done(window, lines) -> None:
         for line in lines:
             log.info("نسخ مجدول: %s", line)
-        if state["window"] is window:
+        if state["window"] is window and not window._closing:
             window.refresh_health()
 
     code = app.exec() if show_login() else 0
+    state["eir"].stop()
     release_window(state["window"])
     state["window"] = None
-    state["eir"].stop()
     if state["con"]:
         try:
             state["con"].close()
