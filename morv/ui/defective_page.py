@@ -21,7 +21,7 @@ def can_view(session) -> bool:
 
 
 class DefectivePage(ListPage):
-    stretch_column = 1   # الصنف: the free-text item name, not the fixed-width code in column 0
+    stretch_column = 1   # the free-text item name, not the fixed-width code in column 0
     title = "المخزون المعيب"
     add_label = None
     search_placeholder = "الصنف أو الكود أو DOT أو مرجع المستند (F2)"
