@@ -53,3 +53,51 @@ class CaptureStabilityTest(unittest.TestCase):
         settle.assert_called_once()
         root.grab.assert_called_once()
         turn.assert_not_called()
+
+    def test_dialog_capture_waits_for_native_geometry_transition(self):
+        # Replay the owner's XCB trace: the fit timer has run, but the native
+        # frame changes only after another event-loop turn. Retain the original
+        # failing capture until the capture path actually observes that turn.
+        root = Mock()
+        root.isVisible.return_value = True
+        first, settled = Mock(), Mock()
+        root.grab.side_effect = [first, settled]
+        before = {"window": [600, 798], "frame": [385, 81, 600, 798],
+                  "available": [0, 0, 1462, 845], "outside_screen": True,
+                  "clipped_buttons": [], "tables": []}
+        after = {**before, "window": [600, 713], "frame": [385, 123, 600, 713],
+                 "outside_screen": False}
+        state = [before]
+        root.width.side_effect = lambda: state[0]["window"][0]
+        root.height.side_effect = lambda: state[0]["window"][1]
+        report = {"dialogs": {}}
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.object(audit, "_settle"), \
+                patch.object(audit, "_wait_for_events", side_effect=lambda: state.__setitem__(0, after)), \
+                patch.object(audit, "_measure", side_effect=lambda _root: dict(state[0])):
+            audit._capture_checked(root, Mock(), Path(folder), "native", report,
+                                   dialog=True, screen_h=768)
+            self.assertEqual(report["dialogs"]["native"]["frame"], after["frame"])
+            self.assertFalse(report["dialogs"]["native"]["outside_screen"])
+            self.assertEqual(report["dialogs"]["native"]["size"], after["window"])
+            first.save.assert_not_called()
+            settled.save.assert_called_once_with(str(Path(folder) / "native.png"))
+
+    def test_stable_dialog_overflow_is_preserved_for_validation(self):
+        root = Mock()
+        root.isVisible.return_value = True
+        root.width.return_value = 600
+        root.height.return_value = 798
+        overflow = {"window": [600, 798], "frame": [385, 81, 600, 798],
+                    "available": [0, 0, 1462, 845], "outside_screen": True,
+                    "clipped_buttons": [], "tables": []}
+        report = {"dialogs": {}}
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.object(audit, "_settle"), \
+                patch.object(audit, "_wait_for_events"), \
+                patch.object(audit, "_measure", return_value=dict(overflow)):
+            audit._capture_checked(root, Mock(), Path(folder), "overflow", report,
+                                   dialog=True, screen_h=768)
+        self.assertTrue(report["dialogs"]["overflow"]["outside_screen"])
+        self.assertEqual(report["dialogs"]["overflow"]["frame"], overflow["frame"])
+        root.grab.assert_called_once_with()

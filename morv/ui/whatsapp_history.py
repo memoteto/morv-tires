@@ -4,8 +4,9 @@ from PySide6.QtWidgets import QComboBox
 from morv.core.email_policy import EmailError
 from morv.core.text import ltr
 from morv.core.whatsapp import WhatsAppError
-from morv.infra import communication_history, email_documents, whatsapp_history
-from morv.ui.document_table import DocumentTableDialog
+from morv.infra import communication_history, email_documents, shared_documents, whatsapp_history
+from morv.ui.whatsapp_labels import KINDS as WHATSAPP_LABELS
+from morv.ui.document_table import PagedDocumentTableDialog
 from morv.ui.table_model import TupleModel
 from morv.ui.widgets import ask, field, icon_button, info, muted
 
@@ -14,7 +15,16 @@ _STATUS = {"opened": "تم طلب فتح المحادثة", "failed": "تعذر 
 _KINDS = {"purchase_request": "طلب شراء", "sale": "فاتورة بيع", "sale_quote": "عرض سعر", "customer_statement": "كشف حساب عميل",
           "supplier_statement": "كشف حساب مورد", "installment_reminder": "تذكير قسط",
           "customer_receipt": "سند قبض", "installment_receipt": "إيصال تحصيل قسط",
-          "sale_return": "مرتجع بيع", "purchase_return": "مرتجع مشتريات"}
+          "sale_return": "مرتجع بيع", "purchase_return": "مرتجع مشتريات",
+          "supplier_offer": "تأكيد عرض المورد", "supplier_award": "بيان اعتماد مورد",
+    "installment_contract": "عقد بيع بالتقسيط",
+    "installment_original_schedule": "جدول الأقساط الأصلي",
+    "installment_bundle": "العقد مع جدول الأقساط",
+    "installment_schedule": "كشف حالة سداد الأقساط",
+    "customer_deposit": "مستند عربون",
+    "supplier_payment": "سند سداد مورد",
+    **{kind: WHATSAPP_LABELS[kind] for kind in (*shared_documents.ACCOUNT_MODES, "purchase_invoice", *shared_documents.VOUCHER_KINDS)},
+}
 
 _EMAIL_STATUS = {"accepted": "قبله خادم البريد", "rejected": "رفضه خادم البريد",
                  "not_sent": "لم يُرسل", "unknown": "نتيجة الإرسال غير مؤكدة", "pending": "محاولة قائمة"}
@@ -73,7 +83,7 @@ def last_reminder_text(session, data):
     return f"آخر تواصل لهذا القسط: {ltr(rows[0].at)} · {_STATUS[rows[0].status]}"
 
 
-class WhatsAppHistoryDialog(DocumentTableDialog):
+class WhatsAppHistoryDialog(PagedDocumentTableDialog):
     def __init__(self, session, kind, party_id, name, parent=None):
         super().__init__(f"سجل التواصل — {name}", parent)
         self.session, self.kind, self.party_id, self.offset = session, kind, party_id, 0
@@ -102,20 +112,9 @@ class WhatsAppHistoryDialog(DocumentTableDialog):
         self.confirm_button = icon_button("تأكيد الإرسال", "fa6-check")
         self.confirm_button.setAutoDefault(False)
         self.confirm_button.clicked.connect(self.confirm_selected)
-        self.previous = icon_button("السابق", "fa6-chevron-right")
-        self.next = icon_button("التالي", "fa6-chevron-left")
-        self.previous.clicked.connect(lambda: self.move_page(-100))
-        self.next.clicked.connect(lambda: self.move_page(100))
-        for button in (self.confirm_button, self.previous, self.next):
-            self.add_footer_widget(button)
-        self.add_close_footer()
-        self.view.selectionModel().selectionChanged.connect(self.update_selection)
+        self.add_page_footer(self.confirm_button)
         self.channel.currentIndexChanged.connect(self.change_channel)
         self.reload()
-
-    def selected(self):
-        selection = self.view.selectionModel().selectedRows()
-        return self.model.rows[selection[0].row()] if len(selection) == 1 else None
 
     def update_selection(self, *_args):
         row = self.selected()
@@ -140,19 +139,10 @@ class WhatsAppHistoryDialog(DocumentTableDialog):
         except EmailError as error:
             self.notice.show_message(str(error))
             rows = ()
-        self.model.reset_rows(rows)
-        self.count.setText(f"النتائج {self.offset + 1} — {self.offset + len(rows)}" if rows else "لا توجد نتائج")
-        self.previous.setEnabled(self.offset > 0)
-        self.next.setEnabled(len(rows) == 100)
-        self.update_selection()
-        self.view.columns.schedule()
+        self.set_page_records(rows, "لا توجد نتائج")
 
     def change_channel(self, *_args):
         self.offset = 0
-        self.reload()
-
-    def move_page(self, delta):
-        self.offset = max(0, self.offset + delta)
         self.reload()
 
     def confirm_selected(self):

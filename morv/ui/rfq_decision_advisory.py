@@ -7,6 +7,7 @@ from morv.core.money import fmt
 from morv.core.text import ltr
 from morv.ui.summary_widgets import aligned_amount_rows
 from morv.ui.tokens import LAYOUT
+from morv.ui.widgets import muted
 
 
 class AdvisoryMixin:
@@ -39,6 +40,17 @@ class AdvisoryMixin:
         row.addWidget(amounts)
         self.body.addWidget(self.result_card)
         self.result_card.hide()
+        self.timing_label = muted('')            # advisory delivery-time line; hidden when there is nothing to say
+        self.timing_label.setWordWrap(True)
+        self.timing_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.timing_label.hide()
+        self.body.addWidget(self.timing_label)
+        self.timing_warning = muted('')          # warnings are kept apart from good news and use the warning tone
+        self.timing_warning.setWordWrap(True)
+        self.timing_warning.setTextFormat(Qt.TextFormat.PlainText)
+        self.timing_warning.setProperty('financialTone', 'warn')
+        self.timing_warning.hide()
+        self.body.addWidget(self.timing_warning)
         self.advisory_proven = False
         self._comparison_fit_timer = QTimer(self, singleShot=True, interval=0)
         self._comparison_fit_timer.timeout.connect(self.fit_comparison_content)
@@ -132,11 +144,12 @@ class AdvisoryMixin:
         visibility = {
             'شروط العرض المحدد': selected is not None,
             'تعديل عرض المورد المحدد': selected is not None and self.session.can('purchases.rfq.quotes'),
-            'الأصناف المشتركة والمطلوبة': any(entry['item_id'] not in common and not (
+            'الأصناف المشتركة والمطلوبة': self.focus_item is None and any(entry['item_id'] not in common and not (
                 entry['qty'] or entry['year'] or entry.get('notes') or entry.get('source_line'))
                 for entry in self.entries),
-            'كل الأصناف المعروضة': bool(appearances.keys() - current),
-            'ربط البدائل': bool(self.alternative_source_ids()),
+            'كل الأصناف المعروضة': self.focus_item is None and bool(appearances.keys() - current),
+            'إضافة صنف': self.focus_item is None,
+            'ربط البدائل': self.focus_item is None and bool(self.alternative_source_ids()),
             'اشتراطات الصنف المحدد': ready and self.table.fixed.currentIndex().isValid(),
             'تفاصيل التنبيهات': self.advisory_alert,
         }
@@ -207,4 +220,5 @@ class AdvisoryMixin:
                                   'فرق التكلفة بعد خصم الضريبة لنفس الكميات المطلوبة')
                 self.saving_label.show()
                 saving.show()
+        self.show_timing()
         self.fit_advisory_table()

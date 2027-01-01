@@ -7,17 +7,19 @@ from PySide6.QtCore import Qt, QTimer, QSignalBlocker
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QAbstractItemView, QFileDialog, QLineEdit, QPushButton, QComboBox, QLabel, QMenu
 
+from morv.core import item_kinds
 from morv.core.money import fmt
 from morv.core.rfq import RequestLine, RfqError
 from morv.core.text import ltr
 from morv.infra import rfq, rfq_excel, settings, suppliers
 from morv.ui.adaptive_layout import AdaptiveFields
 from morv.ui.document_table import DocumentDraftDialog
+from morv.ui.discount_input import AmountOrPercentRow
 from morv.ui.rfq_line_model import QuoteDraftEditor, QuoteDraftModel
 from morv.ui.modal import Modal, ask
 from morv.ui.item_search import ItemSearch
 from morv.ui.party_search import MultiPartySearch, PartySearch, create_party_from_search
-from morv.ui.widgets import DateEdit, field, icon_button, ltr_edit, space_button_icon, action_row, section_card
+from morv.ui.widgets import int_edit, whole_number, DateEdit, field, icon_button, ltr_edit, space_button_icon, action_row, section_card
 
 
 class RequestDialog(DocumentDraftDialog):
@@ -41,8 +43,8 @@ class RequestDialog(DocumentDraftDialog):
             can_new=lambda: self.session.can("suppliers.manage") and self.session.can("purchases.rfq.manage"))
         self.draft_fields([("التاريخ", self.issued), ("انتهاء الطلب", self.expires)])
         self.summary_layout.insertWidget(1, field("الموردون المدعوون — بحث واختيار متعدد", self.parties))
-        self.item = ItemSearch(self, lambda: ("tire", "battery"))
-        self.qty = ltr_edit("الكمية")
+        self.item = ItemSearch(self, lambda: item_kinds.STOCKED)
+        self.qty = int_edit("الكمية")
         self.qty.setText("1")
         self.minimum_year = ltr_edit("اختياري")
         self.line_notes = QLineEdit()
@@ -92,7 +94,7 @@ class RequestDialog(DocumentDraftDialog):
             if self.selected_item is None:
                 raise RfqError("اختر الصنف من نتائج البحث")
             line = RequestLine(self.lines[self.editing].key if self.editing is not None else uuid.uuid4().hex,
-                               self.selected_item, int(self.qty.text()),
+                               self.selected_item, whole_number(self.qty.text()),
                                int(self.minimum_year.text()) if self.minimum_year.text().strip() else None,
                                self.line_notes.text())
             line.validate()
@@ -198,8 +200,10 @@ class QuoteOptionsDialog(Modal):
         self.add_footer("تطبيق", self.accept)
 
     def edit(self):
+        editors = [e.edit if isinstance(e, AmountOrPercentRow) else e for e in self.editors]
         values = [(editor, editor.currentIndex() if isinstance(editor, QComboBox) else editor.text())
-                  for editor in self.editors if isinstance(editor, (QLineEdit, QComboBox))]
+                  for editor in editors if isinstance(editor, (QLineEdit, QComboBox))]
+        units = [(e.unit_button, e.unit_button.isChecked()) for e in self.editors if isinstance(e, AmountOrPercentRow)]
         if self.exec():
             return True
         for editor, value in values:
@@ -208,6 +212,8 @@ class QuoteOptionsDialog(Modal):
                     editor.setCurrentIndex(value)
                 else:
                     editor.setText(value)
+        for button, checked in units:
+            button.setChecked(checked)
         return False
 
 
@@ -266,7 +272,7 @@ class QuoteDialog(DocumentDraftDialog):
                 self.offer_id = self.original_identity(quote_id)
                 detail = supplier_offers.get_offer(session.con,session.user,self.offer_id,revision_id=quote_id)
                 self.item_names = {ln.offered_item_id:row['item']['name'] for ln,row in zip(self.lines,detail['line_details'],strict=True)}
-                self.original_balances = {self.line_identity(ln):(ln.available_qty,row['balance'])
+                self.original_balances = {self.line_identity(ln):(ln.available_qty,row['balance'],ln.quantity_known)
                     for ln,row in zip(self.lines,detail['line_details'],strict=True)}
             self.supplier_id = self.original['supplier_id'] if self.original else None
             self.supplier = PartySearch(self,label='المورد',
@@ -350,13 +356,13 @@ class QuoteDialog(DocumentDraftDialog):
         if self.request is not None:
             self.request_line = _combo([(ln['id'], ln['item_snapshot']['name']) for ln in self.request['lines']])
         else:
-            self.item_search = ItemSearch(self,lambda:('tire','battery'),on_pick=self.pick_item)
+            self.item_search = ItemSearch(self,lambda: item_kinds.STOCKED,on_pick=self.pick_item)
             self.request_line = self.item_search
             self.item_search.textEdited.connect(self.clear_item_selection)
             QShortcut(QKeySequence('Alt+A'), self, activated=self.item_search.setFocus)
         self.lot_key = QLineEdit()
         self.lot_key.setPlaceholderText("هوية الدفعة — تلقائية إن تركت فارغة")
-        self.qty = ltr_edit()
+        self.qty = int_edit()
         self.price = ltr_edit(submit=True)
         self.price.setToolTip("اترك السعر فارغًا إذا لم يقدمه المورد")
         self.dot = ltr_edit("WWYY",submit=True)
@@ -373,7 +379,7 @@ class QuoteDialog(DocumentDraftDialog):
         self.conformity = _combo([('unknown','لم تؤكد المطابقة'),('match','مطابق'),('different','مختلف')])
         self.freight_share = ltr_edit("للشحن اليدوي فقط")
         self.line_notes = QLineEdit()
-        self.offered_item = ItemSearch(self, lambda: ("tire", "battery"), on_pick=self.pick_alternative)
+        self.offered_item = ItemSearch(self, lambda: item_kinds.STOCKED, on_pick=self.pick_alternative)
         self.line_tiers_button = icon_button("أسعار حسب الكمية", "fa6-percent")
         self.line_tiers_button.setToolTip('اختياري: عندما يتغير سعر الوحدة عند شراء كمية أكبر.')
         self.line_tiers_button.clicked.connect(self.edit_line_tiers)
@@ -506,7 +512,7 @@ class QuoteDialog(DocumentDraftDialog):
 
     @staticmethod
     def line_identity(line):
-        return line.lot_key,line.offered_item_id,line.dot
+        return line.lot_key,line.offered_item_id,line.dot_key()
 
     def sync_details_action(self, *_args):
         if self.request is None and hasattr(self,'details_button'):
@@ -566,7 +572,8 @@ class QuoteDialog(DocumentDraftDialog):
         for line in self.lines:
             identity = self.line_identity(line)
             old = self.original_balances.get(identity)
-            if old is not None and (line.available_qty != old[0] or identity in self.reconfirmed):
+            if old is not None and line.quantity_known and (
+                    line.available_qty != old[0] or not old[2] or identity in self.reconfirmed):
                 updates.append((old[1]['lot_id'],old[1]['token'],line.available_qty))
         return tuple(sorted(updates))
 
@@ -652,7 +659,8 @@ class QuoteDialog(DocumentDraftDialog):
         if not dialog.exec():
             return
         try:
-            additions = [self.with_default_tax(QuoteLine(None, uuid.uuid4().hex, qty, offered_item_id=iid))
+            additions = [self.with_default_tax(QuoteLine(None, uuid.uuid4().hex, qty if qty is not None else 0,
+                                                             offered_item_id=iid, quantity_known=qty is not None))
                          for iid, _, qty in dialog.result_items]
             for line in additions:
                 line.validate()
@@ -730,7 +738,8 @@ class QuoteDialog(DocumentDraftDialog):
             original = self.lines[self.editing] if self.editing is not None else QuoteLine(
                 self.request_line.currentData() if self.request else None, self.lot_key.text().strip() or uuid.uuid4().hex, 0)
             line = replace(original, request_line_id=self.request_line.currentData() if self.request else None,
-                lot_key=self.lot_key.text().strip() or original.lot_key, available_qty=int(self.qty.text()),
+                lot_key=self.lot_key.text().strip() or original.lot_key, available_qty=whole_number(self.qty.text()) if self.qty.text().strip() or original.quantity_known else 0,
+                quantity_known=original.quantity_known or bool(self.qty.text().strip()),
                 unit_price=parse_money(self.price.text()) if self.price.text().strip() else None,
                 offered_item_id=self.offered_item_id or (self.selected_item if self.request is None else None), tiers=tuple(self.line_tiers), tier_mode=self.line_tier_mode,
                 dot=self.dot.text().strip() or None, discount=Discount(self.discount_kind.currentData(),
@@ -792,7 +801,7 @@ class QuoteDialog(DocumentDraftDialog):
             self.pick_item(ln.offered_item_id,None,self.item_names[ln.offered_item_id])
         else:
             self.request_line.setCurrentIndex(self.request_line.findData(ln.request_line_id))
-        self.qty.setText(str(ln.available_qty))
+        self.qty.setText(str(ln.available_qty) if ln.quantity_known else '')
         self.lot_key.setText(ln.lot_key)
         self.price.setText('' if ln.unit_price is None else fmt(ln.unit_price))
         self.dot.setText(ln.dot or '')
@@ -824,7 +833,7 @@ class QuoteDialog(DocumentDraftDialog):
         from morv.core.money import fmt
         self.add_button.setText("إضافة" if self.editing is None else "تطبيق التعديل")
         names = {ln['id']:ln['item_snapshot']['name'] for ln in self.request['lines']} if self.request else self.item_names
-        self.line_model.reset_rows([(names[ln.request_line_id if self.request else ln.offered_item_id],str(ln.available_qty),
+        self.line_model.reset_rows([(names[ln.request_line_id if self.request else ln.offered_item_id],(str(ln.available_qty) if ln.quantity_known else 'غير محددة'),
                                     fmt(ln.unit_price) if ln.unit_price is not None else 'غير مقدم', ln.dot or 'غير محدد')
                                    for ln in self.lines])
         self.columns.schedule()
@@ -958,7 +967,7 @@ class TierDialog(DocumentDraftDialog):
         self.quantity = quantity
         self.tiers = list(tiers)
         self.editing = None
-        self.minimum_qty = ltr_edit()
+        self.minimum_qty = int_edit()
         self.minimum_value = ltr_edit()
         self.minimum_value.setParent(self)
         self.minimum_value.setVisible(not quantity)
@@ -993,7 +1002,7 @@ class TierDialog(DocumentDraftDialog):
         from morv.core.money import parse_money
         from morv.core.rfq import QuantityPrice, OrderDiscount, Discount
         try:
-            qty, value = int(self.minimum_qty.text()), parse_money(self.amount.text())
+            qty, value = whole_number(self.minimum_qty.text()), parse_money(self.amount.text())
             tier = QuantityPrice(qty,value) if self.quantity else OrderDiscount(
                 parse_money(self.minimum_value.text() or '0'),qty,Discount(self.discount_kind.currentData(),value))
             proposed = list(self.tiers)

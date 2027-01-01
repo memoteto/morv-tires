@@ -104,7 +104,7 @@ def edit_matches(window):
     if not window.wanted():
         window.notice.show_message('أدخل الاحتياج الفعلي أولًا')
         return
-    if window.advisory and not window.alternative_source_ids():
+    if window.advisory and (window.focus_item is not None or not window.alternative_source_ids()):
         return
     dialog = DocumentTableDialog('ربط البدائل' if window.advisory else 'ربط الأصناف والبدائل بالاحتياج',window)
     dialog.release_on_close = True

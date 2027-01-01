@@ -1,6 +1,6 @@
 """Suppliers screen: list, preview and add or edit dialog."""
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QLineEdit, QPlainTextEdit, QPushButton, QSpinBox,
+    QComboBox, QDialog, QLineEdit, QPlainTextEdit, QSpinBox,
 )
 
 from morv.core.money import MoneyError, fmt, parse_money
@@ -16,12 +16,12 @@ from morv.ui.purchase_return_dialogs import PurchaseReturnDialog, SupplierReturn
 from morv.ui.purchase_vat import SupplierVatFields
 from morv.ui.whatsapp_consent_field import ConsentCheckBox
 from morv.ui.email_contact_field import EmailContactField
-from morv.ui.whatsapp_documents import can_preview_statement, open_statement_whatsapp
 from morv.ui.whatsapp_history import can_view_history, open_history
-from morv.ui.widgets import ask, danger_button, field, ltr_edit, muted, primary_button
+from morv.ui.widgets import ask, field, ltr_edit, muted
 
 
 class SuppliersPage(ListPage):
+    cache_column_widths = True
     title = "الموردون"
     add_label = "مورد جديد"
     search_placeholder = "اسم المورد أو الموبايل (F2)"
@@ -40,7 +40,7 @@ class SuppliersPage(ListPage):
         return self.session.can("suppliers.manage")
 
     def fetch(self, con, query, filter_key, offset):
-        return suppliers.search(con, query, include_inactive=filter_key == "inactive", offset=offset)
+        return suppliers.search(con, query, only_inactive=filter_key == "inactive", offset=offset)
 
     def total(self) -> str:
         return f"{suppliers.count(self.session.con)} مورد نشط"
@@ -78,43 +78,81 @@ class SuppliersPage(ListPage):
         if extra:
             self.summary_section("بيانات إضافية", "truck")
             self.summary_details(extra)
-        if self.session.can_read("purchases.post") or self.session.can("items.cost_view"):
+        if self.session.can_see_cost():
             count, total = purchase_view.supplier_totals(self.session.con, s.id)
             self.summary_metrics([("فواتير الشراء", ltr(str(count))),
                                   ("إجمالي الفواتير", f"{ltr(fmt(total))} جنيه")])
+        specs = []
         if self.can_edit():
-            edit = primary_button("تعديل", "edit")
-            edit.clicked.connect(lambda: self.open_dialog(s.id))
-            toggle = danger_button("إيقاف" if s.active else "تفعيل", "pause" if s.active else "play")
-            toggle.clicked.connect(lambda: self.toggle_active(s))
-            self.actions(edit, toggle)
+            specs.extend([
+                ("supplier.edit", "تعديل", lambda: self.open_dialog(s.id), "edit"),
+                ("supplier.toggle", "إيقاف" if s.active else "تفعيل", lambda: self.toggle_active(s), "fa6-lock"),
+            ])
         if self.session.can("purchases.post"):
-            send_back = QPushButton("مرتجع للمورد")
-            send_back.clicked.connect(lambda: self.open_return(s))
-            returns = QPushButton("مرتجعات المورد")
-            returns.clicked.connect(lambda: self.open_returns(s))
-            self.actions(send_back, returns)
+            specs.extend([
+                ("supplier.return.create", "إنشاء مرتجع شراء", lambda: self.open_return(s), "fa6-boxes-stacked"),
+            ])
+            if not self.session.can("reports.view"):
+                specs.append(("supplier.return.history", "سجل مرتجعات الشراء",
+                              lambda: self.open_returns(s), "fa6-clock"))
+        if self.session.can("reports.view"):
+            specs.append(("supplier.statement.view", "حساب المورد", lambda: self.open_account(s), "fa6-eye"))
 
         communication = []
         if can_view_history(self.session, "supplier"):
             communication.append(("supplier.whatsapp.history", "سجل التواصل",
                                   lambda: open_history(self, self.session, "supplier", s.id, s.name),
                                   "fa6-clock-rotate-left"))
-        if can_preview_statement(self.session, "supplier", s.id):
-            communication.append(("supplier.whatsapp.statement", "كشف حساب واتساب",
-                                  lambda: open_statement_whatsapp(self, self.session, "supplier", s.id),
-                                  "fa6-whatsapp"))
         from morv.ui.email_documents import can_open, open_documents
-        if can_open(self.session, "supplier", s.id):
-            communication.append(("supplier.email.documents", "إرسال بالبريد",
-                                  lambda: open_documents(self, self.session, "supplier", s.id), "fa6-envelope"))
-        self.record_feature_actions(communication)
+        # Treasury permission does not grant access to the full supplier statement.
+        if not self.session.can("reports.view"):
+            if self.can_share_payments(s):
+                communication.append(("supplier.payment.documents", "إرسال سند سداد",
+                                      lambda: self.open_payment_documents(s), "fa6-share-nodes"))
+            elif can_open(self.session, "supplier", s.id, kinds=("supplier_payment",)):
+                communication.append(("supplier.email.documents", "إرسال سند سداد",
+                                      lambda: open_documents(self, self.session, "supplier", s.id,
+                                                             kinds=("supplier_payment",)), "fa6-envelope"))
+        self.record_feature_actions(specs + communication, compact=True, spaced_icons=True)
+
+    def can_share_payments(self, s: Supplier):
+        from morv.infra import whatsapp_shared_documents
+        from morv.infra.db.connection import DatabaseFailure
+
+        if not self.session.can("whatsapp.communicate") or not self.session.can("treasury.manage"):
+            return False
+        try:
+            return whatsapp_shared_documents.supplier_payments_available(self.session.con, self.session.user, s.id)
+        except (WhatsAppError, DatabaseFailure):
+            return False
+
+    def open_payment_documents(self, s: Supplier):
+        if not self.can_share_payments(s):
+            return
+        dialog = SupplierReturnsDialog(self.session, s.id, s.name, self, payments_only=True)
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
 
     def open_return(self, s: Supplier) -> None:
         dlg = PurchaseReturnDialog(self.session, s.id, s.name, self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.reload(keep_id=s.id)
             notify(self, "تم تسجيل مرتجع المشتريات بنجاح", s.name)
+
+    def open_account(self, s: Supplier) -> None:
+        if not self.session.can("reports.view"):
+            return
+        from morv.ui.party_account_dialog import PartyAccountDialog
+
+        dialog = PartyAccountDialog(self.session, "supplier", s.id, s.name, self)
+        try:
+            dialog.exec()
+            if dialog.changed:
+                self.reload(keep_id=s.id)
+        finally:
+            dialog.deleteLater()
 
     def open_returns(self, s: Supplier) -> None:
         SupplierReturnsDialog(self.session, s.id, s.name, self).exec()
@@ -193,8 +231,8 @@ class SupplierDialog(SectionedFormModal):
         hint = muted("تُستخدم مدة السداد في تقرير أعمار ديون الموردين.")
         hint.setWordWrap(True)
         mf.addWidget(hint)
-        self.vat_fields = SupplierVatFields(mf, s, side_by_side=True)
-        mf.addWidget(field("بيانات التحويل", self.bank))
+        self.vat_fields = SupplierVatFields(mf, s, side_by_side=True,
+                                            trailing_field=field("بيانات التحويل", self.bank))
         self.finish_sections(expanded=s and any((
             s.contact_person, s.phone2, s.payment_days, s.credit_limit, s.commercial_reg, s.tax_id, s.bank_info,
             s.vat_status != "unknown", s.supplies != "both", s.pay_method != "cash")))
@@ -211,7 +249,7 @@ class SupplierDialog(SectionedFormModal):
         s = Supplier(self.s.id if self.s else None, self.name.text(), self.mobile.text(), self.phone2.text(),
                      self.contact.text(), self.address.text(), self.tax.text(), self.notes.toPlainText(), True,
                      self.days.value(), limit, self.supplies.currentData(), self.pay.currentData(),
-                     self.creg.text(), self.bank.text(), *self.vat_fields.values())
+                     self.creg.text(), self.bank.text(), **self.vat_fields.values())
         s.email, s.email_ok = self.email_contact.values()
         try:
             options = {**self.wa.save_options(), **self.email_contact.save_options()}

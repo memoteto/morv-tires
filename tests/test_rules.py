@@ -4,6 +4,7 @@ import io
 import tokenize
 import re
 import unittest
+from importlib.util import resolve_name
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -68,28 +69,111 @@ class DocstringTest(unittest.TestCase):
         return py_files(PKG, ROOT / "tools") + [ROOT / "run.py", ROOT / "run_tests.py"]
 
 
+def forbidden_imports(source: str, package: str, forbidden: tuple[str, ...]) -> set[str]:
+    names = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            names.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            module = node.module or ""
+            if node.level:
+                module = resolve_name("." * node.level + module, package)
+            names.add(module)
+            names.update(f"{module}.{alias.name}" for alias in node.names)
+    return {name for name in names if any(name == prefix or name.startswith(prefix + ".")
+                                          for prefix in forbidden)}
+
+
 class LayersTest(unittest.TestCase):
-    def imports(self, path: Path) -> set[str]:
-        names = set()
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if isinstance(node, ast.Import):
-                names |= {a.name.split(".")[0] for a in node.names}
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                names.add(node.module.split(".")[0])
-        return names
+    CORE_FORBIDDEN = ("PySide6", "sqlite3", "morv.infra", "morv.ui", "morv.app")
+
+    def imports_from_file(self, path: Path, forbidden: tuple[str, ...]) -> set[str]:
+        package = ".".join(path.relative_to(ROOT).parts[:-1])
+        return forbidden_imports(path.read_text(encoding="utf-8"), package, forbidden)
+
+    def test_core_import_guard_rejects_cross_layer_dependencies(self):
+        rejected = (
+            "import morv.infra.settings as settings",
+            "from morv.infra import settings",
+            "from morv import infra as data",
+            "from .. import infra as data",
+            "from ..infra import settings",
+            "def deferred():\n    from morv.ui import theme",
+            "from ..app.main import main",
+            "import PySide6.QtCore",
+            "from sqlite3 import Connection",
+        )
+        for source in rejected:
+            with self.subTest(source=source):
+                self.assertTrue(forbidden_imports(source, "morv.core", self.CORE_FORBIDDEN))
+
+    def test_core_import_guard_allows_pure_dependencies(self):
+        allowed = (
+            "from morv import APP_ID",
+            "from .money import fmt",
+            "import morv.core.money",
+            "from ..core import money",
+            "import sqlite3_helper",
+        )
+        for source in allowed:
+            with self.subTest(source=source):
+                self.assertFalse(forbidden_imports(source, "morv.core", self.CORE_FORBIDDEN))
+
+    def test_ui_import_guard_preserves_infra_access(self):
+        self.assertTrue(forbidden_imports("import sqlite3.dbapi2 as db", "morv.ui", ("sqlite3",)))
+        self.assertFalse(forbidden_imports("from morv.infra import customers", "morv.ui", ("sqlite3",)))
 
     def test_core_is_pure(self):
         for f in py_files(PKG / "core"):
-            bad = self.imports(f) & {"PySide6", "sqlite3"}
+            bad = self.imports_from_file(f, self.CORE_FORBIDDEN)
             self.assertFalse(bad, f"{f.name} يستورد {bad}")
 
     def test_ui_has_no_sql(self):
         sql = re.compile(r"\b(SELECT|INSERT|UPDATE|DELETE)\b.*\b(FROM|INTO|SET|WHERE)\b")
         for f in py_files(PKG / "ui"):
-            self.assertNotIn("sqlite3", self.imports(f), f.name)
+            self.assertFalse(self.imports_from_file(f, ("sqlite3",)), f.name)
             for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
                 if isinstance(node, ast.Constant) and isinstance(node.value, str):
                     self.assertIsNone(sql.search(node.value), f"SQL داخل {f.name}")
+
+    def test_shared_models_are_imported_from_their_owners(self):
+        reexports = tuple("morv.ui.listpage." + name
+                          for name in ("TupleModel", "SummaryAdaptiveTable", "SummaryDetailRow"))
+        for f in py_files(PKG / "ui"):
+            self.assertFalse(self.imports_from_file(f, reexports), str(f))
+
+    def test_shared_sales_components_do_not_import_business_pages(self):
+        for filename in ("party_search.py", "sale_quote_dialog.py", "dashboard_page.py", "sales_presentation.py"):
+            path = PKG / "ui" / filename
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom):
+                    names = [node.module or ""]
+                    if node.module in ("morv.ui", None) or node.level:
+                        names.extend(alias.name for alias in node.names)
+                elif isinstance(node, ast.Import):
+                    names = [alias.name for alias in node.names]
+                else:
+                    continue
+                for name in names:
+                    self.assertNotIn(name.rsplit(".", 1)[-1], {"pos_page", "purchases_page"},
+                                     f"{filename}:{node.lineno} imports {name}")
+
+    def test_shared_sales_presentation_preserves_prices_and_labels(self):
+        from morv.ui.sales_presentation import (PAYMENT_LABELS, POS_PAYMENT_LABELS, PRINT_PAYMENT_LABELS,
+                                                 TIER_LABELS, tier_price)
+
+        self.assertEqual(tuple(TIER_LABELS), ("retail", "wholesale", "super"))
+        for tier, expected in zip(TIER_LABELS, (12000, 10000, 8000), strict=True):
+            self.assertEqual(tier_price(tier, 12000, 10000, 8000), expected)
+        for tier in ("wholesale", "super"):
+            self.assertEqual(tier_price(tier, 12000, 0, 0), 12000)
+        with self.assertRaises(KeyError):
+            tier_price("unknown", 12000, 10000, 8000)
+        self.assertEqual(tuple(PAYMENT_LABELS), ("cash", "card", "transfer", "wallet", "credit", "installment"))
+        self.assertEqual(POS_PAYMENT_LABELS, {**PAYMENT_LABELS, "card": "بطاقة / ماكينة POS"})
+        self.assertEqual(PAYMENT_LABELS["card"], "بطاقة")
+        self.assertEqual(PRINT_PAYMENT_LABELS, {**PAYMENT_LABELS, "deposit": "من العربون"})
 
 
 class MoneyTest(unittest.TestCase):
@@ -181,3 +265,23 @@ class UiRulesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestDiscoveryTest(unittest.TestCase):
+    """A test class imported into another test module is discovered twice, and CI rejects duplicate test IDs."""
+
+    def test_no_test_module_imports_a_class_that_holds_tests(self):
+        tests_dir = ROOT / "tests"
+        holders = {}
+        for f in tests_dir.glob("*.py"):
+            for node in ast.parse(f.read_text(encoding="utf-8")).body:
+                if isinstance(node, ast.ClassDef) and any(
+                        isinstance(m, ast.FunctionDef) and m.name.startswith("test") for m in node.body):
+                    holders.setdefault(f.stem, set()).add(node.name)
+        for f in tests_dir.glob("*.py"):
+            for node in ast.parse(f.read_text(encoding="utf-8")).body:      # Top level only: a local import is not found
+                if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith("tests."):
+                    source = node.module.split(".")[-1]
+                    for alias in node.names:
+                        with self.subTest(file=f.name, name=alias.name):
+                            self.assertNotIn(alias.name, holders.get(source, set()))

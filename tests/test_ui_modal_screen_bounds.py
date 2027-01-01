@@ -172,6 +172,59 @@ class ModalDefaultsTest(unittest.TestCase):
             self.assertTrue(available.contains(dlg.frameGeometry()))
             self.assertTrue(dlg.footer.isVisibleTo(dlg))
 
+    def test_notice_only_growth_keeps_large_form_inside_screen(self):
+        from PySide6.QtCore import QPoint, QRect
+        from PySide6.QtWidgets import QWidget
+
+        from morv.ui.modal import Modal
+        from tests.qt_app import wait_until
+        from tools.ui_audit import _settle
+
+        dlg = own_widget(self, Modal("نموذج طويل"))
+        body = QWidget()
+        body.setMinimumHeight(dlg.maximumHeight() * 2)
+        dlg.body.addWidget(body)
+        save = dlg.add_footer("حفظ", dlg.accept)
+        dlg.show()
+        _settle(self.app)
+        available = dlg.screen().availableGeometry()
+
+        def geometry():
+            return (dlg.frameGeometry().getRect(), dlg.minimumHeight(),
+                    dlg.maximumHeight(), dlg.scroll.minimumHeight(),
+                    dlg.scroll.geometry().getRect(), dlg.footer.geometry().getRect())
+
+        def fits():
+            return (dlg.minimumHeight() <= dlg.maximumHeight()
+                    and dlg.height() <= dlg.maximumHeight()
+                    and available.contains(dlg.frameGeometry())
+                    and dlg.footer.isVisibleTo(dlg)
+                    and dlg.rect().contains(QRect(dlg.footer.mapTo(dlg, QPoint()),
+                                                  dlg.footer.size()))
+                    and save.isEnabled() and save.isVisibleTo(dlg)
+                    and dlg.footer.rect().contains(QRect(save.mapTo(dlg.footer, QPoint()),
+                                                         save.size()))
+                    and not dlg._content_fit_timer.isActive())
+
+        self.assertTrue(wait_until(fits), f"invalid initial fixture: {geometry()}")
+        self.assertEqual(dlg.height(), dlg.maximumHeight())
+        self.assertGreater(dlg.scroll.verticalScrollBar().maximum(), 0)
+        self.assertFalse(dlg.notice.isVisible())
+        initial_height = dlg.height()
+
+        # Unlike folding the scroll body, this changes only the fixed chrome.
+        dlg.notice.show_message("تم الإرسال إلى خادم البريد بنجاح؛ الوصول غير مؤكد",
+                                "success")
+        _settle(self.app)
+        self.assertTrue(dlg.notice.isVisibleTo(dlg))
+        self.assertTrue(wait_until(fits), f"notice-only overflow: {geometry()}")
+        self.assertGreater(dlg.scroll.verticalScrollBar().maximum(), 0)
+        dlg.notice.show_message("")
+        _settle(self.app)
+        self.assertTrue(wait_until(fits), f"notice-clear overflow: {geometry()}")
+        self.assertFalse(dlg.notice.isVisible())
+        self.assertEqual(dlg.height(), initial_height)
+
     def test_content_fit_stops_when_the_form_is_idle(self):
         from PySide6.QtTest import QSignalSpy, QTest
         from PySide6.QtWidgets import QLabel
@@ -185,3 +238,31 @@ class ModalDefaultsTest(unittest.TestCase):
         fits = QSignalSpy(dlg._content_fit_timer.timeout)
         QTest.qWait(100)
         self.assertEqual(fits.count(), 0, "content fitting must not reschedule itself at idle")
+
+
+@require_qt()
+class ModalShowMissingTest(unittest.TestCase):
+    def test_a_missing_control_is_scrolled_into_view_after_the_notice_takes_its_room(self):
+        import time
+
+        from PySide6.QtWidgets import QCheckBox, QLabel
+
+        from morv.ui.modal import Modal
+        app = get_app()
+        dlg = own_widget(self, Modal("نموذج طويل", None, size="small"))
+        for _ in range(40):
+            dlg.body.addWidget(QLabel("سطر"))
+        last = QCheckBox("تأكيد في آخر النموذج")
+        dlg.body.addWidget(last)
+        dlg.show()
+        app.processEvents()
+        dlg.show_missing(last, "أكّد أولًا")
+        deadline = time.monotonic() + 1
+        while time.monotonic() < deadline:
+            app.processEvents()
+            time.sleep(0.01)
+        bar = dlg.scroll.verticalScrollBar()
+        self.assertGreater(bar.value(), 0)
+        top = last.mapTo(dlg.scroll.viewport(), last.rect().topLeft()).y()
+        self.assertTrue(0 <= top < dlg.scroll.viewport().height())          # the control is inside the viewport
+        self.assertTrue(dlg.notice.isVisibleTo(dlg))

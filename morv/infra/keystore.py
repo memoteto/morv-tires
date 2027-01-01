@@ -2,11 +2,10 @@
 import base64
 import ctypes
 import json
-import os
 import sys
 from pathlib import Path
 
-from morv.infra import paths
+from morv.infra import paths, private_files
 
 FILE_NAME = "device.key"
 _ENTROPY = b"morv_tires_device_key_v1"
@@ -47,12 +46,8 @@ def save_dek(dek: bytes) -> str:
         scheme, payload = "file", dek
     p = key_path()
     tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"scheme": scheme, "dek": base64.b64encode(payload).decode("ascii")}),
-                   encoding="utf-8")
-    try:
-        os.chmod(tmp, 0o600)
-    except OSError:
-        pass
+    with private_files.open_output(tmp, "w", encoding="utf-8") as stream:
+        stream.write(json.dumps({"scheme": scheme, "dek": base64.b64encode(payload).decode("ascii")}))
     tmp.replace(p)
     return scheme
 
@@ -62,6 +57,7 @@ def load_dek() -> bytes | None:
     if not p.exists():
         return None
     try:
+        private_files.restrict_existing(p)
         rec = json.loads(p.read_text(encoding="utf-8"))
         payload = base64.b64decode(rec["dek"])
         if rec["scheme"] == "dpapi":

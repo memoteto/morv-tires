@@ -1,21 +1,21 @@
 """Sales invoices and returns: list and preview; new invoices come from the POS."""
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QDialog, QPushButton, QStackedWidget, QTabWidget
+from PySide6.QtWidgets import QDialog, QStackedWidget, QTabWidget
 
 from morv.core.money import fmt
 from morv.core.text import ltr
 from morv.core.whatsapp import WhatsAppError
-from morv.infra import sale_view, whatsapp_returns
+from morv.core import old_goods as old_rules
+from morv.infra import users, old_goods, quantity_corrections, sale_returns, sale_view, warranties, whatsapp_returns
 from morv.ui.listpage import ListPage
 from morv.ui.notifications import notify
+from morv.ui.sale_quantity_correction_dialog import SaleQuantityCorrectionDialog, SaleQuantityReversalDialog
 from morv.ui.sale_return_dialog import SaleReturnDialog
-from morv.ui.widgets import muted_icon, space_button_icon
-
-PAYMENT_LABELS = {"cash": "نقدي", "card": "بطاقة", "transfer": "تحويل / محفظة", "wallet": "محفظة",
-                  "credit": "آجل", "installment": "تقسيط"}
-
+from morv.ui.sales_presentation import PAYMENT_LABELS
+from morv.ui.widgets import muted_icon
 
 class SalesPage(ListPage):
+    cache_column_widths = True
     title = "فواتير البيع والمرتجعات"
     add_label = "فاتورة بيع جديدة"
     search_placeholder = "رقم الفاتورة، اسم العميل، أو الموبايل (F2)"
@@ -38,11 +38,27 @@ class SalesPage(ListPage):
         super().__init__(session)
 
     def sync_access(self):
+        self.warranty_btn.setEnabled(self.can_view())
         if self.add_btn is not None:
             self.add_btn.setEnabled(self.can_edit())
 
     def can_view(self, con=None) -> bool:
         return self.session.can_read("sales.post", con)
+
+    def extra_actions(self) -> list:
+        self.warranty_btn = self.header_feature_action("sale.warranty.search", "الضمان", self.open_warranties,
+                                                       "fa6-shield-halved")
+        return [self.warranty_btn]
+
+    def open_warranties(self) -> None:
+        from morv.ui.warranty_dialogs import WarrantySearchDialog
+        if self.can_view():
+            WarrantySearchDialog(self.session, self).exec()
+
+    def register_warranty(self, sale_id: int) -> None:
+        from morv.ui.warranty_dialogs import register_for_sale
+        if register_for_sale(self, self.session, sale_id):
+            notify(self, "تم تسجيل الضمان")
 
     def fetch(self, con, query, filter_key, offset):
         if not self.can_view(con):
@@ -86,17 +102,34 @@ class SalesPage(ListPage):
         self.summary_details(details)
         self.summary_section("وسائل الدفع", "cash")
         self.summary_details([(PAYMENT_LABELS.get(p[0], p[0]), ltr(fmt(p[1]))) for p in inv.payments])
+        received = old_goods.for_sale(self.session.con, row_id)
+        if received:
+            self.summary_section("القديم المستلم", "inventory")
+            self.summary_details([(f"{old_rules.CATEGORIES[c]} · {d} × {ltr(str(q))}", ltr(fmt(v)))
+                                  for c, d, q, v in received])
         self.summary_section("تفاصيل الأصناف", "tire")
         headers = ["الصنف", "الكمية", "سعر الوحدة", "الإجمالي"]
-        rows = [(f"{ln.line_no}. {ln.item_name}", ltr(str(ln.qty)),
-                 ltr(fmt(ln.unit_price)), ltr(fmt(ln.net_total))) for ln in inv.lines]
         if inv.tax_enabled:
             headers[2] = "سعر شامل" if inv.prices_tax_inclusive else "سعر غير شامل"
             headers.extend(["الخصم", "المعاملة الضريبية", "مبلغ الضريبة"])
-            rows = [row + (ltr(fmt(ln.line_discount + ln.invoice_share)),
-                           ln.tax_label, ltr(fmt(ln.tax_amount)))
-                    for row, ln in zip(rows, inv.lines, strict=True)]
+        rows = []
+        for ln in inv.lines:
+            # The posted line is shown as recorded; a corrected line adds a marked, display-only row beneath it.
+            row = (f"{ln.line_no}. {ln.item_name}", ltr(str(ln.qty)), ltr(fmt(ln.unit_price)), ltr(fmt(ln.net_total)))
+            if inv.tax_enabled:
+                row += (ltr(fmt(ln.line_discount + ln.invoice_share)), ln.tax_label, ltr(fmt(ln.tax_amount)))
+            rows.append(row)
+            if ln.added_qty:
+                shown = ("بعد تصحيح الكمية (للعرض)", ltr(str(ln.effective_qty)), ltr(fmt(ln.corrected_unit_price)),
+                         ltr(fmt(ln.net_total)))
+                rows.append(shown + (("", "", "") if inv.tax_enabled else ()))
         self.summary_records(headers, rows)
+        if inv.corrections:
+            self.summary_section("تصحيحات الكمية", "alert")
+            self.summary_table(
+                ["المستند", "الصنف", "الكمية", "التاريخ", "الحالة"],
+                [(ltr(c[1]), ltr(str(c[3])), ltr(f"{quantity_corrections.history_delta(c):+d}"), ltr(c[8]),
+                  "عكس" if c[2] == "reversal" else ("معكوس" if c[10] else "فعّال")) for c in inv.corrections])
         if inv.returned:
             self.summary_section("المرتجعات", "alert")
             self.summary_table(
@@ -105,48 +138,39 @@ class SalesPage(ListPage):
             reasons = [(ltr(r[0]), r[3]) for r in inv.returns if r[3]]
             if reasons:
                 self.summary_details(reasons)
-        buttons = []
-        for label, handler in (("طباعة", self.print_sale), ("معاينة الطباعة", self.preview_sale)):
-            btn = QPushButton(label)
-            btn.clicked.connect(lambda _=False, h=handler: h(inv))
-            buttons.append(btn)
+        specs = [
+            ("sale.preview", "معاينة الطباعة", lambda: self.preview_sale(inv), "fa6-eye"),
+        ]
         if self.can_return():
-            btn = QPushButton("مرتجع من الفاتورة")
-            btn.clicked.connect(lambda: self.open_return(row_id))
-            buttons.append(btn)
-        self.actions(*buttons)
-        if self.session.readonly:
-            return
-        from morv.ui.email_documents import can_open, open_documents
-        if can_open(self.session, "sale", row_id):
-            self.record_feature_action("sale.email.documents", "إرسال بالبريد",
-                                       lambda: open_documents(self, self.session, "sale", row_id), "fa6-envelope")
-        try:
-            returns = whatsapp_returns.sale_return_documents(self.session.con, self.session.user, row_id, limit=1)
-        except WhatsAppError:
-            returns = ()
-        if returns:
-            action = self.record_feature_action("sale.whatsapp.returns", "مرتجعات البيع عبر واتساب",
-                                                lambda: self.preview_returns(row_id), "fa6-whatsapp")
-            space_button_icon(action)
-        from morv.infra.whatsapp_documents import sale_recipient
-        try:
-            sale_recipient(self.session.con, self.session.user, row_id)
-        except WhatsAppError:
-            return
-        self.record_feature_action("sale.whatsapp.preview", "معاينة واتساب",
-                                   lambda: self.preview_whatsapp(row_id), "chat")
+            specs.append(("sale.return.create", "مرتجع من الفاتورة",
+                          lambda: self.open_return(row_id), "fa6-boxes-stacked"))
+        if self.session.can("sales.post") and any(
+                ln.qty > ln.held for ln in warranties.battery_lines(self.session.con, row_id)):
+            specs.append(("sale.warranty.record", "تسجيل الضمان",
+                          lambda: self.register_warranty(row_id), "fa6-shield-halved"))
+        if self.can_correct_quantity():
+            kinds = quantity_corrections.sale_line_kinds(self.session.con, row_id)
+            if any(kinds.get(ln.sale_line_id) in quantity_corrections.SUPPORTED_KINDS for ln in inv.lines):
+                specs.append(("sale.qty_correction.create", "تصحيح كمية بيع",
+                              lambda: self.correct_quantity(row_id), "fa6-pen"))
+            if any(c[2] == "correction" and not c[10] for c in inv.corrections):   # c[10]: already reversed
+                specs.append(("sale.qty_correction.reverse", "عكس تصحيح الكمية",
+                              lambda: self.reverse_quantity_correction(row_id), "fa6-clock-rotate-left"))
+        if inv.returns and self.session.can_read("sales.return"):
+            specs.append(("sale.whatsapp.returns", "مرتجعات الفاتورة",
+                          lambda: self.preview_returns(row_id), "fa6-clock"))
+        self.record_feature_actions(specs, compact=True, spaced_icons=True)
 
     def preview_returns(self, sale_id):
         from morv.ui.whatsapp_return_dialogs import SaleReturnsWhatsAppDialog
         from morv.ui.widgets import info
 
         try:
-            if not whatsapp_returns.sale_return_documents(
+            if not whatsapp_returns.local_sale_returns(
                     self.session.con, self.session.user, sale_id, limit=1):
-                raise WhatsAppError("لا توجد مرتجعات متاحة لهذه الفاتورة")
-        except WhatsAppError as error:
-            info(self, "واتساب", str(error), error=True)
+                raise ValueError("لا توجد مرتجعات متاحة لهذه الفاتورة")
+        except ValueError as error:
+            info(self, "مرتجعات الفاتورة", str(error), error=True)
             return
         dlg = SaleReturnsWhatsAppDialog(self.session, sale_id, self)
         try:
@@ -154,12 +178,12 @@ class SalesPage(ListPage):
         finally:
             dlg.deleteLater()
 
-    def preview_whatsapp(self, sale_id):
+    def preview_whatsapp(self, sale_id, *, parent=None):
         from morv.ui.whatsapp_documents import SaleWhatsAppPreview
         from morv.ui.widgets import info
 
         try:
-            dialog = SaleWhatsAppPreview(self.session, sale_id, self)
+            dialog = SaleWhatsAppPreview(self.session, sale_id, parent or self)
         except WhatsAppError as error:
             info(self, "واتساب", str(error), error=True)
             return
@@ -169,21 +193,42 @@ class SalesPage(ListPage):
         from morv.infra import shop
         return shop.load(self.session.con)
 
-    def print_sale(self, inv) -> None:
-        from morv.ui import printing
-        from morv.ui.widgets import info
-        shop_data = self._shop()
-        try:
-            where = printing.send(shop_data, printing.sale_document(inv, shop_data))
-        except printing.PrintError as e:
-            info(self, "الطباعة", str(e), error=True)
-            return
-        notify(self, "الطباعة", f"أُرسلت الفاتورة {inv.number} إلى {where}")
-
     def preview_sale(self, inv) -> None:
+        from morv.infra.db.connection import DatabaseFailure
+        from morv.infra.whatsapp_documents import sale_recipient
         from morv.ui import printing
+        from morv.infra.email_documents import Ref
+        from morv.ui.widgets import info
+
         shop_data = self._shop()
-        printing.PrintPreview(self, shop_data, printing.sale_document(inv, shop_data)).exec()
+        def review():
+            if not self.can_view():
+                raise ValueError("لا تملك صلاحية الاطلاع على فواتير البيع")
+            if sale_view.get_sale(self.session.con, inv.id) != inv or self._shop() != shop_data:
+                raise ValueError("تغير المستند أو بيانات المحل؛ أعد فتح المعاينة")
+
+        try:
+            review()
+            dialog = printing.PrintPreview(self, shop_data, printing.sale_document(inv, shop_data),
+                                           allow_export=True, review=review)
+        except (ValueError, LookupError, DatabaseFailure, printing.PrintError) as error:
+            info(self, "معاينة الفاتورة", str(error), error=True)
+            return
+
+        whatsapp_action = None
+        if self.session.can("whatsapp.communicate"):
+            try:
+                sale_recipient(self.session.con, self.session.user, inv.id)
+            except (WhatsAppError, DatabaseFailure):
+                pass
+            else:
+                whatsapp_action = lambda: self.preview_whatsapp(inv.id, parent=dialog)
+        printing.add_reviewed_sharing(dialog, self.session, review, email_ref=Ref("sale", inv.id),
+                                     whatsapp_action=whatsapp_action)
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
 
     def can_return(self) -> bool:
         return self.session.can("sales.return")
@@ -192,12 +237,33 @@ class SalesPage(ListPage):
         if not self.can_return():
             return
         con = self.session.con
+        blocked = sale_returns.corrected_block(con, sale_id)
+        if blocked:
+            notify(self, "المرتجع موقوف", blocked, level="warning")
+            return
         dlg = SaleReturnDialog(self.session, sale_view.get_sale(con, sale_id),
                                sale_view.returnable_lines(con, sale_id),
                                sale_view.refund_methods(con, sale_id), self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.reload(keep_id=sale_id)
             notify(self, "تم تسجيل مرتجع البيع بنجاح")
+
+    def can_correct_quantity(self) -> bool:
+        con = self.session.con
+        return (self.session.can("sales.correct_quantity") and users.is_active_manager(con, self.session.user)
+                and quantity_corrections.available(con))
+
+    def correct_quantity(self, sale_id: int) -> None:
+        dlg = SaleQuantityCorrectionDialog(self.session, sale_view.get_sale(self.session.con, sale_id), self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.reload(keep_id=sale_id)
+            notify(self, "تم ترحيل تصحيح كمية البيع")
+
+    def reverse_quantity_correction(self, sale_id: int) -> None:
+        dlg = SaleQuantityReversalDialog(self.session, sale_view.get_sale(self.session.con, sale_id), self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.reload(keep_id=sale_id)
+            notify(self, "تم عكس تصحيح كمية البيع")
 
     def open_dialog(self, row_id):
         if row_id is not None:

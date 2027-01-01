@@ -16,6 +16,17 @@ class RequirementsTest(unittest.TestCase):
         loose = [ln for ln in self._lines("requirements.txt") if not PIN.match(ln)]
         self.assertEqual([], loose, "a range makes the built copy depend on the day it was built")
 
+    def test_qt_runtime_matches_the_security_fixed_pin(self):
+        from PySide6 import __version__ as binding_version
+        from PySide6.QtCore import qVersion
+        from shiboken6 import __version__ as shiboken_version
+
+        expected, = [line.split("==", 1)[1] for line in self._lines("requirements.txt")
+                     if line.startswith("PySide6-Essentials==")]
+        self.assertGreaterEqual(tuple(map(int, expected.split("."))), (6, 12, 1))
+        self.assertEqual((binding_version, shiboken_version, qVersion()), (expected,) * 3)
+        print(f"DEP02_QT binding={binding_version} shiboken={shiboken_version} runtime={qVersion()}", flush=True)
+
     def test_the_build_and_test_tools_are_pinned_too(self):
         loose = [ln for ln in self._lines("requirements-dev.txt") if not PIN.match(ln)]
         self.assertEqual([], loose)

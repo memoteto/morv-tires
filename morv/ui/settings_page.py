@@ -3,21 +3,22 @@
 from PySide6.QtCore import QEvent, QSize, Qt, QTimer
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QFileDialog,
                                QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-                               QPushButton, QSizePolicy, QSpinBox, QStackedWidget, QTableView,
+                               QPushButton, QSizePolicy, QSpinBox, QStackedWidget, QTabBar, QTableView,
                                QVBoxLayout, QWidget)
 
 from morv.core import security
+from morv.core.money import MoneyError, fmt, parse_money
 from morv.core.text import ltr
 from morv.infra import backup, settings, users, vault
 from morv.ui import theme, tokens
 from morv.ui.adaptive_layout import AdaptiveCards, AdaptiveFields, AdaptiveTableColumns, PageFrame
-from morv.ui.listpage import TupleModel
+from morv.ui.table_model import TupleModel
 from morv.ui.modal import Modal
 from morv.ui.models import AuditModel, BackupsModel
 from morv.ui.audit_display import entity_label
 from morv.ui.shop_settings import PrintingTab, ShopTab
 from morv.ui.widgets import (DateEdit, Notice, PasswordEdit, action_row, ask, card, danger_button, field, form, info, ltr_edit, muted,
-                             primary_button, section_card, icon_button, kbd)
+                             primary_button, section_card, icon_button, kbd, muted_icon)
 
 SHORTCUTS = [
     ("F2", "البحث في القوائم أو البحث عن صنف في نقطة البيع"),
@@ -48,11 +49,9 @@ def _table(model) -> QTableView:
 
 
 SETTINGS_GROUPS = (
-    ("إدارة المحل", "home", (
+    ("إدارة النشاط", "home", (
         ("shop", "بيانات المحل", "home", "settings.edit"),
-        ("printing", "المستندات والطباعة", "printer", "settings.edit"),
-        ("whatsapp", "واتساب والرسائل", "chat", "settings.edit"),
-        ("email", "البريد الإلكتروني", "fa6-envelope", "email.settings"),
+        ("sales_options", "طرق الدفع وفئات الأسعار", "cash", "settings.edit"),
         ("item_fields", "حقول بطاقة الصنف", "inventory", "settings.edit"),
     )),
     ("الإدارة المالية", "treasury", (
@@ -60,16 +59,28 @@ SETTINGS_GROUPS = (
         ("opening", "الأرصدة الافتتاحية", "cash", "opening.post"),
         ("tax", "الضريبة", "reports", "tax.settings"),
     )),
-    ("الأمان والبيانات", "shield", (
+    ("المستندات والتواصل", "printer", (
+        ("printing", "المستندات والطباعة", "printer", "settings.edit"),
+        ("whatsapp", "واتساب", "chat", "settings.edit"),
+        ("email", "البريد الإلكتروني", "fa6-envelope", "email.settings"),
+        ("internal_recipient", "المستلم الداخلي", "fa6-share-nodes", "email.settings"),
+    )),
+    ("إدارة النظام", "shield", (
         ("users", "المستخدمون والصلاحيات", "user", "users.manage"),
         ("audit", "سجل العمليات", "reports", "users.manage"),
         ("backup", "النسخ الاحتياطي والاستعادة", "usb", None),
-    )),
-    ("تفضيلات البرنامج", "settings", (
         ("appearance", "المظهر والخطوط", "font", None),
         ("shortcuts", "اختصارات لوحة المفاتيح", "settings", None),
     )),
 )
+
+SETTINGS_SECTIONS = {
+    "communication": ("الإرسال والتواصل", "chat", ("whatsapp", "email", "internal_recipient")),
+    "preferences": ("تفضيلات البرنامج", "settings", ("appearance", "shortcuts")),
+}
+SECTION_BY_ROUTE = {
+    route: section for section, (_, _, routes) in SETTINGS_SECTIONS.items() for route in routes
+}
 
 
 class SettingsPage(PageFrame):
@@ -81,6 +92,15 @@ class SettingsPage(PageFrame):
         self.links = {}
         self._routes = {}
         self.current_key = None
+        self.section_tabs = QTabBar()
+        self.section_tabs.setExpanding(False)
+        self.section_tabs.setElideMode(Qt.TextElideMode.ElideNone)
+        self.section_tabs.setAccessibleName("أقسام الإعدادات")
+        self.section_tabs.currentChanged.connect(self._section_changed)
+        self.section_tabs.hide()
+        # The tab selector and its content form one pane, not two separate sections.
+        self.body.setSpacing(0)
+        self.body.addWidget(self.section_tabs)
         self.stack = QStackedWidget()
         self.stack.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
         self.body.addWidget(self.stack, 1)
@@ -88,21 +108,24 @@ class SettingsPage(PageFrame):
 
         cards = []
         for title, icon_name, routes in SETTINGS_GROUPS:
-            allowed = [r for r in routes if (r[3] is None or
-                       (session.can_read(r[3]) if r[0] == "audit" else session.can(r[3])))
-                       and (r[0] != "email" or users.is_active_manager(session.con, session.user))]
+            allowed = [r for r in routes if self._route_allowed(r[0], r[3])]
             if not allowed:
                 continue
             box, inner, header = section_card(title, icon_name)
             header.parentWidget().setMinimumHeight(tokens.LAYOUT["settings_group_header_min"])
             for key, label, icon, permission in allowed:
                 self.destinations[key] = None
-                self._routes[key] = (label, permission)
+                self._routes[key] = (label, permission, icon)
+                link_key = SECTION_BY_ROUTE.get(key, key)
+                if link_key in self.links:
+                    continue
+                if link_key in SETTINGS_SECTIONS:
+                    label, icon, _ = SETTINGS_SECTIONS[link_key]
                 button = icon_button(label, icon)
                 button.setMinimumHeight(tokens.LAYOUT["settings_link_min"])
-                button.clicked.connect(lambda _checked=False, route=key: self.open_page(route))
+                button.clicked.connect(lambda _checked=False, route=link_key: self.open_page(route))
                 inner.addWidget(button)
-                self.links[key] = button
+                self.links[link_key] = button
             inner.addStretch(1)
             cards.append(box)
         self.hub = AdaptiveCards(cards, minimum_width=tokens.LAYOUT["settings_card_min"])
@@ -122,10 +145,16 @@ class SettingsPage(PageFrame):
         if key == "email":
             from morv.ui.email_settings import EmailSettings
             return EmailSettings(self.session)
+        if key == "internal_recipient":
+            from morv.ui.internal_recipient_settings import InternalRecipientSettings
+            return InternalRecipientSettings(self.session)
         if key == "item_fields":
             from morv.ui.inventory_page import ItemFieldsTab
             self.fields_tab = ItemFieldsTab(self.session)
             return self.fields_tab
+        if key == "sales_options":
+            from morv.ui.sales_options_tab import SalesOptionsTab
+            return SalesOptionsTab(self.session)
         if key == "partners":
             from morv.ui.partners_tab import PartnersTab
             self.partners_tab = PartnersTab(self.session)
@@ -154,17 +183,58 @@ class SettingsPage(PageFrame):
             return ShortcutsTab()
         raise KeyError(key)
 
-    def title_for(self, key):
-        return self._routes[key][0]
-
-    def open_page(self, key) -> bool:
-        if key not in self.destinations:
-            return False
-        title, permission = self._routes[key]
+    def _route_allowed(self, key, permission):
         allowed = self.session.can_read if key == "audit" else self.session.can
         if permission is not None and not allowed(permission):
             return False
-        if key == "email" and not users.is_active_manager(self.session.con, self.session.user):
+        return key not in ("email", "internal_recipient") or users.is_active_manager(
+            self.session.con, self.session.user)
+
+    def _can_open(self, key):
+        return key in self._routes and self._route_allowed(key, self._routes[key][1])
+
+    def _section_routes(self, section):
+        return [key for key in SETTINGS_SECTIONS[section][2] if self._can_open(key)]
+
+    def title_for(self, key):
+        section = SECTION_BY_ROUTE.get(key)
+        return SETTINGS_SECTIONS[section][0] if section else self._routes[key][0]
+
+    def _sync_section_tabs(self, key):
+        section = SECTION_BY_ROUTE.get(key)
+        routes = self._section_routes(section) if section else []
+        tabs = self.section_tabs
+        blocked = tabs.blockSignals(True)
+        try:
+            if routes != [tabs.tabData(i) for i in range(tabs.count())]:
+                while tabs.count():
+                    tabs.removeTab(0)
+                for route in routes:
+                    label, _, icon = self._routes[route]
+                    index = tabs.addTab(muted_icon(icon), label)
+                    tabs.setTabData(index, route)
+            if key in routes:
+                tabs.setCurrentIndex(routes.index(key))
+            tabs.setVisible(len(routes) > 1)
+        finally:
+            tabs.blockSignals(blocked)
+
+    def _section_changed(self, index):
+        if index < 0:
+            return
+        if not self.open_page(self.section_tabs.tabData(index)):
+            if self._can_open(self.current_key):
+                self._sync_section_tabs(self.current_key)
+            else:
+                self.show_hub()
+
+    def open_page(self, key) -> bool:
+        if key in SETTINGS_SECTIONS:
+            routes = self._section_routes(key)
+            if not routes:
+                return False
+            key = routes[0]
+        if not self._can_open(key):
             return False
         if self.destinations[key] is None:
             widget = self._build(key)
@@ -174,7 +244,8 @@ class SettingsPage(PageFrame):
                 self.shop_tab.changed.connect(self.printing_tab.refresh_preview)
         self.current_key = key
         self.header.show()
-        self.set_header(title, "", back=True)
+        self.set_header(self.title_for(key), "", back=True)
+        self._sync_section_tabs(key)
         self.stack.setCurrentWidget(self.destinations[key])
         return True
 
@@ -183,9 +254,11 @@ class SettingsPage(PageFrame):
         self.current_key = None
         self.set_header("", "", back=False)
         self.header.hide()
+        self.section_tabs.hide()
         self.stack.setCurrentWidget(self.hub)
-        if previous in self.links:
-            self.links[previous].setFocus()
+        link_key = SECTION_BY_ROUTE.get(previous, previous)
+        if link_key in self.links:
+            self.links[link_key].setFocus()
 
     def refresh(self):
         self.show_hub()
@@ -209,7 +282,7 @@ class AppearanceTab(QWidget):
         self.size = QComboBox()
         for size in theme.FONT_SIZES:
             self.size.addItem(ltr(str(size)), size)
-        saved_size = int(settings.get(session.con, "ui.font_size", str(theme.DEFAULT_SIZE)))
+        saved_size = theme.saved_font_size(settings.get(session.con, "ui.font_size"))
         self.size.setCurrentIndex(list(theme.FONT_SIZES).index(saved_size))
         inner.addWidget(field("نوع الخط", self.family))
         inner.addWidget(field("حجم الخط", self.size))
@@ -219,7 +292,6 @@ class AppearanceTab(QWidget):
         options.addWidget(box)
         appearance, body = card("المظهر", compact=True)
         body.addWidget(muted("الوضع الفاتح والداكن من زر الشمس أو القمر في الشريط العلوي."))
-        body.addWidget(kbd("Ctrl+D"), 0, Qt.AlignmentFlag.AlignLeading)
         options.addWidget(appearance)
         options.addStretch(1)
 
@@ -310,9 +382,13 @@ class UsersTab(QWidget):
         self.discount_cap = QSpinBox()
         self.discount_cap.setRange(0, 100)
         self.discount_cap.valueChanged.connect(lambda _v: self._perm_changed("sales.discount", self.checks["sales.discount"].isChecked()))
+        self.trade_in_cap = ltr_edit("0 = للمدير فقط")
+        self.trade_in_cap.editingFinished.connect(lambda: self._perm_changed(
+            "sales.trade_in", self.checks["sales.trade_in"].isChecked()))
         inner.addWidget(AdaptiveFields([
             field("الدور", self.role),
             field("الحد الأقصى للخصم (٪)", self.discount_cap),
+            field("الحد الأقصى لتقييم القديم في الفاتورة (ج.م)", self.trade_in_cap),
         ]))
         heading = QLabel("الصلاحيات")
         heading.setObjectName("cardTitle")
@@ -393,7 +469,9 @@ class UsersTab(QWidget):
                                            else QSpinBox.ButtonSymbols.UpDownArrows)
         self.discount_cap.setSpecialValueText("غير محدود" if u.is_manager else "")
         self.discount_cap.setValue(users.configured_permission_limit(self.session.con, u, "sales.discount") or 0)
-        self.discount_cap.setEnabled(editable and not u.is_manager)
+        cap = users.configured_permission_limit(self.session.con, u, "sales.trade_in")
+        self.trade_in_cap.setText("غير محدود" if u.is_manager else fmt(cap) if cap else "")
+        self._sync_caps()
         self.active_btn.setText("إيقاف الحساب" if u.active else "تفعيل الحساب")
         self.active_btn.setEnabled(editable and u.id != self.session.user.id)
         self.notice.show_message("")
@@ -418,15 +496,33 @@ class UsersTab(QWidget):
     def _perm_changed(self, key: str, on: bool) -> None:
         if self._loading or not self.current or self.current.is_manager:
             return
-        limit = self.discount_cap.value() if key == "sales.discount" else None
         try:
+            # A right that carries a cap always sends its current cap, so toggling never resets it.
+            limit = {"sales.discount": lambda: self.discount_cap.value(),
+                     "sales.trade_in": self._trade_in_cap_value}.get(key, lambda: None)()
             users.set_permission(self.session.con, self.session.user, self.current.id, key, on, limit)
-        except users.AuthError as e:
+        except (users.AuthError, MoneyError) as e:
             self.reload(self.current.id)
             self.notice.show_message(str(e))
             return
         if self.current.id == self.session.user.id:
             self.reload(self.current.id)
+        else:
+            self._sync_caps()
+
+    def _sync_caps(self) -> None:
+        """Grey a cap while its right is off; the stored cap stays shown and grants nothing."""
+        usable = bool(self.current) and self.session.can("users.manage") and not self.current.is_manager
+        for key, edit in (("sales.discount", self.discount_cap), ("sales.trade_in", self.trade_in_cap)):
+            edit.setEnabled(usable and self.checks[key].isChecked())
+
+    def _trade_in_cap_value(self) -> int:
+        """Return the typed old-goods cap in piasters; empty means zero (manager only)."""
+        text = self.trade_in_cap.text().strip()
+        cap = parse_money(text) if text else 0
+        if cap < 0:
+            raise MoneyError("الحد لا يكون سالبًا")
+        return cap
 
     def new_user(self) -> None:
         if not self.session.can("users.manage"):
@@ -851,8 +947,7 @@ class BackupTab(QWidget):
                 return
         if not self._allow_sensitive():
             return
-        settings.put(self.session.con, "backup.usb_dir", folder)
-        users.audit(self.session.con, self.session.user, "settings.usb", None, None, folder)
+        backup.set_usb_dir(self.session.con, self.session.user, folder)
         self.notice.show_message("تم حفظ مجلد الفلاشة" + (" (على نفس القرص — مؤقتًا)" if folder and backup.same_drive_as_data(folder) else ""), "success")
         self.refresh()
         self.usb_dialog.accept()
@@ -866,11 +961,10 @@ class BackupTab(QWidget):
         if not self._allow_sensitive():
             return
         try:
-            backup.change_backup_password(self.session.con, dlg.secret, dlg.new_secret)
+            backup.change_backup_password(self.session.con, dlg.secret, dlg.new_secret, by=self.session.user)
         except (vault.VaultError, backup.BackupError) as e:
             info(self, "خطأ", str(e), error=True)
             return
-        users.audit(self.session.con, self.session.user, "backup.password")
         self.notice.show_message("تم تغيير كلمة مرور النسخ. النسخ الجديدة تُفتح بها، والقديمة بالقديمة أو بمفتاح الاسترداد.", "success")
 
     def new_recovery_key(self) -> None:
@@ -883,11 +977,10 @@ class BackupTab(QWidget):
             return
         key = security.new_recovery_key()
         try:
-            backup.regenerate_recovery_key(self.session.con, dlg.secret, key)
+            backup.regenerate_recovery_key(self.session.con, dlg.secret, key, by=self.session.user)
         except (vault.VaultError, backup.BackupError) as e:
             info(self, "خطأ", str(e), error=True)
             return
-        users.audit(self.session.con, self.session.user, "backup.recovery_key")
         ShowKeyDialog(key, self).exec()
         self.notice.show_message("أُنشئ مفتاح استرداد جديد. المفتاح القديم يفتح النسخ القديمة فقط.", "success")
 
@@ -900,11 +993,10 @@ class BackupTab(QWidget):
         if self.session.readonly:
             return
         try:
-            backup.relink_device(self.session.con, dlg.secret)
+            backup.relink_device(self.session.con, dlg.secret, by=self.session.user)
         except (vault.VaultError, backup.BackupError) as e:
             info(self, "خطأ", str(e), error=True)
             return
-        users.audit(self.session.con, self.session.user, "backup.relink")
         self.notice.show_message("أُعيد ربط الجهاز، وعاد النسخ التلقائي يعمل", "success")
         self.refresh()
 
@@ -919,7 +1011,6 @@ class BackupTab(QWidget):
             return
         if not self._allow_sensitive(restore=True):
             return
-        users.audit(self.session.con, self.session.user, "backup.restore", None, None, b.path.name)
         self.session.on_restore(str(b.path), dlg.secret)
 
 

@@ -72,6 +72,7 @@ class AuditEvidenceTest(unittest.TestCase):
         calls = [line.strip() for line in workflow.splitlines()
                  if any(f"python {script} " in line for script in scripts)]
         expected = [
+            "run: python tools/w7_visual.py notification_evidence",
             "run: python tools/print_samples.py print_win",
             "run: python tools/rfq_samples.py print_win/rfq",
             "run: python tools/ui_audit_parallel.py capture ui_audit_out --size ${{ matrix.part }}",

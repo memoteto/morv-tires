@@ -139,6 +139,7 @@ def cancel_count(con: sqlite3.Connection, by, *, request_key: str, count_id: int
             raise ClosingError("يُلغى آخر جرد معتمد فقط")
         src = con.execute("SELECT number, count_date, cutoff_line_id, book_balance, counted, difference "
                           "FROM safe_counts WHERE id=?", (count_id,)).fetchone()
+        cash_closing.refuse_locked(con, src[1], "هذا الجرد")
         new_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM safe_counts").fetchone()[0]
         number = f"SC-{src[1][:4]}-{new_id:06d}"
         entry_id = None

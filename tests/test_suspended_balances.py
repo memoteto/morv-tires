@@ -53,6 +53,8 @@ class SuspendedBalancesTest(unittest.TestCase):
         self.assertEqual([(d.source, d.amount) for d in r.overages], [("جرد الخزنة", 500)])
         self.assertEqual((r.shortage_total, r.overage_total), (1_000, 500))
         self.assertEqual((r.shortage_drift, r.overage_drift), (0, 0))
+        from morv.infra import business_alerts
+        self.assertNotIn("suspended_review", {a.kind for a in business_alerts.active(self.con, self.admin)})
 
     def test_cancelled_closing_leaves_the_report(self):
         self.post("2026-11-01", "1110", "4110", 10_000)
@@ -72,6 +74,11 @@ class SuspendedBalancesTest(unittest.TestCase):
         self.close("2026-11-01", 9_000)
         self.post("2026-11-02", "5291", "1110", 200)          # extra shortage posted outside any document
         self.assertEqual(suspended_balances.build(self.con).shortage_drift, -200)
+        from morv.infra import business_alerts
+        before = tuple(self.con.iterdump())
+        alert, = [a for a in business_alerts.active(self.con, self.admin) if a.kind == "suspended_review"]
+        self.assertEqual((alert.tone, alert.count, alert.nav_key), ("bad", 1, "reports"))
+        self.assertEqual(tuple(self.con.iterdump()), before)
 
     def test_the_report_never_writes(self):
         self.post("2026-11-01", "1110", "4110", 10_000)

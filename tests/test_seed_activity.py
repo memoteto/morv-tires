@@ -54,5 +54,54 @@ class SeedActivityTest(unittest.TestCase):
                     self.assertGreater(m["rows"], 0, name)
 
 
+class SeedFakeMainTest(unittest.TestCase):
+    """The command line opens the default shop folder, so it must not touch a shop holding real data."""
+
+    def setUp(self):
+        import tools.seed_fake as seed_fake
+        self.seed_fake = seed_fake
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        os.environ["MORV_DATA_DIR"] = self.tmp.name
+        self.addCleanup(os.environ.pop, "MORV_DATA_DIR", None)
+        os.environ.pop("MORV_SEED_THROWAWAY", None)
+
+    def _shop(self, with_item=True):
+        with closing(open_main_db()) as con:
+            users.create_user(con, None, "owner", "المالك", "Owner12345", "manager")
+            if with_item:
+                con.execute("INSERT INTO items(kind,code,name,name_norm,price_retail,price_wholesale,price_super)"
+                            " VALUES('tire','REAL-1','real','real',1,1,1)")
+                con.commit()
+
+    def _counts(self):
+        with closing(open_main_db()) as con:
+            return tuple(con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("customers", "items"))
+
+    def test_refuses_a_shop_with_a_user_and_an_item_and_adds_nothing(self):
+        self._shop()
+        with self.assertRaises(SystemExit):
+            self.seed_fake.main(["5", "5", "5"])
+        self.assertEqual((0, 1), self._counts())
+
+    def test_refuses_a_shop_with_only_a_user(self):
+        self._shop(with_item=False)
+        with self.assertRaises(SystemExit):
+            self.seed_fake.main(["5", "5", "5"])
+        self.assertEqual((0, 0), self._counts())
+
+    def test_the_throwaway_flag_allows_a_shop_with_data(self):
+        self._shop()
+        self.assertEqual(0, self.seed_fake.main(["--throwaway", "5", "5", "5"]))
+        self.assertEqual((5, 6), self._counts())
+
+    def test_the_throwaway_env_allows_a_shop_with_data(self):
+        self._shop()
+        os.environ["MORV_SEED_THROWAWAY"] = "1"
+        self.addCleanup(os.environ.pop, "MORV_SEED_THROWAWAY", None)
+        self.assertEqual(0, self.seed_fake.main(["5", "5", "5"]))
+        self.assertEqual((5, 6), self._counts())
+
+
 if __name__ == "__main__":
     unittest.main()

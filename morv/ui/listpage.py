@@ -15,7 +15,8 @@ from morv.ui.summary_widgets import SummaryAdaptiveTable as SummaryAdaptiveTable
 from morv.ui.summary_widgets import SummaryDetailRow as SummaryDetailRow
 from morv.ui.table_model import TupleModel as TupleModel
 from morv.ui.tokens import LAYOUT
-from morv.ui.widgets import activate_button, icon_button, menu_button, muted, primary_button
+from morv.ui.widgets import (activate_button, danger_button, icon_button, menu_button, muted,
+                             primary_button, space_button_icon)
 from morv.ui.workers import run_async
 
 PAGE = 300
@@ -34,6 +35,8 @@ class ListPage(QWidget):
     search_placeholder = "بحث"
     view_object_name = None
     cache_column_widths = False
+    cache_sampled_column_widths = False
+    fit_preview_to_columns = False
 
     def __init__(self, session):
         super().__init__()
@@ -41,6 +44,7 @@ class ListPage(QWidget):
         self.filter_key = self.filters[0][0] if self.filters else None
         self.offset = 0
         self._fetch_gen = 0
+        self._opened = 0    # previews opened or closed so far: a late reload tells if the user moved on
         root = QVBoxLayout(self)
         root.setContentsMargins(LAYOUT["page_margin"], 16, LAYOUT["page_margin"], 16)
         root.setSpacing(LAYOUT["pane_gap"])
@@ -94,7 +98,7 @@ class ListPage(QWidget):
                 self.filter_combo.addItem(label, key)
             self.filter_combo.currentIndexChanged.connect(
                 lambda _i: self.set_filter(self.filter_combo.currentData()))
-            tools.addWidget(self.filter_combo, 0, 1)
+            self.place_filter_combo(self.filter_combo)
         for key, label in ([] if self.filter_combo else self.filters):
             b = QPushButton(label)
             b.setCheckable(True)
@@ -120,10 +124,7 @@ class ListPage(QWidget):
         self.view.setShowGrid(False)
         # Titles start where their cell text starts, instead of floating centred over wide columns
         self.view.horizontalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignLeading | Qt.AlignmentFlag.AlignVCenter)
-        self.view.horizontalHeader().setSectionResizeMode(
-            QHeaderView.ResizeMode.Fixed if self.cache_column_widths else QHeaderView.ResizeMode.ResizeToContents
-        )
-        self.view.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)   # the name column stretches
+        self._configure_column_sizing(0)   # the name column stretches
         self.view.horizontalHeader().setMinimumSectionSize(90)
         self.view.setIconSize(QSize(18, 18))
         self._check_indicator_click = False
@@ -200,30 +201,77 @@ class ListPage(QWidget):
             self.model.rowsInserted.connect(self._schedule_column_fit)
             self.view.installEventFilter(self)
             self.view.horizontalHeader().installEventFilter(self)
+            if self.cache_sampled_column_widths:
+                self.view.verticalScrollBar().valueChanged.connect(self._schedule_column_fit)
         self.reload()
         self._update_responsive_layout()
 
+    def _configure_column_sizing(self, stretch: int) -> None:
+        """Configure a new column schema and invalidate any measured widths."""
+        self._stretch_column = stretch
+        header = self.view.horizontalHeader()
+        header.setSectionResizeMode(
+            QHeaderView.ResizeMode.Fixed if self.cache_column_widths else QHeaderView.ResizeMode.ResizeToContents
+        )
+        header.setSectionResizeMode(stretch, QHeaderView.ResizeMode.Stretch)
+        if getattr(self, "_column_fit_timer", None) is not None:
+            self._column_fit_key = None
+            self._schedule_column_fit()
+
     def _schedule_column_fit(self, *_args) -> None:
         self._column_fit_timer.start()
+
+    def _column_sizing_key(self) -> tuple:
+        header = self.view.horizontalHeader()
+        precision = header.resizeContentsPrecision()
+        rows = tuple(self.model.rows)
+        key = (precision, rows)
+        if self.cache_sampled_column_widths and precision >= 0 and len(rows) > precision:
+            viewport = self.view.viewport()
+            key += (viewport.width(), viewport.height(), self.view.verticalScrollBar().value(),
+                    self.view.verticalHeader().defaultSectionSize())
+        return key
+
+    def _freeze_sampled_columns(self) -> None:
+        # Freeze only a settled native measurement, not an unfinished or invalidated fit.
+        key = self._column_sizing_key()
+        if len(key) == 2 or key != self._column_fit_key or self._column_fit_timer.isActive():
+            return
+        header = self.view.horizontalHeader()
+        widths = [(i, header.sectionSize(i)) for i in range(header.count()) if i != self._stretch_column]
+        for i, width in widths:
+            if header.sectionResizeMode(i) == QHeaderView.ResizeMode.ResizeToContents:
+                header.setSectionResizeMode(i, QHeaderView.ResizeMode.Fixed)
+                if header.sectionSize(i) != width:
+                    header.resizeSection(i, width)
 
     def _fit_columns(self) -> None:
         if not self.view.isVisible():
             return
         header = self.view.horizontalHeader()
-        rows = tuple(self.model.rows)
-        precision = header.resizeContentsPrecision()
-        key = (precision, rows)
+        key = self._column_sizing_key()
         if key == self._column_fit_key:
             return
-        # Preserve Qt viewport-dependent sizing beyond its content sampling limit.
+        precision, rows = key[:2]
+        # Changed sampling conditions restore native Qt sizing until the next settled hide.
         automatic = precision >= 0 and len(rows) > precision
         mode = QHeaderView.ResizeMode.ResizeToContents if automatic else QHeaderView.ResizeMode.Fixed
-        for column in range(1, header.count()):
+        for column in range(header.count()):
+            if column == self._stretch_column:
+                continue
             if header.sectionResizeMode(column) != mode:
                 header.setSectionResizeMode(column, mode)
-            if not automatic:
+            # A changed sample needs a new measurement even if the native mode is unchanged.
+            if not automatic or self.cache_sampled_column_widths:
                 self.view.resizeColumnToContents(column)
         self._column_fit_key = key
+        if self.fit_preview_to_columns:
+            name_width = max(header.minimumSectionSize(), header.sectionSizeHint(self._stretch_column),
+                             self.view.sizeHintForColumn(self._stretch_column))
+            self._measured_list_min = (name_width + sum(header.sectionSize(i) for i in range(header.count())
+                                       if i != self._stretch_column) + 2 * self.view.frameWidth()
+                                       + self.view.verticalScrollBar().sizeHint().width())
+            self._update_responsive_layout()
 
     def eventFilter(self, watched, event):
         if getattr(self, "_column_fit_timer", None) is not None and (
@@ -234,6 +282,12 @@ class ListPage(QWidget):
                 self._schedule_column_fit()
             elif event.type() == QEvent.Type.Show:
                 self._schedule_column_fit()
+            elif (self.cache_sampled_column_widths and watched is self.view
+                  and event.type() == QEvent.Type.Hide):
+                self._freeze_sampled_columns()
+        if (self.cache_sampled_column_widths and getattr(self, "_column_fit_timer", None) is not None
+                and watched is self._list_viewport and event.type() == QEvent.Type.Resize):
+            self._schedule_column_fit()
         if (event.type() in (QEvent.Type.MouseButtonPress,QEvent.Type.MouseButtonDblClick)
                 and watched is getattr(self,'_list_viewport',None)):
             self._check_indicator_click = False
@@ -285,6 +339,10 @@ class ListPage(QWidget):
         """A widget placed between the add-button row and the search/table (e.g. KPI cards). None by default."""
         return None
 
+    def place_filter_combo(self, combo) -> None:
+        """Keep the list filter in its owning layout unless the page provides a dedicated host."""
+        self.tools_layout.addWidget(combo, 0, 1)
+
     # ---------- Responsive layout ----------
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
@@ -293,7 +351,8 @@ class ListPage(QWidget):
 
     def _update_responsive_layout(self) -> None:
         available = max(0, self.width() - 2 * LAYOUT["page_margin"])
-        compact = available < LAYOUT["list_min"] + LAYOUT["preview_min"] + LAYOUT["pane_gap"]
+        list_min = max(LAYOUT["list_min"], getattr(self, "_measured_list_min", 0))
+        compact = available < list_min + LAYOUT["preview_min"] + LAYOUT["pane_gap"]
         preview_open = self.current_id is not None and not self.preview.isHidden()
         self.list_panel.setVisible(not (compact and preview_open))
         if compact and preview_open:
@@ -304,7 +363,7 @@ class ListPage(QWidget):
             preview_width = min(
                 LAYOUT["preview_max"],
                 max(LAYOUT["preview_min"], available * LAYOUT["preview_share_pct"] // 100),
-                max(LAYOUT["preview_min"], available - LAYOUT["list_min"] - LAYOUT["pane_gap"]),
+                max(LAYOUT["preview_min"], available - list_min - LAYOUT["pane_gap"]),
             )
             self.preview.setFixedWidth(preview_width)
         list_width = (available if not preview_open or compact else
@@ -380,11 +439,14 @@ class ListPage(QWidget):
         gen = self._fetch_gen
         query = self.search.text()
         filter_key = self.filter_key
+        opened = self._opened
 
         def fetch_rows(con):
             try:
                 return self.fetch(con, query, filter_key, 0)
-            except ClosedDatabase:
+            except ClosedDatabase as error:
+                if "closed" not in str(error):
+                    raise    # a wrong binding or thread is a bug, not a shutdown
                 return None
 
         def deliver(rows, err):
@@ -398,7 +460,8 @@ class ListPage(QWidget):
                 self.empty_label.setText("السجل غير متاح أو تغيرت صلاحية الاطلاع.")
                 self.empty_label.show()
                 return
-            self._on_fetch_done(rows, err, keep_id, gen)
+            # A preview opened or closed while this ran is the user's newer choice, so it beats keep_id.
+            self._on_fetch_done(rows, err, keep_id if self._opened == opened else None, gen)
 
         run_async(fetch_rows, deliver, self, getattr(self.session, "con", None))
 
@@ -407,6 +470,7 @@ class ListPage(QWidget):
             return
         if rows is None and not err:
             return
+        self.offset = 0    # a "load more" pressed while this reload was in flight advanced it
         if err:
             self.empty_label.setText("تعذّر تحميل البيانات")
             self.empty_label.setVisible(True)
@@ -440,6 +504,7 @@ class ListPage(QWidget):
 
     def show_preview_id(self, row_id: int) -> None:
         self.current_id = row_id
+        self._opened += 1
         while self.preview_layout.count():
             item = self.preview_layout.takeAt(0)
             if item.widget():
@@ -463,6 +528,7 @@ class ListPage(QWidget):
 
     def hide_preview(self) -> None:
         self.current_id = None
+        self._opened += 1
         self.preview.hide()
         self.list_panel.show()
         self._update_responsive_layout()
@@ -503,9 +569,9 @@ class ListPage(QWidget):
         if metrics:
             self.preview_layout.addWidget(summary_widgets.metrics(metrics))
 
-    def summary_details(self, details: list[tuple[str, str]]) -> None:
+    def summary_details(self, details: list[tuple[str, str]], *, adaptive=False) -> None:
         if details:
-            self.preview_layout.addWidget(summary_widgets.details(details))
+            self.preview_layout.addWidget(summary_widgets.details(details, adaptive=adaptive))
 
     def _summary_records_widget(self, headers: list[str], rows: list[tuple]) -> QWidget:
         return summary_widgets.records(headers, rows)
@@ -517,11 +583,12 @@ class ListPage(QWidget):
 
     def summary_table(self, headers: list[str], rows: list[tuple], *,
                       column_alignments=None, one_line_dates: bool = False,
-                      keep_table: bool = False, multiline_rows: bool = False) -> QTableView:
+                      keep_table: bool = False, multiline_rows: bool = False,
+                      flow_rows: bool = False) -> QTableView:
         return summary_widgets.add_table(
             self.preview_layout, headers, rows, column_alignments=column_alignments,
             one_line_dates=one_line_dates, keep_table=keep_table, multiline_rows=multiline_rows,
-            records_factory=self._summary_records_widget)
+            flow_rows=flow_rows, records_factory=self._summary_records_widget)
 
     def summary_note(self, message: str, icon_name: str = "alert") -> None:
         self.preview_layout.addWidget(summary_widgets.note(message, icon_name))
@@ -532,8 +599,7 @@ class ListPage(QWidget):
         self.preview_subtitle.setVisible(bool(sub))
 
     def _feature_button(self, feature, slot, text, on_click, icon_name, enabled):
-        cls = type(self)
-        placement.validate_list_action(feature, cls.__module__.rsplit(".", 1)[-1], cls.__name__, slot)
+        placement.validate_list_action(feature, *placement.list_action_host(type(self)), slot)
         button = icon_button(text, icon_name)
         button.setEnabled(enabled)
         button.clicked.connect(on_click)
@@ -543,33 +609,129 @@ class ListPage(QWidget):
         """Return a registered secondary header action from extra_actions()."""
         return self._feature_button(feature, "page_actions", text, on_click, icon_name, enabled)
 
-    def record_feature_action(self, feature, text, on_click, icon_name, *, enabled=True, beside=None):
+    def record_feature_action(self, feature, text, on_click, icon_name, *, enabled=True, beside=None, spaced_icon=False):
         """Place a registered action, optionally beside the existing primary record action."""
         button = self._feature_button(feature, "record_actions", text, on_click, icon_name, enabled)
+        if spaced_icon:
+            space_button_icon(button)
         if beside is None:
             self.actions(button)
         else:
             # Different themed borders produce different fixed vertical size hints.
+            height = max(max(action.sizeHint().height(), action.minimumHeight()) for action in (beside, button))
             for action in (beside, button):
+                action.setMinimumHeight(height)
                 policy = action.sizePolicy()
                 policy.setVerticalPolicy(QSizePolicy.Policy.Minimum)
                 action.setSizePolicy(policy)
             self.actions(beside, button)
         return button
 
-    def record_feature_actions(self, specs, *, more=None) -> None:
-        """Place registered record actions in pairs, optionally grouping secondary actions in a menu."""
+    def record_feature_actions(self, specs, *, more=None, primary=None, spaced_icons=False,
+                               compact=False, groups=()) -> None:
+        """Place registered actions, optionally selecting one primary and a shared secondary menu.
+
+        Compact secondary entries accept an optional fifth field for the icon name.
+        """
+        if compact:
+            if primary is not None:
+                raise ValueError("Compact record actions require registered primary candidates")
+            self._compact_record_actions(specs, more=more, spaced_icons=spaced_icons, groups=groups)
+            return
+        if groups:
+            raise ValueError("Grouped actions require a compact record menu")
         buttons = [self._feature_button(f, "record_actions", t, c, i, *rest or (True,))
                    for f, t, c, i, *rest in specs]
         if more is not None:
             title, icon, entries = more
-            cls = type(self)
+            host = placement.list_action_host(type(self))
             for feature, *_ in entries:
-                placement.validate_list_action(feature, cls.__module__.rsplit(".",1)[-1], cls.__name__, "record_actions")
-            buttons.append(menu_button(title, [(label, callback, enabled)
-                                              for _, label, callback, enabled in entries], icon))
+                placement.validate_list_action(feature, *host, "record_actions")
+            menu = menu_button(title, [(label, callback, enabled)
+                                       for _, label, callback, enabled in entries], icon)
+            if primary is not None:
+                buttons = [primary, menu, *buttons]
+            else:
+                buttons.append(menu)
+        elif primary is not None:
+            buttons.insert(0, primary)
+        if spaced_icons:
+            for button in buttons:
+                space_button_icon(button)
         for start in range(0, len(buttons), 2):
             self.actions(*buttons[start:start + 2])
+
+    def _compact_record_actions(self, specs, *, more, spaced_icons, groups=()):
+        host = placement.list_action_host(type(self))
+        icon_aliases = {"edit": "fa6-pen", "printer": "fa6-print", "check": "fa6-check"}
+        def compact_icon(name):
+            # Keep a visible fallback for older four-field secondary registrations.
+            return icon_aliases.get(name, name) or "fa6-circle-info"
+
+        candidates = [(f, t, c, compact_icon(i), rest[0] if rest else True)
+                      for f, t, c, i, *rest in specs]
+        for feature, *_ in candidates:
+            placement.validate_list_action(feature, *host, "record_actions")
+        primary = next((i for i, spec in enumerate(candidates) if spec[-1]), None)
+        buttons = []
+        if primary is not None:
+            _, title, callback, icon, _ = candidates.pop(primary)
+            button = primary_button(title, icon)
+            button.clicked.connect(lambda _checked=False, fn=callback: fn())
+            buttons.append(button)
+        entries = [(f, t, c, enabled, icon) for f, t, c, icon, enabled in candidates]
+        if more is not None:
+            _, _, secondary = more
+            for feature, *_ in secondary:
+                placement.validate_list_action(feature, *host, "record_actions")
+            entries.extend((f, t, c, enabled, compact_icon(rest[0] if rest else None))
+                           for f, t, c, enabled, *rest in secondary)
+        for title, icon, children in groups:
+            for feature, *_ in children:
+                placement.validate_list_action(feature, *host, "record_actions")
+            if len(children) == 1:
+                feature, label, callback, enabled, name = children[0]
+                entries.append((feature, f"{title} — {label}", callback, enabled, compact_icon(name)))
+            elif children:
+                nested = tuple((label, callback, enabled, compact_icon(name))
+                               for _, label, callback, enabled, name in children)
+                entries.append((None, title, nested, any(child[2] for child in nested), compact_icon(icon)))
+        if entries and (buttons or any(enabled for _, _, _, enabled, _ in entries)):
+            if len(entries) == 1 and not isinstance(entries[0][2], tuple):
+                feature, title, callback, enabled, icon = entries[0]
+                if feature in {"customer.toggle", "supplier.toggle", "inventory.item.toggle"}:
+                    button = danger_button(title, icon)
+                else:
+                    button = icon_button(title, icon) if icon else QPushButton(title)
+                button.setEnabled(enabled)
+                button.clicked.connect(lambda _checked=False, fn=callback: fn())
+                buttons.append(button)
+            else:
+                from morv.ui.printing import _document_menu_actions
+
+                menu = menu_button("المزيد", [], "fa6-chevron-left", compact_record=True)
+                for _, label, callback, enabled, icon in entries:
+                    if isinstance(callback, tuple):
+                        nested = menu.menu().addMenu(label)
+                        nested.setEnabled(enabled)
+                        _document_menu_actions(nested, callback)
+                        action = nested.menuAction()
+                        action.setIcon(icons.icon(icon, tokens.ICON_MUTED, 18))
+                        action.setIconVisibleInMenu(True)
+                    else:
+                        _document_menu_actions(menu.menu(), [(label, callback, enabled, icon)])
+                buttons.append(menu)
+        if spaced_icons:
+            for button in buttons:
+                space_button_icon(button, padding=LAYOUT["compact_record_icon_padding"])
+        if buttons:
+            height = max(max(button.sizeHint().height(), button.minimumHeight()) for button in buttons)
+            for button in buttons:
+                button.setMinimumHeight(height)
+                policy = button.sizePolicy()
+                policy.setVerticalPolicy(QSizePolicy.Policy.Minimum)
+                button.setSizePolicy(policy)
+            self.actions(*buttons)
 
     def actions(self, *buttons) -> None:
         if not buttons:

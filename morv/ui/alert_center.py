@@ -1,44 +1,42 @@
 """Shared alert presentation and on-demand business notification center."""
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QToolButton, QVBoxLayout, QWidget
 
 from morv.core.money import fmt
 from morv.core.text import ltr
 from morv.infra import business_alerts
 from morv.ui.modal import Modal
-from morv.ui.widgets import Notice, muted
+from morv.ui.widgets import muted
 from morv.ui.alert_feed import feed_for
-from morv.ui import icons, tokens
+from morv.ui import icons, theme, tokens
 
-BELL_GAP = 6
-MIN_HEIGHT = 240
-ALERT_LEVEL = {"bad": "error", "warn": "warn", "ok": "success"}
+BELL_GAP = tokens.LAYOUT['alert_popup_gap']
+
+
+def alert_parts(a):
+    """One localized description and an optional monetary value, without parsing display text."""
+    amount = ltr(fmt(a.amount)) + " ج.م"
+    if a.kind == "whatsapp_reminders":
+        return ("عقد واحد مؤهل للتذكير" if a.count == 1 else f"{ltr(str(a.count))} عقود مؤهلة للتذكير"), ""
+    if a.kind == "late":
+        head = "عقد متأخر" if a.count == 1 else f"{a.count} عقود متأخرة"
+        return " · ".join(part for part in (head, a.detail) if part), amount
+    if a.kind == "due_today":
+        head = "عقد له قسط مستحق اليوم" if a.count == 1 else f"{a.count} عقود لها أقساط مستحقة اليوم"
+        return " · ".join(part for part in (head, a.detail) if part), amount
+    if a.kind == "old_dot":
+        head = "إطار عمره 3 سنوات فأكثر" if a.count == 1 else f"{a.count} إطارات عمرها 3 سنوات فأكثر"
+        return " · ".join(part for part in (head, a.detail) if part), ""
+    if a.kind == "safe_count":
+        when = "لم تُجرد الخزنة بعد" if a.count < 0 else f"مضت {a.count} أيام على آخر جرد للخزنة"
+        return when, "رصيد الخزنة: " + amount
+    if a.kind in ("interest", "supplier_due", "credit_due"):
+        return a.detail, amount
+    return a.detail, ""
 
 
 def alert_text(a) -> str:
-    if a.kind == "whatsapp_reminders":
-        return "عقد واحد مؤهل للتذكير" if a.count == 1 else f"{ltr(str(a.count))} عقود مؤهلة للتذكير"
-    if a.kind == "late":
-        return f"{a.count} عقود متأخرة · {ltr(fmt(a.amount))} — {a.detail}"
-    if a.kind == "due_today":
-        head = "قسط مستحق اليوم" if a.count == 1 else f"{a.count} أقساط مستحقة اليوم"
-        tail = f" · {a.detail}" if a.detail else ""
-        return f"{head} · {ltr(fmt(a.amount))}{tail}"
-    if a.kind == "old_dot":
-        head = "إطار عمره 3 سنوات فأكثر" if a.count == 1 else f"{a.count} إطارات عمرها 3 سنوات فأكثر"
-        return f"{head} — {a.detail}" if a.detail else head
-    if a.kind == "safe_count":
-        when = "لم تُجرد الخزنة بعد" if a.count < 0 else f"مضت {a.count} أيام على آخر جرد للخزنة"
-        return f"{when} · رصيدها {ltr(fmt(a.amount))}"
-    if a.kind in ('interest', 'supplier_due', 'credit_due'):
-        return f'{a.detail} · {ltr(fmt(a.amount))}'
-    return a.detail
-
-def alert_notice(alert):
-    notice = Notice()
-    notice.setTextFormat(Qt.TextFormat.PlainText)
-    notice.show_message(alert_text(alert), ALERT_LEVEL[alert.tone])
-    return notice
+    return " · ".join(part for part in alert_parts(a) if part)
 
 
 class NotificationBell(QToolButton):
@@ -57,7 +55,10 @@ class NotificationBell(QToolButton):
         super().resizeEvent(event)
         self.badge.move(self.width() - self.badge.width(), 0)
 
-    def set_count(self, count, error=False):
+    def set_count(self, count, error=False, *, urgent=False):
+        self.badge.setProperty("alertTone", "bad" if error or urgent else "warn")
+        self.badge.style().unpolish(self.badge)
+        self.badge.style().polish(self.badge)
         self.badge.setText("!" if error else str(count))
         self.badge.setVisible(error or count > 0)
         self.setAccessibleName("تعذر تحميل الإشعارات" if error else f"مركز الإشعارات · {count}")
@@ -66,15 +67,18 @@ class NotificationBell(QToolButton):
 _TITLES = {"whatsapp_reminders": "تذكيرات واتساب اليوم", "late": "أقساط متأخرة", "due_today": "أقساط اليوم", "old_dot": "إطارات قديمة",
            "safe_count": "جرد الخزنة", "backup": "النسخ الاحتياطي", "cash_close": "الإقفال اليومي",
            "period_lock": "قفل الفترة المالية", "interest": "مراجعة فوائد التقسيط",
-           "low_stock": "نقص المخزون", "supplier_due": "مستحقات الموردين", "credit_due": "مديونيات العملاء"}
+           "low_stock": "نقص المخزون", "supplier_due": "مستحقات الموردين", "credit_due": "مديونيات العملاء",
+           "pending_contract": "عقود تقسيط ناقصة", "bank_review": "مطابقات البنك والمحافظ",
+           "suspended_review": "عدم تطابق الأرصدة المعلقة"}
 _ICONS = {"whatsapp_reminders": "whatsapp", "late": "clock", "due_today": "calendar", "old_dot": "circle-dot", "safe_count": "vault",
           "backup": "shield-halved", "cash_close": "cash-register", "period_lock": "lock", "interest": "percent",
-          "low_stock": "boxes-stacked", "supplier_due": "truck", "credit_due": "users"}
+          "low_stock": "boxes-stacked", "supplier_due": "truck", "credit_due": "users",
+          "pending_contract": "calendar", "bank_review": "cash-register", "suspended_review": "circle-exclamation"}
 
 
 class AlertCenter(Modal):
     def __init__(self, session, parent=None):
-        super().__init__("مركز الإشعارات", parent, size="small")
+        super().__init__("الإشعارات", parent, size="small")
         self.setWindowFlag(Qt.WindowType.Popup, True)
         self.session = session
         self.selected_key = None
@@ -84,15 +88,28 @@ class AlertCenter(Modal):
         self.rows_layout = QVBoxLayout(self.rows)
         self.rows_layout.setContentsMargins(0, 0, 0, 0)
         self.rows_layout.setSpacing(0)
+        self._rendered = None
+        self._actions = {}
+        self._scroll_value = 0
+        self._restore_timer = QTimer(self, singleShot=True, interval=0)
+        self._restore_timer.timeout.connect(self._restore_scroll)
         self.counter = muted("جارٍ تحميل الإشعارات…")
+        self.counter.setWordWrap(True)
+        self.body.setContentsMargins(12, tokens.LAYOUT["alert_padding"], 12, tokens.LAYOUT["alert_padding"])
+        self.body.setSpacing(4)
         self.body.addWidget(self.counter)
         self.body.addWidget(self.rows)
         self.body.addStretch(1)
-        self.refresh_button = QPushButton("تحديث")
+        self.refresh_button = QToolButton()
+        self.refresh_button.setObjectName("topButton")
+        self.refresh_button.setIcon(icons.icon("fa6-arrows-rotate", theme.current_colors()["muted"], 16))
+        self.refresh_button.setToolTip("تحديث الإشعارات")
+        self.refresh_button.setAccessibleName("تحديث الإشعارات")
         self.refresh_button.clicked.connect(self.reload)
-        self.add_close_footer(self.reject)
-        self.add_footer_widget(self.refresh_button)
+        self.header.layout().insertWidget(1, self.refresh_button)
         self.feed.finished.connect(self._render)
+        if self.feed.loaded:
+            self._render()
         self.reload()
 
     def _bell_anchor(self):
@@ -100,10 +117,13 @@ class AlertCenter(Modal):
         return anchor.mapToGlobal(anchor.rect().bottomLeft()) if anchor is not None else None
 
     def _limit_height(self) -> None:
-        """Never taller than the room under the bell, so the bell stays visible."""
+        """Prefer the space below the bell; fit the screen if that space is insufficient."""
         point, screen = self._bell_anchor(), self.screen()
         if point is not None and screen is not None:
-            self.setMaximumHeight(max(MIN_HEIGHT, screen.availableGeometry().bottom() - point.y() - BELL_GAP + 1))
+            available = screen.availableGeometry()
+            room = available.bottom() - point.y() - BELL_GAP + 1
+            # If the bell is near the bottom, use the available screen instead.
+            self.setMaximumHeight(max(1, min(available.height(), room if room >= 180 else available.height())))
 
     def _anchor(self) -> None:
         point = self._bell_anchor()
@@ -118,11 +138,10 @@ class AlertCenter(Modal):
         self._limit_height()
         self.layout().activate()
         self.body.activate()
-        content = max(self.counter.geometry().bottom(), self.rows.geometry().bottom())
-        content += 1 + self.body.contentsMargins().bottom()
-        chrome = self.header.height() + self.notice.parentWidget().sizeHint().height() + self.footer.sizeHint().height()
+        content = self.rows.geometry().bottom() + 1 + self.body.contentsMargins().bottom()
+        chrome = self.header.height() + self.notice.parentWidget().sizeHint().height()
         height = min(self.maximumHeight(), chrome + content)
-        self.scroll.setMinimumHeight(min(content, height - chrome))
+        self.scroll.setMinimumHeight(max(0, min(content, height - chrome)))
         self.scroll.parentWidget().layout().invalidate()
         self.layout().invalidate()
         self.layout().activate()
@@ -147,34 +166,78 @@ class AlertCenter(Modal):
             widget.deleteLater()
 
     def reload(self):
+        self.refresh_button.setEnabled(False)
         self.feed.refresh()
-        if self.feed.busy:
-            self.refresh_button.setEnabled(False)
+        if self.feed.busy and not self._actions:
+            self.counter.setText("جارٍ تحديث الإشعارات…" if self.feed.loaded else "جارٍ تحميل الإشعارات…")
+            self.counter.show()
+
+    def _restore_scroll(self):
+        self.scroll.verticalScrollBar().setValue(self._scroll_value)
 
     def _render(self):
-        self._clear_rows()
         self.refresh_button.setEnabled(True)
+        # Cached snapshots must still respect current rights when reopening the popup.
+        alerts = business_alerts.visible(self.session.con, self.session.user, self.feed.alerts)
+        state = alerts, self.feed.error
+        self.counter.setText("لا توجد إشعارات تحتاج إلى إجراء" if not alerts and not self.feed.error else "")
+        self.counter.setVisible(bool(self.counter.text()))
+        self.title_label.setText("الإشعارات" if self.feed.error else f"الإشعارات · {len(alerts)}")
+        if self._rendered == state:
+            self.request_content_fit()
+            return
         self.notice.show_message("تعذر تحميل التنبيهات. أعد المحاولة." if self.feed.error else "")
-        alerts = self.feed.alerts
-        self.counter.setText("تعذر تحميل الإشعارات" if self.feed.error else f"{len(alerts)} تنبيهات قائمة")
-        if not alerts and not self.feed.error:
-            self.rows_layout.addWidget(muted("لا توجد إشعارات تحتاج إلى إجراء"))
+        self._scroll_value = self.scroll.verticalScrollBar().value()
+        focused = next((kind for kind, action in self._actions.items() if action.hasFocus()), None)
+        self._clear_rows()
+        self._actions = {}
+        self._rendered = state
+        previous = None
         for alert in alerts:
+            group = "bad" if alert.tone == "bad" else "warn"
+            if previous != group:
+                count = sum((a.tone == "bad") == (group == "bad") for a in alerts)
+                label = QLabel(f"{'تحتاج اهتمامًا عاجلًا' if group == 'bad' else 'متابعة الأعمال'} · {count}")
+                label.setObjectName("alertGroup")
+                label.setProperty("alertTone", group)
+                self.rows_layout.addWidget(label)
+                previous = group
             row = QWidget()
             outer = QVBoxLayout(row)
             outer.setContentsMargins(0, 0, 0, 0)
             action = QPushButton()
             action.setObjectName("alertRow")
+            action.setProperty("alertTone", group)
+            self._actions[alert.kind] = action
             action.setAccessibleName(_TITLES.get(alert.kind, alert.kind) + " · " + alert_text(alert))
             layout = QHBoxLayout(action)
             icon = QLabel()
-            icon.setPixmap(icons.icon('fa6-' + _ICONS[alert.kind], tokens.ICON_PRIMARY, 22).pixmap(22, 22))
+            colors = theme.current_colors()
+            size = tokens.LAYOUT["alert_icon_size"]
+            icon.setPixmap(icons.icon("fa6-" + _ICONS[alert.kind],
+                                     colors["danger" if group == "bad" else "warn"], size).pixmap(size, size))
             layout.addWidget(icon)
             text = QVBoxLayout()
+            text.setSpacing(2)
             title = QLabel(_TITLES.get(alert.kind, alert.kind))
             title.setObjectName("alertTitle")
+            title.setWordWrap(True)
+            title.setTextFormat(Qt.TextFormat.PlainText)
             text.addWidget(title)
-            text.addWidget(alert_notice(alert))
+            detail_text, amount_text = alert_parts(alert)
+            if amount_text:
+                amount = QLabel(amount_text)
+                amount.setObjectName("alertAmount")
+                amount.setTextFormat(Qt.TextFormat.PlainText)
+                amount.setWordWrap(True)
+                text.addWidget(amount)
+            detail = muted(detail_text)
+            detail.setTextFormat(Qt.TextFormat.PlainText)
+            detail.setWordWrap(True)
+            if detail_text:
+                text.addWidget(detail)
+            else:
+                detail.deleteLater()
             layout.addLayout(text, 1)
             arrow = QLabel()
             arrow.setPixmap(icons.icon('fa6-chevron-left', tokens.ICON_MUTED, 12).pixmap(12, 12))
@@ -184,7 +247,10 @@ class AlertCenter(Modal):
             action.clicked.connect(lambda _checked=False, a=alert: self._open_alert(a))
             outer.addWidget(action)
             self.rows_layout.addWidget(row)
+        if focused in self._actions:
+            self._actions[focused].setFocus()
         self.request_content_fit()
+        self._restore_timer.start()
 
     def _open_alert(self, alert):
         if business_alerts.allowed(self.session.con, self.session.user, alert.kind):

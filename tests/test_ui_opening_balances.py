@@ -62,6 +62,64 @@ class OpeningBalancesUiTest(unittest.TestCase):
         dlg.remove_last()
         self.assertFalse(dlg.post_btn.isEnabled())
 
+    def test_a_typed_line_that_was_not_added_stops_the_review_and_withdraws_the_approval(self):
+        dlg = self.dialog()
+        self.add(dlg, "account", "5000")
+        self.add(dlg, "retained", "5000")
+        dlg.review()
+        self.assertTrue(dlg.post_btn.isEnabled())
+        dlg.kind.setCurrentIndex(dlg.kind.findData("retained"))
+        dlg.amount.setText("700")                       # typed, the add button never pressed
+        dlg.review()
+        self.assertFalse(dlg.post_btn.isEnabled(), "the earlier approval must not stand")
+        self.assertIn("إضافة السطر", dlg.notice.text())
+        self.assertEqual(len(dlg.lines), 2)
+        dlg.add_line()
+        dlg.review()
+        self.assertEqual(len(dlg.lines), 3)
+
+    def test_a_line_typed_after_the_review_is_never_posted_silently_dropped(self):
+        from unittest import mock
+        from morv.infra import opening_balances
+        dlg = self.dialog()
+        self.add(dlg, "account", "5000")
+        self.add(dlg, "retained", "5000")
+        dlg.review()
+        self.assertTrue(dlg.post_btn.isEnabled())
+        dlg.kind.setCurrentIndex(dlg.kind.findData("retained"))
+        dlg.amount.setText("700")                       # typed after the review, the add button never pressed
+        self.assertFalse(dlg.post_btn.isEnabled(), "any edit after the review withdraws the approval")
+        with mock.patch.object(opening_balances, "post_opening") as post:
+            dlg.previewed = True                        # even a stale approval must not get through
+            dlg.save()
+        post.assert_not_called()
+        self.assertIsNone(dlg.saved)
+        self.assertIn("إضافة السطر", dlg.notice.text())
+        self.assertEqual(len(dlg.lines), 2)
+
+    def test_editing_the_entry_after_a_review_withdraws_the_approval(self):
+        dlg = self.dialog()
+        self.add(dlg, "account", "5000")
+        self.add(dlg, "retained", "5000")
+        dlg.review()
+        self.assertTrue(dlg.post_btn.isEnabled())
+        dlg.amount.setText("5001")
+        self.assertFalse(dlg.post_btn.isEnabled())
+        self.assertFalse(dlg.previewed)
+
+    def test_review_is_unaffected_when_the_form_shows_the_last_added_line_or_is_empty(self):
+        dlg = self.dialog()
+        self.add(dlg, "account", "5000")
+        self.add(dlg, "retained", "5000")
+        dlg.review()
+        self.assertTrue(dlg.post_btn.isEnabled())
+        dlg.remove_last()
+        dlg.review()                                    # the removed line still sits in the form on purpose
+        self.assertEqual(dlg.notice.text(), "")
+        dlg.amount.setText("")
+        dlg.review()
+        self.assertEqual(dlg.notice.text(), "")
+
     def test_tab_shows_live_document_and_enables_reversal(self):
         from morv.ui.opening_dialogs import OpeningTab
         from morv.ui.widgets import dispose
@@ -77,6 +135,45 @@ class OpeningBalancesUiTest(unittest.TestCase):
         tab.refresh()
         self.assertFalse(tab.enter_btn.isEnabled())
         self.assertTrue(tab.reverse_btn.isEnabled())
+
+    def test_internal_opening_voucher_matches_posted_lines_and_refuses_after_reversal(self):
+        from unittest.mock import patch
+        from morv.infra import internal_documents, opening_balances, users
+        from morv.ui.opening_dialogs import OpeningTab
+        from morv.ui.widgets import dispose
+
+        tab = OpeningTab(self.session)
+        self.addCleanup(dispose, tab, self.app)
+        self.assertTrue(tab.document_btn.isHidden())
+        dlg = self.dialog()
+        self.add(dlg, "account", "5000")
+        self.add(dlg, "retained", "5000")
+        dlg.review()
+        dlg.save()
+        tab.refresh()
+        self.assertFalse(tab.document_btn.isHidden())
+        before = tuple(self.con.iterdump())
+        with patch("morv.ui.printing.open_reviewed_document") as opened:
+            tab.document_btn.click()
+            opened.assert_called_once()
+            load = opened.call_args.args[2]
+            table, _ = load()
+            self.assertEqual(table.rows[-1][1][-2:], (500000, 500000))
+            self.assertEqual(len(table.rows), 3)
+            from morv.infra.email_documents import Ref
+            self.assertEqual(opened.call_args.kwargs, {"email_ref": Ref("opening_internal", dlg.saved.id)})
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        clerk = users.create_user(self.con, self.admin, "voucherclerk", "Clerk", "Clerk12345", "cashier")
+        users.set_permission(self.con, self.admin, clerk.id, "opening.post", True)
+        users.set_permission(self.con, self.admin, clerk.id, "items.cost_view", False)
+        with self.assertRaises(ValueError):
+            internal_documents.opening_voucher(self.con, clerk, dlg.saved.id)
+        opening_balances.reverse_opening(self.con, self.admin, request_key="reverse-voucher-opening",
+                                         opening_id=dlg.saved.id, reason="Correction")
+        with self.assertRaises(ValueError):
+            load()
+        tab.refresh()
+        self.assertTrue(tab.document_btn.isHidden())
 
     def test_fields_follow_all_seven_line_kinds(self):
         dlg = self.dialog()

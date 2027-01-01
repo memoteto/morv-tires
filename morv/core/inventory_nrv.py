@@ -50,7 +50,7 @@ def writedown_delta(cost_remaining: int, qty_remaining: int, current: int, nrv_p
     """Positive is a new writedown, negative a reversal; a reversal can never exceed the current writedown."""
     _nonneg(current)
     if current > cost_remaining:
-        raise NrvError("الهبوط الحالي أكبر من تكلفة الطبقة")
+        raise NrvError("الانخفاض الحالي أكبر من تكلفة الطبقة")
     return target_writedown(cost_remaining, qty_remaining, nrv_per_unit) - current
 
 
@@ -58,7 +58,7 @@ def writedown_part(writedown_total: int, cost_total: int, cost_before: int, cost
     """Writedown of one cost part, cumulative half-up on cost: path independent and never above the part."""
     _nonneg(writedown_total, cost_total, cost_before, cost_part)
     if writedown_total > cost_total or cost_before + cost_part > cost_total:
-        raise NrvError("الهبوط أو الجزء أكبر من التكلفة")
+        raise NrvError("الانخفاض أو الجزء أكبر من التكلفة")
     if cost_total == 0:
         return 0
 
@@ -82,7 +82,7 @@ def restore_on_return(cost_returned: int, qty: int, released: int, valuation: Va
     if qty == 0:
         raise NrvError("كمية المرتجع يجب أن تكون موجبة")
     if released > cost_returned:
-        raise NrvError("الهبوط المحرَّر أكبر من تكلفة المرتجع")
+        raise NrvError("الانخفاض المحرَّر أكبر من تكلفة المرتجع")
     if valuation is None or not valuation.current:
         # missing or stale: restore the earlier writedown only, no new gain or loss, and ask for a revaluation
         return Restore(released, 0, valuation is not None or released > 0)

@@ -4,6 +4,7 @@ import shutil
 import sqlite3
 import tempfile
 import unittest
+from datetime import date, timedelta
 from pathlib import Path
 
 from morv.core.sales_rules import Payment
@@ -58,6 +59,66 @@ class OpeningBase(unittest.TestCase):
 
 
 class OpeningTest(OpeningBase):
+    def test_opening_sharing_is_party_bound_and_refuses_reversal(self):
+        from dataclasses import replace
+        from morv.core.email_policy import EmailError
+        from morv.core.whatsapp import WhatsAppError
+        from morv.infra import (customers, email_config, email_documents, party_account,
+                                shared_documents, shop, suppliers, whatsapp, whatsapp_consents,
+                                whatsapp_history, whatsapp_shared_documents)
+        from tests.test_email_foundation import config
+
+        c = customers.create(self.con, self.admin, customers.Customer(
+            None, "First customer", "01000000044", email="buyer@example.com", email_ok=True))
+        extra = customers.create(self.con, self.admin, customers.Customer(
+            None, "Other customer", "01000000055", email="other@example.com", email_ok=True))
+        s = suppliers.create(self.con, self.admin, suppliers.Supplier(
+            None, "Supplier", "01000000066", email="supplier@example.com", email_ok=True))
+        lines = self.lines()
+        lines[0] = replace(lines[0], amount=450000)
+        lines[1] = replace(lines[1], customer_id=c.id)
+        lines[2] = replace(lines[2], supplier_id=s.id)
+        lines.append(OpeningLine("customer", 50000, customer_id=extra.id))
+        doc = self.post(lines=lines)
+        shop.save_identity(self.con, self.admin, shop.Shop(name="Test Shop", phone="01000000099"))
+        email_config.save(self.con, self.admin, config(), expected=email_config.load(self.con))
+        old = whatsapp.load(self.con)
+        whatsapp.save(self.con, self.admin, replace(old, enabled=True, enabled_types=(
+            "customer_opening_balance", "supplier_opening_balance")), expected=old)
+        prepared = []
+        for party_kind, party, amount in (("customer", c, 100000), ("customer", extra, 50000),
+                                           ("supplier", s, 200000)):
+            kind = f"{party_kind}_opening_balance"
+            identity = shared_documents.opening_identity(self.con, party_kind, party.id, doc.id)
+            ref = email_documents.Ref(kind, identity)
+            email = email_documents.prepare(self.con, self.admin, ref)
+            self.assertEqual(email.party_id, party.id)
+            self.assertEqual(email.document.rows[0][1][1], amount)
+            record = party_account.record(self.con, self.admin, party_kind, party.id, ("opening_balance", doc.id))
+            self.assertEqual(email.document, shared_documents.party_opening_table(record, party.name))
+            with self.assertRaises(WhatsAppError):
+                whatsapp_shared_documents.recipient(self.con, self.admin, kind, identity)
+            whatsapp_consents.grant(self.con, self.admin, party_kind, party.id, kind, party.mobile,
+                                     confirmed=True, expected=None)
+            before = tuple(self.con.iterdump())
+            data = whatsapp_shared_documents.prepare(self.con, self.admin, kind, identity, party.id, party.mobile)
+            self.assertEqual(data.document, email.document)
+            with self.assertRaises(WhatsAppError):
+                whatsapp_shared_documents.prepare(self.con, self.admin, kind, identity, party.id + 100, party.mobile)
+            other_kind = "supplier_opening_balance" if party_kind == "customer" else "customer_opening_balance"
+            with self.assertRaises(EmailError):
+                email_documents.prepare(self.con, self.admin, email_documents.Ref(other_kind, identity))
+            self.assertEqual(tuple(self.con.iterdump()), before)
+            prepared.append((ref, data))
+        self.assertEqual(len({ref.id for ref, _ in prepared}), 3)
+        opening_balances.reverse_opening(self.con, self.admin, request_key="reverse-opening-voucher",
+                                         opening_id=doc.id, reason="Correction")
+        for ref, data in prepared:
+            with self.assertRaises(EmailError):
+                email_documents.prepare(self.con, self.admin, ref)
+            with self.assertRaises(WhatsAppError):
+                whatsapp_history.begin(self.con, self.admin, data)
+
     def test_posts_one_entry_per_line_and_clears_the_transitional_account(self):
         r = self.post()
         self.assertEqual(self.con.execute("SELECT count(*) FROM opening_balance_lines WHERE opening_id=?",
@@ -79,6 +140,79 @@ class OpeningTest(OpeningBase):
         sup = reports.supplier_balances(self.con, "2026-11-20")
         self.assertEqual(sup.rows[-1][1][1], 200000)
         self.assertEqual(reports.supplier_aging(self.con, "2026-11-20").rows[-1][1][-1], 200000)
+
+    def test_historical_reports_keep_openings_until_the_reversal_date(self):
+        today = date.today()
+        first = (today - timedelta(days=60)).isoformat()
+        before = (today - timedelta(days=61)).isoformat()
+        middle = (today - timedelta(days=1)).isoformat()
+        through = today.isoformat()
+        doc = self.post(date=first)
+
+        def check(day, customer, supplier):
+            snapshot = tuple(self.con.iterdump())
+            credit = reports.credit_aging(self.con, day)
+            balances = reports.supplier_balances(self.con, day)
+            aging = reports.supplier_aging(self.con, day)
+            self.assertEqual(credit.rows[-1][1][-1], customer)
+            self.assertEqual(balances.rows[-1][1][-1], supplier)
+            self.assertEqual(aging.rows[-1][1][-1], supplier)
+            for table in (credit, balances, aging):
+                self.assertIn("يطابق الدفتر", table.subtitle)
+            self.assertEqual(customer_statement.statement(self.con, self.cust, date_to=day).closing, customer)
+            for code, expected in (("1310", customer), ("2110", -supplier)):
+                actual = self.con.execute(
+                    "SELECT coalesce(sum(l.debit-l.credit),0) FROM journal_lines l "
+                    "JOIN journal_entries e ON e.id=l.entry_id WHERE e.status='posted' "
+                    "AND l.account_code=? AND e.entry_date<=?", (code, day)).fetchone()[0]
+                self.assertEqual(actual, expected)
+            self.assertEqual(tuple(self.con.iterdump()), snapshot)
+
+        check(before, 0, 0)
+        check(first, 100000, 200000)
+        check(middle, 100000, 200000)
+        opening_balances.reverse_opening(self.con, self.admin, request_key="rev-asof-0001",
+                                         opening_id=doc.id, reason="تصحيح تجريبي")
+        check(before, 0, 0)
+        check(first, 100000, 200000)
+        check(middle, 100000, 200000)
+        check(through, 0, 0)
+        self.assertEqual(customer_receipts.customer_balance(self.con, self.cust), 0)
+        self.assertEqual(treasury.supplier_owed(self.con, self.sup), 0)
+        self.post(date=through)
+        check(middle, 100000, 200000)
+        check(through, 100000, 200000)
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+        self.assertEqual(ledger.incomplete_entries(self.con), [])
+        self.assertEqual(self.con.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+    def test_reentry_before_the_reversal_date_would_double_history_and_is_refused(self):
+        today = date.today().isoformat()
+        first = (date.today() - timedelta(days=30)).isoformat()
+        middle = (date.today() - timedelta(days=10)).isoformat()
+        doc = self.post(date=first)
+        opening_balances.reverse_opening(self.con, self.admin, request_key="rev-redo-0001",
+                                         opening_id=doc.id, reason="تصحيح تجريبي")
+        with self.assertRaisesRegex(OpeningError, "العكس"):
+            self.post(date=first)
+        with self.assertRaisesRegex(OpeningError, "العكس"):
+            self.post(date=middle)
+        self.assertEqual(customer_statement.statement(self.con, self.cust, date_to=middle).closing, 100000)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM opening_balances").fetchone()[0], 2)
+        self.post(date=today)                                      # on the reversal date itself stays allowed
+
+    def test_reentry_before_the_reversal_refuses_only_the_lines_already_reversed(self):
+        first = (date.today() - timedelta(days=30)).isoformat()
+        middle = (date.today() - timedelta(days=10)).isoformat()
+        doc = self.post(date=first)
+        opening_balances.reverse_opening(self.con, self.admin, request_key="rev-redo-0002",
+                                         opening_id=doc.id, reason="تصحيح تجريبي")
+        other = self.con.execute("INSERT INTO customers (name, name_norm, mobile, credit_limit, credit_days) "
+                                 "VALUES ('عميل آخر','عميل آخر','01000000012',0,0) RETURNING id").fetchone()[0]
+        self.post(lines=[OpeningLine("account", 100000, account="1120"),
+                         OpeningLine("customer", 100000, customer_id=other),
+                         OpeningLine("retained", 200000)], date=middle)
+        self.assertEqual(self.bal("1310"), 100000)
 
     def test_credit_limit_counts_the_opening_debt(self):
         self.post()
@@ -145,7 +279,7 @@ class OpeningTest(OpeningBase):
             opening_balances.reverse_opening(self.con, self.admin, request_key="rev-key-0003", opening_id=r.id,
                                              reason="مرة ثانية")
         self.assertTrue(rev.number.startswith("OB-"))
-        r2 = self.post()                                           # a corrected opening can be entered now
+        r2 = self.post(date=date.today().isoformat())              # a corrected opening, on the reversal date
         sales.post_sale(self.con, self.admin, request_key="sale-key-0002", customer_id=None,
                         lines=[SaleLineIn(self._service(), 1, 450000)], payments=[Payment("cash", 450000, received=450000)],
                         sale_date="2026-11-12")

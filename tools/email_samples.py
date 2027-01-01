@@ -40,6 +40,17 @@ def capture_email_composer(win, session, app, out, tag, report, screen_h, captur
         capture(dlg, app, out, name, report, dialog=True, screen_h=screen_h)
         entry = report["dialogs"][name]
         if entry["outside_screen"] or any(not button["in_scroll"] for button in entry["clipped_buttons"]):
+            geometry = {
+                **entry,
+                "footer": list(dlg.footer.geometry().getRect()),
+                "close_button": list(dlg.cancel_btn.geometry().getRect()),
+                "scroll": list(dlg.scroll.geometry().getRect()),
+                "minimum_height": dlg.minimumHeight(),
+                "maximum_height": dlg.maximumHeight(),
+                "scroll_minimum_height": dlg.scroll.minimumHeight(),
+            }
+            print(f"audit: email containment metrics: {name} {json.dumps(geometry, ensure_ascii=False)}",
+                  flush=True)
             raise RuntimeError(f"audit: email outside screen or footer clipped: {name}")
         if dlg.scroll.horizontalScrollBar().maximum():
             raise RuntimeError(f"audit: email horizontal clipping: {name}")

@@ -94,6 +94,76 @@ class CentralFieldTitleTest(unittest.TestCase):
         QTest.qWait(100)
         self.assertEqual(idle.count(), 0, "adaptive fields must not reflow continuously at idle")
 
+    def test_individual_column_fit_preserves_account_layout_at_measured_breakpoint(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QWidget
+
+        from morv.ui.adaptive_layout import AdaptiveFields
+        from tests.qt_app import get_app
+        from tools.ui_audit import _settle
+
+        app = get_app()
+        # Actual #453 Linux measurements before/after the wrapper hint decreased by 26 px.
+        widths = (135, 153, 184, 129)
+
+        def build(individual):
+            fields = [QWidget() for _ in widths]
+            for widget, width in zip(fields, widths, strict=True):
+                widget.setMinimumSize(width, 40)
+            grid = own_widget(self, AdaptiveFields(fields, minimum_width=95, max_columns=4,
+                              column_weights=(2, 2, 4, 2), fit_individual_columns=individual))
+            grid.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+            grid.resize(726, 300)
+            grid.show()
+            _settle(app)
+            return grid, fields
+
+        def check_geometry(grid, fields):
+            visible = [w for w in fields if w.isVisibleTo(grid)]
+            for index, widget in enumerate(visible):
+                self.assertGreaterEqual(widget.width(), widget.minimumWidth())
+                self.assertTrue(grid.rect().contains(widget.geometry()))
+                for other in visible[index + 1:]:
+                    self.assertFalse(widget.geometry().intersects(other.geometry()))
+
+        old, old_fields = build(False)
+        self.assertEqual(old.columns, 3)
+        old_fields[2].setMinimumWidth(158)
+        _settle(app)
+        self.assertEqual(old.columns, 4)
+        old.close()
+
+        grid, fields = build(True)
+        self.assertEqual(grid.columns, 4)
+        check_geometry(grid, fields)
+        before = tuple(w.geometry().top() for w in fields)
+        fields[2].setMinimumWidth(158)
+        _settle(app)
+        self.assertEqual(grid.columns, 4)
+        self.assertEqual(tuple(w.geometry().top() for w in fields), before)
+        check_geometry(grid, fields)
+        fields[2].setMinimumWidth(184)
+        _settle(app)
+        self.assertEqual(grid.columns, 4)
+        check_geometry(grid, fields)
+
+        grid.resize(420, 300)
+        _settle(app)
+        self.assertEqual(grid.columns, 2)
+        check_geometry(grid, fields)
+        grid.resize(726, 300)
+        _settle(app)
+        self.assertEqual(grid.columns, 4)
+        fields[1].hide()
+        _settle(app)
+        self.assertEqual(grid.columns, 3)
+        check_geometry(grid, fields)
+        fields[1].show()
+        _settle(app)
+        self.assertEqual(grid.columns, 4)
+        check_geometry(grid, fields)
+        grid.close()
+
     def test_central_field_metrics_follow_tokens_without_local_styles(self):
         from unittest.mock import patch
 

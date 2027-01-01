@@ -85,10 +85,11 @@ def _replay(con, key: str, digest: str) -> PostedDeposit | None:
 
 
 def _check_backing(con, customer_id: int, held_after: int) -> None:
-    """A deposit that backs credit cannot leave while the debt exceeds the limit plus what stays held."""
+    """A deposit cannot leave while credit and instalment exposure exceeds the limit plus what stays."""
     limit = con.execute("SELECT credit_limit FROM customers WHERE id=?", (customer_id,)).fetchone()[0]
-    if customer_receipts.customer_balance(con, customer_id) > limit + max(0, held_after):
-        raise DepositError("العربون يغطي دينًا آجلًا يتجاوز حد العميل؛ سوِّ الدين أولًا")
+    if customer_receipts.credit_exposure(con, customer_id) > limit + max(0, held_after):
+        raise DepositError("العربون يغطي دينًا آجلًا أو أقساطًا قائمة تتجاوز حد ائتمان العميل؛ "
+                           "سدّد الدين أو الأقساط أولًا ثم أعد المحاولة")
 
 
 def post_document(con: sqlite3.Connection, by, *, request_key: str, customer_id: int, kind: str, amount: int,
@@ -110,6 +111,7 @@ def post_document(con: sqlite3.Connection, by, *, request_key: str, customer_id:
         raise DepositError(str(e)) from e
     notes = (notes or "").strip() or None
     with transaction(con):
+        _require(con, by)
         digest = _digest(kind, customer_id, day, amount, method, notes)
         replay = _replay(con, key, digest)
         if replay:
@@ -121,6 +123,11 @@ def post_document(con: sqlite3.Connection, by, *, request_key: str, customer_id:
             raise DepositError("المبلغ أكبر من عربون العميل المتاح")
         if kind == "apply" and amount > customer_receipts.customer_balance(con, customer_id):
             raise DepositError("المبلغ أكبر من دين العميل الآجل المتبقي")
+        if day < date.today().isoformat():
+            if kind in ("refund", "apply") and amount > customer_receipts.historical_deposit_room(con, customer_id, day):
+                raise DepositError("المبلغ أكبر من العربون المتاح في تاريخ المستند أو بعده")
+            if kind == "apply" and amount > customer_receipts.historical_debt_room(con, customer_id, day):
+                raise DepositError("المبلغ أكبر من الدين المتاح في تاريخ المستند أو بعده")
         if kind == "refund":
             _check_backing(con, customer_id, held - amount)
         return _post(con, by, key=key, digest=digest, customer_id=customer_id, kind=kind, amount=amount,
@@ -135,6 +142,7 @@ def reverse_document(con: sqlite3.Connection, by, *, request_key: str, document_
     if not reason:
         raise DepositError("سبب العكس مطلوب")
     with transaction(con):
+        _require(con, by)
         digest = _digest("reversal", document_id, reason)
         replay = _replay(con, key, digest)
         if replay:
@@ -159,9 +167,10 @@ def reverse_document(con: sqlite3.Connection, by, *, request_key: str, document_
                      memo=f" عكس {src[0]}: {reason}")
 
 
-def history(con: sqlite3.Connection, customer_id: int) -> list[tuple]:
+def history(con: sqlite3.Connection, customer_id: int, *, document_id=None) -> list[tuple]:
     """Documents of one customer, newest first: (id, number, kind, date, method, amount, notes, reversed)."""
     return con.execute(
         "SELECT d.id, d.number, d.kind, d.doc_date, d.method, d.amount, d.notes, "
         "EXISTS (SELECT 1 FROM customer_deposits x WHERE x.reverses_id = d.id) FROM customer_deposits d "
-        "WHERE d.customer_id=? ORDER BY d.id DESC", (customer_id,)).fetchall()
+        "WHERE d.customer_id=? AND (? IS NULL OR d.id=?) ORDER BY d.id DESC",
+                       (customer_id, document_id, document_id)).fetchall()

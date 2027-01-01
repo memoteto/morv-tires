@@ -50,7 +50,7 @@ class _PriceHistoryContent:
         self.body.addWidget(self.note)
         self.model = TupleModel([
             ("التاريخ", lambda p: ltr(p.day)), ("المصدر", lambda p: "عرض" if p.kind == "quote" else "فاتورة"),
-            ("المورد", lambda p: p.supplier), ("الصنف", lambda p: p.item), ("الكمية", lambda p: ltr(str(p.qty))),
+            ("المورد", lambda p: p.supplier), ("الصنف", lambda p: p.item), ("الكمية", lambda p: ltr(str(p.qty)) if p.qty is not None else 'غير محددة'),
             ("سعر الوحدة", lambda p: ltr(fmt(p.unit_price)) if p.unit_price is not None else "غير مقدم"),
             ("أساس السعر", lambda p: p.basis), ("DOT", lambda p: ltr(p.dot) if p.dot else "—"),
             ("الحالة", lambda p: p.status), ("المرجع", lambda p: ltr(p.ref))])

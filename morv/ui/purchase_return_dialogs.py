@@ -7,7 +7,6 @@ from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLineEdit, QSpinBox
 
 from morv.core.money import MoneyError, fmt, parse_money
 from morv.core.text import ltr
-from morv.core.whatsapp import WhatsAppError
 from morv.infra import ledger, purchase_returns, purchase_view, users, whatsapp_returns
 from morv.infra.purchase_returns import PurchaseReturnError, ReturnLine
 from morv.ui.adaptive_layout import AdaptiveFields
@@ -293,7 +292,7 @@ class PurchaseReturnDialog(DocumentTableDialog):
             qty and row.original_tax and raw is None
             for row, qty, raw in zip(self.model.rows, self.model.quantities, self.model.tax_inputs, strict=True)))
         if needs_tax:
-            hint = "أكّد ضريبة كل سطر خاضع في الجدول وفق مستند المورد."
+            hint = "أكّد ضريبة كل صنف خاضع في الجدول وفق مستند المورد."
         elif manual:
             hint = "* مبلغ ضريبة محدد يدويًا."
         else:
@@ -358,72 +357,174 @@ class ReversePurchaseReturnDialog(Modal):
 class SupplierReturnsDialog(HistoryDialog):
     """Purchase returns newest first, of one supplier or of all of them; the selected one can be reversed."""
 
-    def __init__(self, session, supplier_id: int | None = None, supplier_name: str = "", parent=None):
+    def __init__(self, session, supplier_id: int | None = None, supplier_name: str = "", parent=None,
+                 *, with_statement=False, supplier_mobile="", invoice_id=None, payments_only=False):
+        if payments_only and (supplier_id is None or with_statement or invoice_id is not None
+                              or not session.can("treasury.manage")):
+            raise ValueError("لا تملك صلاحية عرض سندات السداد")
+        if invoice_id is not None and (with_statement or not session.can_read("purchases.post")):
+            raise ValueError("لا تملك صلاحية عرض مرتجعات الفاتورة")
+        if with_statement and (supplier_id is None or not session.can("reports.view")):
+            raise ValueError("لا تملك صلاحية عرض كشف حساب المورد")
         title = f"مرتجعات المورد {supplier_name}" if supplier_id else "مرتجعات الشراء"
+        if invoice_id is not None:
+            title = "مرتجعات الفاتورة"
+        if with_statement:
+            title = f"مستندات المورد {supplier_name}"
+        elif payments_only:
+            title = f"سندات سداد المورد {supplier_name}"
         super().__init__(title, parent, headings=("الرقم", "التاريخ", "النوع", "المورد", "القيمة", "الحالة"),
-                         money_columns=(4,), reverse_text="عكس المرتجع المحدد")
+                         money_columns=(4,), reverse_text="عكس المستند المحدد" if with_statement
+                         else "عكس المرتجع المحدد")
         self.session, self.supplier_id, self.changed = session, supplier_id, False
-        self.wa_btn = None
+        self._with_statement = with_statement
+        self._payments_only = payments_only
+        self.invoice_id = invoice_id
+        self.document_button = None
         self.view.setColumnHidden(3, supplier_id is not None)
+        if with_statement:
+            from morv.ui.customer_statement_dialog import PartyStatementPanel
+            self.attach_statement(PartyStatementPanel(session, "supplier", supplier_id, supplier_name,
+                                                      self.notice, mobile=supplier_mobile))
         self._fill()
 
     def _fill(self) -> None:
-        if self.wa_btn is not None:
-            self.wa_btn.setEnabled(False)
-            self.wa_btn.hide()
-        empty = "لا توجد مرتجعات لهذا المورد." if self.supplier_id else "لا توجد مرتجعات شراء بعد."
+        if self.document_button is not None:
+            self.document_button.setEnabled(False)
+            self.document_button.hide()
+        empty = ("لا توجد سندات لهذا المورد." if self._with_statement or self._payments_only else
+                 "لا توجد مرتجعات لهذه الفاتورة." if self.invoice_id is not None else
+                 "لا توجد مرتجعات لهذا المورد." if self.supplier_id else "لا توجد مرتجعات شراء بعد.")
         self.reload_records(self._records, self.session.con, empty_text=empty)
 
-    def _eligible_return(self):
+    def _local_selection(self):
         record = self.selected_record()
-        if self._loading or record is None or not record.reversible:
+        if self._loading or not self.history_visible() or record is None:
             return None
-        try:
-            recipient = whatsapp_returns.return_recipient(
-                self.session.con, self.session.user, "purchase_return", record.key)
-        except WhatsAppError:
-            return None
-        if self.supplier_id is not None and recipient.party_id != self.supplier_id:
-            return None
-        return record, recipient
+        permission = ("treasury.manage" if self._payments_only else
+                      "purchases.post" if type(record.key) is int else "reports.view")
+        return record if self.session.can_read(permission) else None
 
     def _selected(self):
         super()._selected()
-        if not hasattr(self, "wa_btn"):
+        if not hasattr(self, "document_button"):
             return
-        eligible = self._eligible_return()
-        if eligible is not None and self.wa_btn is None:
-            self.wa_btn = icon_button("معاينة واتساب", "fa6-whatsapp")
-            self.wa_btn.setAutoDefault(False)
-            space_button_icon(self.wa_btn)
-            self.wa_btn.clicked.connect(self.preview_return_whatsapp)
-            self.add_footer_widget(self.wa_btn)
-        if self.wa_btn is not None:
-            self.wa_btn.setEnabled(eligible is not None)
-            self.wa_btn.setVisible(eligible is not None)
+        record = self._local_selection()
+        visible = record is not None or ((self._with_statement or self._payments_only)
+            and self.history_visible() and self.session.can_read(
+                "treasury.manage" if self._payments_only else "reports.view"))
+        if self._payments_only:
+            self.reverse_btn.hide()
+        if visible and self.document_button is None:
+            self.document_button = icon_button("معاينة المستند", "fa6-eye")
+            self.document_button.setAutoDefault(False)
+            space_button_icon(self.document_button)
+            self.document_button.clicked.connect(self.preview_document)
+            self.add_footer_widget(self.document_button)
+        if self.document_button is not None:
+            self.document_button.setEnabled(record is not None)
+            self.document_button.setVisible(visible)
 
-    def preview_return_whatsapp(self):
-        from morv.ui.whatsapp_documents import open_return_whatsapp
+    def preview_document(self):
+        from morv.infra import shop
+        from morv.infra.db.connection import read_snapshot
+        from morv.infra.email_documents import Ref
+        from morv.ui import print_doc, printing
+        from morv.ui.whatsapp_documents import return_table
 
-        eligible = self._eligible_return()
-        if eligible is None:
+        record = self._local_selection()
+        if record is None:
             self._selected()
-            self.notice.show_message("تغيرت حالة المرتجع أو صلاحيات التواصل؛ أعد اختيار المستند.")
             return
-        record, recipient = eligible
-        open_return_whatsapp(self, self.session, "purchase_return", record.key, recipient.party_id)
+
+        if type(record.key) is int:
+            document_id = record.key
+
+            def load():
+                with read_snapshot(self.session.con):
+                    doc = whatsapp_returns.local_document(
+                        self.session.con, self.session.user, "purchase_return", document_id)
+                    if self.supplier_id is not None and doc.party_id != self.supplier_id:
+                        raise ValueError("المرتجع لا يخص المورد المحدد")
+                    if self.invoice_id is not None and not purchase_returns.history(
+                            self.session.con, self.supplier_id, invoice_id=self.invoice_id, return_id=document_id):
+                        raise ValueError("المرتجع لا يخص الفاتورة المحددة")
+                    return return_table(doc), print_doc.a4_identity(shop.load(self.session.con))
+
+            # The selected return may come from the all-suppliers history.
+            try:
+                doc = whatsapp_returns.local_document(
+                    self.session.con, self.session.user, "purchase_return", document_id)
+            except ValueError as error:
+                self.notice.show_message(str(error))
+                return
+            printing.open_reviewed_document(self, self.session, load,
+                email_ref=Ref("purchase_return", document_id),
+                whatsapp_ref=("purchase_return", document_id, doc.party_id))
+            return
+
+        _, kind, document_id = record.key
+
+        open_supplier_payment_document(self, self.session, self.supplier_id, kind, document_id,
+                                       payments_only=self._payments_only)
 
     def _records(self, con):
-        rows = purchase_returns.history(con, self.supplier_id)
+        if self._payments_only:
+            if not self.session.can("treasury.manage", con):
+                raise ValueError("لا تملك صلاحية عرض سندات السداد")
+            from morv.infra import supplier_statement
+            return [HistoryRecord(("payment", kind, identity),
+                       (number, day, supplier_statement.TEXTS[kind], name, amount, state), False,
+                       supplier_statement.TEXTS[kind])
+                    for kind, identity, number, day, name, amount, state in supplier_statement.payment_documents(
+                        con, self.supplier_id, date.today().isoformat()) if kind == "supplier_payment"]
         allowed = users.has_permission(con, self.session.user, "purchases.post")
+        rows = ()
+        if allowed or (not self._with_statement and self.invoice_id is None):
+            rows = (purchase_returns.history(con, self.supplier_id) if self.invoice_id is None else
+                    purchase_returns.history(con, self.supplier_id, invoice_id=self.invoice_id))
         records = []
         for rid, number, kind, day, name, total, reason, reversed_ in rows:
             label = "مرتجع" if kind == "return" else "عكس مرتجع"
-            reversible = kind == "return" and not reversed_ and allowed
+            reversible = kind == "return" and not reversed_ and self.session.can("purchases.post", con)
             state = "معكوس" if reversed_ else "غير معكوس" if reversible else "لا يُعكس"
             records.append(HistoryRecord(rid, (number, day, label, name, total, state), reversible, reason))
+        if self._with_statement and self.session.can("reports.view", con):
+            from morv.infra import supplier_statement
+            for kind, identity, number, day, name, amount, state in supplier_statement.payment_documents(
+                    con, self.supplier_id, date.today().isoformat()):
+                label = supplier_statement.TEXTS[kind]
+                records.append(HistoryRecord(("payment", kind, identity),
+                    (number, day, label, name, amount, state), False, label))
+            records.sort(key=lambda r: (r.cells[1], r.cells[0]), reverse=True)
         return records
 
     def reverse_selected(self) -> None:
         self.reverse_with(lambda key: ReversePurchaseReturnDialog(self.session, key, self),
                           "تم عكس مرتجع المورد بنجاح")
+
+
+def open_supplier_payment_document(parent, session, supplier_id, kind, document_id, *, payments_only=False):
+    from morv.infra import shared_documents, shop, supplier_statement
+    from morv.infra.db.connection import read_snapshot
+    from morv.infra.email_documents import Ref
+    from morv.ui import print_doc, printing
+
+    def load_payment():
+        with read_snapshot(session.con):
+            permission = "treasury.manage" if payments_only else "reports.view"
+            if not session.can_read(permission):
+                raise ValueError("لا تملك صلاحية عرض سندات المورد")
+            if payments_only and kind != "supplier_payment":
+                raise ValueError("نوع السند غير متاح")
+            rows = supplier_statement.payment_documents(session.con, supplier_id,
+                date.today().isoformat(), document_key=(kind, document_id))
+            if len(rows) != 1:
+                raise ValueError("السند غير موجود لهذا المورد")
+            code, _identity, number, day, name, amount, state = rows[0]
+            table = shared_documents.supplier_payment_table(code, number, day, name, amount, state)
+            return table, print_doc.a4_identity(shop.load(session.con))
+
+    printing.open_reviewed_document(parent, session, load_payment,
+        email_ref=Ref(kind, document_id) if kind in ("supplier_payment", "supplier_direct") else None,
+        whatsapp_ref=(kind, document_id, supplier_id) if kind in ("supplier_payment", "supplier_direct") else None)

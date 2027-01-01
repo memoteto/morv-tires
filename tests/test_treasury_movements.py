@@ -303,11 +303,11 @@ class TreasuryMovementsTest(unittest.TestCase):
             self.move(kind="expense", amount=1, other_account="5210",
                       movement_date="2026-10-31", confirmed=True)
 
-    def test_bank_warning_remains_confirmable(self):
-        with self.assertRaises(NeedsConfirmation):
-            self.move(kind="transfer", amount=1, money_account="1210", other_account="1110")
-        self.move(kind="transfer", amount=1, money_account="1210", other_account="1110", confirmed=True)
-        self.assertEqual(ledger.account_balance(self.con, "1210"), -1)
+    def test_unfunded_bank_outflow_is_refused_even_when_confirmed(self):
+        for confirmed in (False, True):
+            with self.assertRaises(treasury.FundingRequired):
+                self.move(kind="transfer", amount=1, money_account="1210", other_account="1110", confirmed=confirmed)
+        self.assertEqual(ledger.account_balance(self.con, "1210"), 0)
 
     def test_protected_accounts_refuse_unfunded_outflows(self):
         for account in ("1130", "1230"):

@@ -42,7 +42,6 @@ class LoginDialog(QDialog):
         for u in self.users:
             self.combo.addItem(f"{u.display_name} — {security.ROLES[u.role]}", u.id)
         self.password = PasswordEdit()
-        self.password.edit.returnPressed.connect(self.try_login)
         f.addRow("المستخدم", self.combo)
         f.addRow("كلمة المرور", self.password)
         outer.addLayout(f)

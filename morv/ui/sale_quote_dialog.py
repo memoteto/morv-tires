@@ -6,15 +6,16 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit, QSizePolicy,
                                QSpinBox, QVBoxLayout, QWidget)
 
+from morv.core import item_kinds
 from morv.core.money import MoneyError, fmt, parse_money
 from morv.core.text import ltr
-from morv.infra import customers, inventory, lot_prices, sale_quotes, settings, users
+from morv.infra import customers, inventory, lot_prices, sale_quotes, sales_options, settings, users
 from morv.ui.adaptive_layout import AdaptiveFields, InvoiceWorkspace
 from morv.ui.invoice_lines import InvoiceLineTable, wrapping_line_label
 from morv.ui.item_search import ItemSearch
 from morv.ui.modal import Modal
 from morv.ui.party_search import FoldableDetails, PartySearch, create_party_from_search, party_field
-from morv.ui.pos_page import TIER_LABELS
+from morv.ui.sales_presentation import TIER_LABELS, tier_price
 from morv.ui.tokens import LAYOUT
 from morv.ui.widgets import (DateEdit, InvoiceFooter, InvoiceTotal, Notice, ask, field, icon_button,
                              kv_row, ltr_edit, muted, primary_button, section_card)
@@ -38,6 +39,7 @@ class SaleQuoteDialog(Modal):
         self._loading = True
         self._dirty = False
         self._customer_id = None
+        self._sales_options = sales_options.load(session.con)
         self._tax_enabled = settings.get(session.con, "tax.enabled", "0") == "1"
 
         primary = QWidget()
@@ -75,10 +77,13 @@ class SaleQuoteDialog(Modal):
             unresolved=lambda _q, _matches: self.notice.show_message("اختر العميل أو سجله قبل الحفظ", "warn"))
         self.customer_field = party_field(self.customer, required=False)
         self.tier = QComboBox()
-        for key, label in TIER_LABELS.items():
-            self.tier.addItem(label, key)
+        for key in self._sales_options.price_tiers:
+            self.tier.addItem(TIER_LABELS[key], key)
         self.tier.setEnabled(users.is_active_manager(self.session.con, self.session.user))
-        body.addWidget(AdaptiveFields([self.customer_field, field("فئة السعر", self.tier),
+        self.tier_field = field("فئة السعر", self.tier)
+        if len(self._sales_options.price_tiers) == 1:
+            self.tier_field.hide()
+        body.addWidget(AdaptiveFields([self.customer_field, self.tier_field,
                                       field("تاريخ العرض", self.issued), field("صالح حتى", self.expires)]))
         self.notes = QLineEdit()
         self.notes.setPlaceholderText("اختياري")
@@ -88,17 +93,19 @@ class SaleQuoteDialog(Modal):
         head.addWidget(self.notes_details.summary, 1)
         head.addWidget(self.notes_details.toggle)
         body.addWidget(self.notes_details)
-        self.reason = QLineEdit()
+        self.reason = None
         if self.quote:
+            self.reason = QLineEdit()
             body.addWidget(field("سبب التعديل", self.reason))
-        for control in (self.issued, self.expires, self.customer, self.notes, self.reason):
+            self.reason.textChanged.connect(self._mark_dirty)
+        for control in (self.issued, self.expires, self.customer, self.notes):
             control.textChanged.connect(self._mark_dirty)
         self.tier.currentIndexChanged.connect(self._tier_changed)
         return box
 
     def _items_card(self):
         box, body, head = section_card("الأصناف والخدمات", "tire", compact=True)
-        self.item_search = ItemSearch(self, lambda: ("tire", "battery", "service"), sale_price=self._tier_price,
+        self.item_search = ItemSearch(self, lambda: item_kinds.KEYS, sale_price=self._tier_price,
                                       on_pick=self._add_row)
         body.addWidget(self.item_search)
         self.details = QCheckBox("مواصفات إضافية")
@@ -118,7 +125,8 @@ class SaleQuoteDialog(Modal):
         box, body, head = section_card("ملخص العرض", "sales", compact=True)
         self.inclusive = QCheckBox("شامل الضريبة")
         self.inclusive.setChecked(True)
-        self.inclusive.setVisible(self._tax_enabled)
+        if not self._tax_enabled:
+            self.inclusive.hide()
         self.inclusive.toggled.connect(self._changed)
         head.addWidget(self.inclusive)
         if not self._tax_enabled:
@@ -172,8 +180,7 @@ class SaleQuoteDialog(Modal):
         self._mark_dirty()
 
     def _tier_price(self, retail, wholesale, super_price):
-        return dict(zip(TIER_LABELS, (retail, wholesale, super_price), strict=True)).get(
-            self.tier.currentData()) or retail
+        return tier_price(self._sales_options.choose_tier(self.tier.currentData()), retail, wholesale, super_price)
 
     def _tier_changed(self, *_):
         self._mark_dirty()
@@ -217,12 +224,12 @@ class SaleQuoteDialog(Modal):
         lot.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         lot.setMinimumContentsLength(8)
         lot.addItem("سعر الصنف", None)
-        if kind in ("tire", "battery"):
+        if kind in item_kinds.STOCKED:
             for lot_id, ref, dot, _received, _available in inventory.available_lots(self.session.con, item_id):
                 lot.addItem(ltr(f"DOT: {dot}") if dot else ltr(ref), lot_id)
         detail_layout.addWidget(lot)
         detail_layout.addWidget(stock)
-        stock.setVisible(kind in ("tire", "battery"))
+        stock.setVisible(kind in item_kinds.STOCKED)
         detail_layout.addWidget(spec, 1)
         detail_layout.addStretch(1)
         qty = QSpinBox()
@@ -243,7 +250,7 @@ class SaleQuoteDialog(Modal):
         total.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(total)
         remove = icon_button("", "fa6-trash-can")
-        remove.setToolTip("حذف السطر")
+        remove.setToolTip("حذف الصنف")
         layout.addWidget(remove)
         row = dict(widget=widget, number=number, item_id=item_id, kind=kind, stock=stock, spec=spec,
                    details=details, lot=lot, qty=qty, price=price, disc=disc, tax=tax, total=total, auto_price="")
@@ -294,6 +301,9 @@ class SaleQuoteDialog(Modal):
         self._customer_id = quote["customer_id"]
         name = quote["customer"]["name"]
         self.customer.commit_text("" if self._customer_id is None and name == "عرض سعر عام" else name)
+        # A quote does not store its tier; rows added in this revision follow the customer's, as when the customer is picked
+        party = None if self._customer_id is None else customers.get_search_row(self.session.con, self._customer_id)
+        self.tier.setCurrentIndex(max(0, self.tier.findData((party[3] if party else None) or "retail")))
         totals = quote["totals"]
         self.inclusive.setChecked(totals["prices_tax_inclusive"])
         self.discount.setText(_money_text(totals["invoice_discount"]))
@@ -326,7 +336,7 @@ class SaleQuoteDialog(Modal):
             label.setText("—")
         requested = {}
         for row in self._rows:
-            if row["kind"] in ("tire", "battery"):
+            if row["kind"] in item_kinds.STOCKED:
                 requested[row["item_id"]] = requested.get(row["item_id"], 0) + row["qty"].value()
             row["tax"].setText("—")
             row["total"].setText("—")
@@ -381,7 +391,8 @@ class SaleQuoteDialog(Modal):
                 invoice_discount=parse_money(self.discount.text() or "0"),
                 prices_tax_inclusive=self.inclusive.isChecked() if self._tax_enabled else None,
                 notes=self.notes.text(), quote_id=self.quote["quote_id"] if self.quote else None,
-                expected_revision=self.quote["revision_id"] if self.quote else None, reason=self.reason.text())
+                expected_revision=self.quote["revision_id"] if self.quote else None,
+                reason=self.reason.text() if self.reason is not None else "")
         except (sale_quotes.QuoteError, MoneyError) as error:
             self.notice.show_message(str(error))
         else:

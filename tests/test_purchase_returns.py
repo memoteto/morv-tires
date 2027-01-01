@@ -25,6 +25,38 @@ class PurchaseReturnsTest(Base):
     def balance(self, code):
         return ledger.account_balance(self.con, code)
 
+    def test_refuses_a_return_on_a_line_with_an_active_quantity_correction(self):
+        from morv.infra import quantity_corrections as sqc
+        self.buy(self.tire, 10, 100000)
+        pl = self.line_id(self.tire)
+        p = sqc.preview_purchase(self.con, pl, 11, posting_date="2026-11-01")
+        sqc.post_purchase_correction(self.con, self.admin, request_key="pqc-key01", purchase_line_id=pl, new_qty=11,
+                                     reason="تصحيح اختبار", expected_cost_total=p.cost_total,
+                                     expected_recorded_qty=p.recorded_qty, posting_date="2026-11-01")
+        with self.assertRaisesRegex(PurchaseReturnError, "تصحيح كمية شراء فعّال"):
+            self.send(pl, 1)
+
+    def test_invoice_history_includes_full_cross_invoice_return_and_its_reversal(self):
+        a = self.buy(self.tire, 2, 100000)
+        b = self.buy(self.battery, 3, 200000, dot_code=None)
+        returned = self.send(self.line_id(self.tire), 1, lines=[
+            ReturnLine(self.line_id(self.tire), 1), ReturnLine(self.line_id(self.battery), 2)])
+        unrelated = self.buy(self.tire, 2, 100000)
+        reversal = purchase_returns.reverse_return(self.con, self.admin, request_key="rev-invoice-filter",
+                                                   return_id=returned.id, reason="تصحيح مرتجع")
+        before = tuple(self.con.iterdump())
+        for invoice in (a, b):
+            rows = purchase_returns.history(self.con, invoice_id=invoice.id)
+            self.assertEqual([(row[0], row[2], row[5]) for row in rows],
+                             [(reversal.id, "reversal", 500000), (returned.id, "return", 500000)])
+            self.assertEqual(purchase_returns.history(self.con, self.sup, invoice_id=invoice.id,
+                                                       return_id=returned.id), [rows[1]])
+        self.assertEqual(purchase_returns.history(self.con, invoice_id=unrelated.id), [])
+        self.assertEqual(purchase_returns.history(self.con, invoice_id=unrelated.id, return_id=returned.id), [])
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        self.assertReconciled()
+        self.assertEqual(ledger.unbalanced_entries(self.con), [])
+
     def test_return_moves_stock_layer_and_ledger(self):
         self.buy(self.tire, 4, 100000)
         line = self.line_id(self.tire)

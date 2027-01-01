@@ -31,5 +31,9 @@ class Session:
             return False
         return self.can_read(perm, con) and (perm in _READ_PERMISSIONS or not self.readonly)
 
+    def can_see_cost(self, con=None) -> bool:
+        """Inventory screens show cost and book value to purchase posters and cost viewers only."""
+        return self.can_read("purchases.post", con) or self.can("items.cost_view", con)
+
     def refresh_user(self) -> None:
         self.user = users.get_user(self.con, self.user.id)

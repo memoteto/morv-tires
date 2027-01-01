@@ -62,17 +62,17 @@ def reminder_context(con, by, contract_id: int):
     if type(contract_id) is not int or contract_id <= 0:
         raise WhatsAppError("هوية العقد غير صالحة")
     row = con.execute(
-        "SELECT cu.id, cu.name, cu.active, cu.whatsapp_ok, c.whatsapp_ok "
+        "SELECT cu.id, cu.name, cu.active, cu.whatsapp_ok "
         "FROM installment_contracts c JOIN customers cu ON cu.id=c.customer_id "
         "WHERE c.id=?", (contract_id,)).fetchone()
     if row is None:
         raise WhatsAppError("العقد غير موجود")
-    require_reminder_consent(row[2] == 1, row[3] == 1, row[4] == 1)
+    require_reminder_consent(row[2] == 1, row[3] == 1)
     return config, row[0], row[1]
 
 
 def reminder_phone(con, by, contract_id: int, customer_id: int, selected: str) -> str:
-    """Check current recipient and both consent layers; due amounts are a separate gate."""
+    """Check current recipient and customer consent; due amounts are a separate gate."""
     with read_snapshot(con):
         _, current_id, _ = reminder_context(con, by, contract_id)
         if type(customer_id) is not int or customer_id != current_id:

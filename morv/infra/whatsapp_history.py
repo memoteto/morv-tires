@@ -6,12 +6,16 @@ from dataclasses import dataclass
 
 from morv.core.whatsapp import WhatsAppError
 from morv.infra import users, whatsapp, whatsapp_documents, whatsapp_receipts, whatsapp_reminders, whatsapp_returns
-from morv.infra import whatsapp_quote
+from morv.infra import internal_documents, internal_recipients, shared_documents, whatsapp_quote, whatsapp_shared_documents
 from morv.infra.db.connection import read_snapshot, transaction
 
 _PREFIX = "whatsapp.contact."
 _KINDS = {
+    **{kind: (party, permission) for kind, (party, permission, _) in internal_documents.KINDS.items()},
+    **{kind: (party, permission) for kind, (party, permission, _) in shared_documents.KINDS.items()},
     "purchase_request": ("supplier", "purchases.requests.view"),
+    "supplier_offer": ("supplier", "purchases.rfq.view"),
+    "supplier_award": ("supplier", "purchases.rfq.view"),
     "sale": ("customer", "sales.post"),
     "sale_quote": ("customer", "sales.quote.view"),
     "customer_statement": ("customer", "reports.view"),
@@ -41,11 +45,19 @@ class Contact:
 
 
 def _fresh(con, by, data):
-    from morv.infra import purchase_request_communication
+    from morv.infra import purchase_request_communication, rfq_communication
+    if isinstance(data, rfq_communication.Preview):
+        fresh = rfq_communication.prepare(con, by, data.kind, data.identity, data.revision,
+                                          data.supplier_id, data.phone)
+        return fresh, data.kind, data.supplier_id, data.identity, data.number, None
     if isinstance(data, purchase_request_communication.Preview):
         doc = data.request
         fresh = purchase_request_communication.prepare(con, by, doc.id, doc.revision_id, data.supplier_id, data.phone)
         return fresh, "purchase_request", data.supplier_id, doc.id, f"{doc.number} / {doc.revision_no}", None
+    if isinstance(data, whatsapp_shared_documents.Preview):
+        fresh = whatsapp_shared_documents.prepare(con, by, data.kind, data.identity, data.party_id, data.phone,
+                                                  account_scope=data.account_scope, report_scope=data.report_scope)
+        return fresh, data.kind, data.party_id, data.identity, data.number, None
     if isinstance(data, whatsapp_quote.QuotePreview):
         quote = data.quote
         fresh = whatsapp_quote.prepare(con, by, quote["quote_id"], quote["revision_id"], data.phone)
@@ -122,6 +134,11 @@ def confirm(con, by, attempt_id):
         with transaction(con):
             kind, events = _attempt(con, by, attempt_id)
             whatsapp.require_communication(con, by, _KINDS[kind][1])
+            if kind in internal_documents.KINDS:
+                try:
+                    internal_recipients.require_manager(con, by)
+                except ValueError as error:
+                    raise WhatsAppError(str(error)) from error
             if _PREFIX + "opened" not in events or _PREFIX + "failed" in events:
                 raise WhatsAppError("لا يمكن تأكيد إرسال محاولة لم يُقبل فتحها")
             if _PREFIX + "confirmed" not in events:
@@ -132,6 +149,8 @@ def confirm(con, by, attempt_id):
 
 def _kinds(con, by, party_kind):
     permissions = users.permissions(con, by) if by is not None else set()
+    if party_kind == "internal" and (by is None or not users.is_active_manager(con, by)):
+        return ()
     return tuple(kind for kind, (party, permission) in _KINDS.items()
                  if party == party_kind and permission in permissions and "whatsapp.communicate" in permissions)
 

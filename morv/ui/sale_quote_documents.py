@@ -1,6 +1,5 @@
 """Branded saved quote preview and explicit, consent-checked image sharing."""
 from contextlib import contextmanager
-from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtWidgets import QFileDialog
@@ -43,8 +42,10 @@ def quote_document(quote, *, historical=False):
         info.append(("الحالة", inactive[quote["state"]]))
     if quote["location"] != "active":
         info.append(("موضع العرض", {"archive": "مؤرشف", "trash": "في المحذوفات"}[quote["location"]]))
-    amounts = [("الإجمالي قبل الخصم", fmt(totals["subtotal"])),
-               ("الخصم", fmt(totals["line_discount"] + totals["invoice_discount"]))]
+    discount = totals["line_discount"] + totals["invoice_discount"]
+    amounts = [("الإجمالي قبل الخصم", fmt(totals["subtotal"]))]
+    if discount:
+        amounts.append(("الخصم", fmt(discount)))
     if tax:
         amounts += [("الإجمالي قبل الضريبة", fmt(totals["total"] - totals["tax_total"])),
                     ("ضريبة القيمة المضافة", fmt(totals["tax_total"]))]
@@ -55,15 +56,11 @@ def quote_document(quote, *, historical=False):
 
 
 def _identity(con):
-    return replace(shop.load(con), paper="a4", show_policy=False)
+    return print_doc.a4_identity(shop.load(con))
 
 
 def _filename(quote):
     return f"{quote['number']}-R{quote['revision_no']}"
-
-
-def _write_image(image, destination):
-    printing.write_document_image(image, destination)
 
 
 def _destination(parent, quote, suffix):
@@ -77,7 +74,7 @@ def _destination(parent, quote, suffix):
 
 def _export(identity, doc, image, path):
     if image is not None:
-        _write_image(image, path)
+        printing.write_document_image(image, path)
     else:
         with temporary_pdf(doc.number, lambda file: print_doc.write_pdf(identity, doc, file, "a4")) as file:
             _save_pdf(file, path)
@@ -89,38 +86,27 @@ class QuoteDocumentPreview(printing._PagedPreview):
         self.identity = _identity(session.con)
         self.doc = quote_document(quote, historical=historical)
         self.image = printing.compact_document_image(self.identity, self.doc)
-        shape = print_doc.SHAPES["a4"]
-        if self.image is None:
-            count = print_doc.preview_page_count(self.identity, self.doc, shape)
-            render = lambda index: print_doc.preview_image(self.identity, self.doc, shape, page_index=index)
-        else:
-            count = 1
-            render = lambda _index: self.image
+        count, render = printing.document_preview_spec(self.identity, self.doc, self.image)
         super().__init__(parent, f"معاينة عرض السعر · {quote['number']}", count, render)
-        self.save_btn = icon_button("حفظ صورة" if self.image is not None else "حفظ PDF", "fa6-download")
-        self.save_btn.clicked.connect(self.save_document)
-        self.add_footer_widget(self.save_btn)
         active = quote["location"] == "active"
-        self.save_btn.setEnabled(active)
+        self.download_button, actions = self.add_document_menu("تحميل", "fa6-download", [
+            ("حفظ PDF", lambda: self.save_document(pdf=True), active, "fa6-file-pdf"),
+            ("حفظ صورة", self.save_document, active and self.image is not None, "fa6-image"),
+        ])
+        self.save_btn = actions["حفظ صورة" if self.image is not None else "حفظ PDF"]
         if not active:
-            self.save_btn.setToolTip("استعد العرض قبل حفظ نسخة منه")
-        if self.image is not None:
-            pdf = icon_button("حفظ PDF", "fa6-download")
-            pdf.clicked.connect(lambda: self.save_document(pdf=True))
-            pdf.setEnabled(active)
-            if not active:
-                pdf.setToolTip("استعد العرض قبل حفظ نسخة منه")
-            self.add_footer_widget(pdf)
+            for action in actions.values():
+                action.setToolTip("استعد العرض قبل حفظ نسخة منه")
+        elif self.image is None:
+            actions["حفظ صورة"].setToolTip("العرض طويل؛ احفظ PDF")
+        sharing = []
         if (active and not historical and quote["state"] in ("draft", "sent", "accepted") and not quote["expired"]
                 and quote["customer_id"] is not None and session.can("whatsapp.communicate")):
-            button = icon_button("واتساب", "fa6-whatsapp")
-            button.clicked.connect(self.share)
-            self.add_footer_widget(button)
+            sharing.append(("واتساب", self.share, True, "fa6-whatsapp"))
         from morv.ui.email_documents import can_open
         if active and not historical and can_open(session, "sale_quote", quote["quote_id"]):
-            email = icon_button("البريد الإلكتروني", "fa6-envelope")
-            email.clicked.connect(self.share_email)
-            self.add_footer_widget(email)
+            sharing.append(("البريد الإلكتروني", self.share_email, True, "fa6-envelope"))
+        self.add_document_menu("إرسال", "fa6-share-nodes", sharing)
         if not active:
             self.notice.show_message("عرض محفوظ للمعاينة فقط؛ استعده قبل التصدير أو المشاركة", "warn")
 
@@ -196,7 +182,7 @@ class QuoteShareDialog(_AttachmentWhatsAppPreview):
     def _prepare(self, selected):
         data = whatsapp_quote.prepare(self.session.con, self.session.user, self.quote["quote_id"],
                                       self.quote["revision_id"], selected)
-        if data.quote != self.quote or replace(data.shop, paper="a4", show_policy=False) != self.identity:
+        if data.quote != self.quote or print_doc.a4_identity(data.shop) != self.identity:
             raise WhatsAppError("تغير العرض أو بيانات المحل؛ أعد فتح المعاينة")
         return data
 
@@ -231,7 +217,7 @@ class QuoteShareDialog(_AttachmentWhatsAppPreview):
                 raise WhatsAppError("العرض طويل؛ احفظ PDF بدلًا من الصورة.")
             if self._reviewed_preview(data) is None:
                 return False
-            _write_image(image, destination)
+            printing.write_document_image(image, destination)
         except (printing.PrintError, OSError) as error:
             raise WhatsAppError(str(error)) from error
         return True

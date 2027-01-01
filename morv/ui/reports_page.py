@@ -1,23 +1,26 @@
 """Reports screen: a report picker, period and account controls, and CSV or PDF export."""
+from datetime import date
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QSignalBlocker, Qt, QTimer
 from PySide6.QtGui import QBrush, QColor, QFont, QPalette
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QPushButton,
-                               QWidget)
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QHBoxLayout,
+                               QVBoxLayout, QWidget)
 
 from morv.core.money import fmt
-from morv.core.text import ltr
-from morv.infra import income_statement, ledger, reports, shop
+from morv.core.text import ltr, norm_ar
+from morv.infra import income_statement, internal_documents, ledger, reports, shop, users
 from morv.infra.db.connection import ClosedDatabase
 from morv.infra.reports import CODE, DATE, MONEY, ReportError
-from morv.ui import report_export, tokens
+from morv.ui import print_doc, printing, report_export, tokens
 from morv.ui.guidance_dialog import refuse
-from morv.ui.listpage import ListPage, TupleModel
-from morv.ui.widgets import DateEdit, muted
+from morv.ui.listpage import ListPage
+from morv.ui.table_model import TupleModel
+from morv.ui.widgets import DateEdit, Notice, muted, space_button_icon
 from morv.ui.workers import run_async
 
 _INDENT = {"head": "", "line": "    ", "total": "", "grand": ""}
+WIDE_REPORT_COLUMNS, WIDE_REPORT_MIN_SECTION = 10, 60
 CUSTOM = "custom"
 COMPARABLE = ("income", "sales_profit", "purchases")
 
@@ -26,6 +29,7 @@ class _Rows(list):
     table = None
     error = ""
     period = None
+    scope = None
 
 
 def _cell_text(value, kind: str) -> str:
@@ -33,6 +37,11 @@ def _cell_text(value, kind: str) -> str:
         return ltr(fmt(value))
     text = "" if value is None else str(value)
     return ltr(text) if kind in (CODE, DATE) and text else text
+
+
+def _searchable(text: str) -> str:
+    """Letters and digits folded like every other search, and no thousands commas."""
+    return norm_ar(text).replace(",", "")
 
 
 class ReportModel(TupleModel):
@@ -52,11 +61,17 @@ class ReportModel(TupleModel):
                 if role == Qt.ItemDataRole.BackgroundRole:
                     return QBrush(QColor(colors[tokens.REPORT_ROW_BACKGROUND[kind]]))
                 if kind == "grand":
+                    cells = self.rows[index.row()][2]
+                    if (len(cells) >= 3 and cells[1] == "صافي النتيجة" and index.column() == 2
+                            and type(cells[2]) is int and cells[2]):
+                        return QBrush(QColor(colors["success" if cells[2] > 0 else "danger"]))
                     return QBrush(QColor(colors["total_text"]))
         return super().data(index, role)
 
 
 class ReportsPage(ListPage):
+    cache_column_widths = True
+    cache_sampled_column_widths = True
     model_class = ReportModel
     title = "التقارير"
     add_label = None               # reading and exporting only; the financial actions live in the treasury
@@ -81,15 +96,41 @@ class ReportsPage(ListPage):
         self._access_timer.stop()
         super().hideEvent(event)
 
+    def extra_actions(self):
+        self.print_report_btn = self.header_feature_action("report.document.print", "طباعة", self.print_report, "fa6-print", enabled=False)
+        self.share_report_btn = self.header_feature_action("report.document.share", "إرسال", self.share_report, "fa6-share-nodes", enabled=False)
+        self.export_csv_btn = self.header_feature_action("report.document.xlsx", "تصدير Excel", self.export_csv,
+                                                         "fa6-file-excel", enabled=False)
+        self.export_pdf_btn = self.header_feature_action("report.document.pdf", "تحميل PDF", self.export_pdf,
+                                                         "fa6-file-pdf", enabled=False)
+        actions = [self.export_csv_btn, self.export_pdf_btn, self.print_report_btn, self.share_report_btn]
+        for button in actions:
+            space_button_icon(button)
+        return actions
+
     def extra_header(self) -> QWidget:
         self.table = None
+        self._column_schema = None
         self._loaded_period = None
+        self._loaded_scope = None
         self._exporting = False
         self._params = ("income", "", "", "", False)
         host = QWidget()
-        row = QHBoxLayout(host)
+        self._controls_layout = QVBoxLayout(host)
+        self._controls_layout.setContentsMargins(0, 0, 0, 0)
+        self._controls_layout.setSpacing(0)
+        row = self._report_controls = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(8)
+        self._controls_layout.addLayout(row)
+        self._period_fallback = QHBoxLayout()
+        self._period_fallback.setContentsMargins(0, 0, 0, 0)
+        self._period_fallback.setSpacing(8)
+        self._period_fallback.addStretch(1)
+        self._controls_layout.addLayout(self._period_fallback)
+        self._period_in_header = True
+        self._period_timer = QTimer(self, interval=0, singleShot=True)
+        self._period_timer.timeout.connect(self._arrange_report_period)
         self.report_combo = QComboBox()
         self._fill_report_combo()
         self.account_combo = QComboBox()
@@ -98,8 +139,6 @@ class ReportsPage(ListPage):
                                         DateEdit(optional=True, allow_future=True))
         self.range_labels = (muted("من"), muted("إلى"))
         self.compare_box = QCheckBox("مقارنة بالفترة السابقة")
-        self.export_csv_btn = QPushButton("تصدير Excel")
-        self.export_pdf_btn = QPushButton("طباعة / PDF")
         row.addWidget(muted("التقرير"))
         row.addWidget(self.report_combo)
         row.addWidget(self.account_combo)
@@ -109,15 +148,13 @@ class ReportsPage(ListPage):
         row.addWidget(self.to_edit)
         row.addWidget(self.compare_box)
         row.addStretch(1)
-        row.addWidget(self.export_csv_btn)
-        row.addWidget(self.export_pdf_btn)
+        self.notice = Notice()
+        self.layout().addWidget(self.notice)
         self.report_combo.currentIndexChanged.connect(lambda _i: self._controls_changed())
         self.account_combo.currentIndexChanged.connect(lambda _i: self.reload())
         self.compare_box.toggled.connect(lambda _on: self.reload())
         self.from_edit.editingFinished.connect(self.reload)
         self.to_edit.editingFinished.connect(self.reload)
-        self.export_csv_btn.clicked.connect(self.export_csv)
-        self.export_pdf_btn.clicked.connect(self.export_pdf)
         return host
 
     def _fill_report_combo(self) -> None:
@@ -160,6 +197,47 @@ class ReportsPage(ListPage):
             w.setVisible(custom)
         if getattr(self, "filter_combo", None) is not None:
             self.filter_combo.setVisible(key != "suspended")
+            if hasattr(self, "current_id"):
+                self._update_responsive_layout()
+
+    def place_filter_combo(self, combo) -> None:
+        self._report_controls.insertWidget(2, combo)
+
+    def _arrange_filters(self, available: int) -> None:
+        # Defer layout mutations until Qt finishes the current resize or visibility change.
+        self._period_timer.start()
+
+    def _arrange_report_period(self) -> None:
+        row, combo = self._report_controls, self.filter_combo
+        widgets = [row.itemAt(i).widget() for i in range(row.count())]
+        widgets = [w for w in widgets if w is not None and w is not combo and not w.isHidden()]
+        widths = sum(w.sizeHint().expandedTo(w.minimumSizeHint()).width() for w in widgets)
+        needed = widths + combo.sizeHint().expandedTo(combo.minimumSizeHint()).width() + row.spacing() * len(widgets)
+        room = max(0, self.width() - 2 * tokens.LAYOUT["page_margin"])
+        visible = not combo.isHidden()
+        joined = not visible or needed <= room
+        if joined != self._period_in_header:
+            self._period_in_header = joined
+            # Both layouts own the same header widget; no live widget reparenting.
+            source, target = (self._period_fallback, row) if joined else (row, self._period_fallback)
+            source.removeWidget(combo)
+            target.insertWidget(2 if joined else 0, combo)
+        spacing = 0 if joined else row.spacing()
+        if self._controls_layout.spacing() != spacing:
+            self._controls_layout.setSpacing(spacing)
+
+    def open_due_report(self, key):
+        if key not in ("credit_aging", "supplier_aging"):
+            raise ValueError("تقرير الاستحقاق غير معروف")
+        with QSignalBlocker(self.report_combo):
+            self.report_combo.setCurrentIndex(self.report_combo.findData(key))
+        self._sync_controls()
+        with QSignalBlocker(self.account_combo), QSignalBlocker(self.from_edit), QSignalBlocker(self.to_edit):
+            self.account_combo.setCurrentIndex(self.account_combo.findData("due"))
+            today = date.today().isoformat()
+            self.from_edit.setText(today)
+            self.to_edit.setText(today)
+        self.open_filter(CUSTOM)
 
     def _controls_changed(self) -> None:
         self._sync_controls()
@@ -175,6 +253,9 @@ class ReportsPage(ListPage):
         # Read the controls on the UI thread: fetch runs on a worker.
         self._params = (self._key(), self.account_combo.currentData() or "", self.from_edit.text(), self.to_edit.text(),
                         self.compare_box.isChecked() and self._key() in COMPARABLE)
+        self._loaded_scope = None
+        self.notice.show_message("")
+        self._sync_document_buttons()
         super().reload(keep_id)
 
     def can_edit(self) -> bool:
@@ -200,11 +281,15 @@ class ReportsPage(ListPage):
 
     def _drop_table(self, message):
         self.table = None
+        self._column_schema = None
         self._loaded_period = None
+        self._loaded_scope = None
+        self._sync_document_buttons()
         self.model.beginResetModel()
         self.model.columns = self.columns[:]
         self.model.rows = []
         self.model.endResetModel()
+        self._configure_column_sizing(0)
         self.hide_preview()
         for layout in (self.preview_layout, self.preview_footer_layout):
             while layout.count():
@@ -227,6 +312,8 @@ class ReportsPage(ListPage):
     def _check_access(self):
         if self.table is not None and not self._covers(self.table):
             self._drop_table("لم تعد تملك صلاحية عرض هذا التقرير")
+        elif self._loaded_scope is not None:
+            self._sync_document_buttons()
 
     def _guarded(self, table) -> bool:
         if self._covers(table):
@@ -249,28 +336,42 @@ class ReportsPage(ListPage):
         except ReportError as e:
             rows.error = str(e)
             return rows
-        text = (query or "").strip()
+        text = _searchable(query or "")
         data = [(i, kind, cells) for i, (kind, cells) in enumerate(table.rows, start=1)]
         if text:
-            data = [r for r in data if r[1] != "line" or any(text in str(c) for c in r[2])]
+            # The search sees what the screen shows: 12,345.67 and not the stored piasters.
+            data = [r for r in data if r[1] != "line"
+                    or any(text in _searchable(_cell_text(r[2][i], k)) for i, k in enumerate(table.kinds))]
         rows.extend(data)
         rows.table = table
         rows.period = (start, end)
+        rows.scope = internal_documents.ReportScope(key, start, end, account if key in reports.NEEDS_PARAM else "", compare)
         return rows
 
     def _apply_columns(self, table) -> None:
         indent = table.key == "income"
+        schema = (table.key, table.headers, table.kinds, table.stretch, indent)
+        if self.cache_column_widths and schema == self._column_schema:
+            return
         cols = []
+        wide = len(table.headers) > WIDE_REPORT_COLUMNS
         for i, (header, kind) in enumerate(zip(table.headers, table.kinds, strict=True)):
             pad = i == table.stretch and indent
+            if wide and len(header.split()) >= 3:       # a long heading wraps so its narrow figures keep their room
+                head, _, last = header.rpartition(" ")
+                header = f"{head}\n{last}"
             cols.append((header, lambda r, i=i, k=kind, pad=pad: (_INDENT[r[1]] if pad else "") + _cell_text(r[2][i], k)))
         self.model.beginResetModel()
         self.model.columns = cols
         self.model.rows = []
         self.model.endResetModel()
+        self._column_schema = schema
         header = self.view.horizontalHeader()
-        header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(table.stretch, QHeaderView.ResizeMode.Stretch)
+        self._default_min_section = getattr(self, "_default_min_section", header.minimumSectionSize())
+        # Qt's default 90 px floor would squeeze the stretch column of a wide report below its content.
+        header.setMinimumSectionSize(WIDE_REPORT_MIN_SECTION if len(table.headers) > WIDE_REPORT_COLUMNS
+                                     else self._default_min_section)
+        self._configure_column_sizing(table.stretch)
 
     def _on_fetch_done(self, rows, err, keep_id, gen) -> None:
         if gen != self._fetch_gen:
@@ -286,10 +387,12 @@ class ReportsPage(ListPage):
             keep_id = None
         self.table = rows.table
         self._loaded_period = rows.period
+        self._loaded_scope = rows.scope
         self._apply_columns(self.table)
         super()._on_fetch_done(rows, err, keep_id, gen)
         self.export_csv_btn.setEnabled(self.table is not None and not self._exporting)
         self.export_pdf_btn.setEnabled(self.table is not None and not self._exporting)
+        self._sync_document_buttons()
 
     def total(self) -> str:
         if not self.can_view():
@@ -297,7 +400,9 @@ class ReportsPage(ListPage):
         locked = ledger.locked_through(self.session.con)
         note = f"الفترة مقفلة حتى {ltr(locked)}" if locked else "لا توجد فترة مقفلة"
         head = f"{self.table.title} · {self.table.subtitle} · " if self.table else ""
-        return f"{head}{note} · من القيود المرحّلة فقط"
+        # Search hides lines only; the section and total rows keep the amounts of the whole report.
+        searching = " · الإجماليات للتقرير كاملًا لا لنتائج البحث" if self.search.text().strip() else ""
+        return f"{head}{note} · من القيود المرحّلة فقط{searching}"
 
     def show_preview_id(self, row_id: int) -> None:
         if not self._covers(self.table):
@@ -326,13 +431,14 @@ class ReportsPage(ListPage):
         self._set_exporting(True)
 
         def done(result, err):
-            self._check_access()
-            self._set_exporting(False)
             try:
+                self._check_access()
                 if not err and on_ok is not None:
                     on_ok(result)
             except Exception as e:
                 err = str(e) or type(e).__name__
+            finally:
+                self._set_exporting(False)
             if err:
                 self.count_label.setText(f"تعذّر التصدير: {err}")
 
@@ -342,9 +448,78 @@ class ReportsPage(ListPage):
         self._exporting = busy
         self.export_csv_btn.setEnabled(not busy and self.table is not None)
         self.export_pdf_btn.setEnabled(not busy and self.table is not None)
+        self._sync_document_buttons()
+
+    def _sync_document_buttons(self):
+        ready = self._loaded_scope is not None and self.table is not None and not self._exporting
+        self.print_report_btn.setEnabled(ready)
+        channels, reason = printing.internal_sharing_status(self.session) if ready else ((), "التقرير غير جاهز")
+        self.share_report_btn.setEnabled(ready and bool(channels))
+        tip = "إرسال عبر " + " أو ".join(channels) if channels else reason
+        self.share_report_btn.setToolTip(tip)
+        self.share_report_btn.setAccessibleDescription(tip)
+
+    def _document_action(self, share):
+        from morv.infra.email_documents import Ref
+
+        scope, displayed = self._loaded_scope, self.table
+        if scope is None or self._exporting or not self._guarded(displayed):
+            return
+        self.notice.show_message("")
+        if share and not users.is_active_manager(self.session.con, self.session.user):
+            self.notice.show_message("مشاركة التقارير الداخلية للمدير فقط")
+            return
+        if self.search.text().strip():
+            self.notice.show_message("امسح البحث أولًا: المستند يشمل التقرير الكامل للفترة، لا نتائج البحث فقط")
+            return
+        if share:
+            channels, reason = printing.internal_sharing_status(self.session)
+            if not channels:
+                self._sync_document_buttons()
+                self.notice.show_message(reason, "warn")
+                return
+        gen = self._fetch_gen
+        actor = self.session.user
+
+        def use(table):
+            def load():
+                if (gen != self._fetch_gen or scope != self._loaded_scope or self.search.text().strip()):
+                    raise ValueError("تغير نطاق التقرير؛ أعد تحديد الإجراء")
+                fresh = internal_documents.report_table(self.session.con, actor, scope)
+                if fresh != table:
+                    raise ValueError("تغيرت بيانات التقرير؛ حدّث التقرير")
+                return fresh, print_doc.a4_identity(shop.load(self.session.con))
+
+            try:
+                if scope.key != "journal" and table != displayed:
+                    raise ValueError("تغيرت بيانات التقرير؛ حدّث التقرير")
+                if share:
+                    _, _, review = printing.reviewed_snapshot(load)
+                    ref = Ref("internal_report", 1, report_scope=scope)
+                    entries = printing.reviewed_sharing_entries(self, self.session, review, email_ref=ref)
+                    if entries:
+                        printing.popup_document_entries(self.share_report_btn, entries)
+                    else:
+                        self._sync_document_buttons()
+                        self.notice.show_message("تعذّر تجهيز قناة إرسال لهذا التقرير؛ راجع الإعدادات والصلاحيات", "warn")
+                else:
+                    printing.reviewed_report_actions(self, load, actor.display_name).print_document()
+            except (ValueError, LookupError, ClosedDatabase, printing.PrintError) as error:
+                self.notice.show_message(str(error))
+
+        if scope.key == "journal":
+            self._run_export(lambda con: internal_documents.report_table(con, actor, scope), use)
+        else:
+            use(displayed)
+
+    def print_report(self):
+        self._document_action(False)
+
+    def share_report(self):
+        self._document_action(True)
 
     def _export_with(self, path, render) -> None:
-        if not self._guarded(self.table):
+        if self._exporting or not self._guarded(self.table):
             return
         actor = self.session.user
 
@@ -354,6 +529,8 @@ class ReportsPage(ListPage):
             except ReportError as exc:
                 self._check_access()
                 refuse(self, str(exc), "التقارير")
+            except printing.PrintError as exc:
+                self.notice.show_message(str(exc))
 
         if self.table.key != "journal":
             publish(self.table)
@@ -372,8 +549,13 @@ class ReportsPage(ListPage):
         self._run_export(lambda con: reports.journal_csv_for(con, actor, start, end, path))
 
     def export_pdf_to(self, path: str) -> None:
-        self._export_with(path, lambda table, target: report_export.export_pdf(
-            table, target, shop=shop.load(self.session.con), operator=self.session.user.display_name))
+        def render(table, target):
+            identity = shop.load(self.session.con)
+            operator = self.session.user.display_name
+            printing.render_report(self, table, lambda: report_export.export_pdf(
+                table, target, shop=identity, operator=operator))
+
+        self._export_with(path, render)
 
     def export_xlsx_to(self, path: str) -> None:
         self._export_with(path, lambda table, target: report_export.export_xlsx(

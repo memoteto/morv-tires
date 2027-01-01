@@ -5,6 +5,7 @@ from pathlib import Path
 
 from morv import APP_ID
 from morv.core.licensing import LicenseError
+from morv.infra import private_files
 from morv.infra.license_gate import MAINTENANCE_SCOPES, LicenseGate
 
 FORBIDDEN_NAMES = {"tire_shop_live.db"}
@@ -136,6 +137,7 @@ def _apply_pragmas(con: sqlite3.Connection) -> None:
     con.execute("PRAGMA journal_mode=WAL")
     con.execute("PRAGMA synchronous=FULL")
     con.execute("PRAGMA foreign_keys=ON")
+    con.execute("PRAGMA recursive_triggers=ON")   # without it INSERT OR REPLACE skips the delete guards
     con.execute("PRAGMA temp_store=MEMORY")
     con.execute("PRAGMA cache_size=-16000")   # about 16 MB of cache
     con.execute("PRAGMA busy_timeout=3000")
@@ -177,6 +179,8 @@ def open_db(path, create: bool = False, *, license_gate: LicenseGate | None = No
         license_gate.require_write()
     options = ({"cached_statements": 0, "factory": _LicensedConnection}
                if license_gate is not None else {})
+    # Keep the foreign-database and license guards ahead of any permission change.
+    private_files.prepare_database(p)
     con = sqlite3.connect(p, isolation_level=None, **options)
     try:
         _apply_pragmas(con)

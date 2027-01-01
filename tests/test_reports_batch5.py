@@ -1,5 +1,6 @@
 """Supplier aging and item card report tests: buckets, settlement order, ties to the ledger and stock."""
 import unittest
+from datetime import date
 
 from morv.infra import inventory, purchase_returns, reports, sales, treasury
 from morv.core.sales_rules import Payment
@@ -75,8 +76,9 @@ class SupplierAgingTest(Base):
 
 
 class ItemCardTest(Base):
-    def card(self, item=None, start="2026-01-01", end="2026-12-31"):
-        return reports.build(self.con, "item_card", start, end, str(item if item is not None else self.tire))
+    def card(self, item=None, start="2026-01-01", end=None):    # movement dates are registration time, so reach today
+        return reports.build(self.con, "item_card", start, end or date.today().isoformat(),
+                             str(item if item is not None else self.tire))
 
     def test_movements_running_balance_and_tie(self):
         self.buy(self.tire, 4, 100000)
@@ -90,6 +92,8 @@ class ItemCardTest(Base):
         self.assertEqual([x[1] for x in lines], ["استلام شراء", "صرف", "مرتجع للمورد"])
         self.assertEqual([x[5] for x in lines], ["4", "3", "1"])
         self.assertEqual(t.rows[-1][1][4], "1")
+        self.assertEqual(t.headers[0], "تاريخ التسجيل")
+        self.assertIn("تاريخ التسجيل", t.subtitle)
         for _kind, cells in t.rows:
             self.assertEqual(len(cells), len(t.headers))
         self.assertIn("يطابق رصيد الدفعات", t.subtitle)

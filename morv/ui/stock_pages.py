@@ -4,9 +4,10 @@ from PySide6.QtWidgets import QDialog, QPushButton
 
 from morv.core.money import fmt
 from morv.core.text import ltr
-from morv.infra import inventory, lot_prices, stock_view
+from morv.infra import inventory, lot_dot, lot_prices, stock_view
 from morv.ui.listpage import ListPage
 from morv.ui.notifications import notify
+from morv.ui.lot_dot_dialog import LotDotDialog
 from morv.ui.lot_price_dialog import LotPriceDialog
 from morv.ui.stock_adjustment_dialogs import AdjustmentsHistoryDialog, StockAdjustmentDialog
 from morv.ui.widgets import info
@@ -16,14 +17,21 @@ MOVE_LABELS = {"receipt": "استلام", "issue": "صرف", "return": "مرتج
                "opening_out": "عكس رصيد افتتاحي"}
 
 
-def _cost_ok(session, con=None) -> bool:
-    return session.can_read("purchases.post", con) or session.can("items.cost_view", con)
+class _ListedRowsOnly:
+    """A preview reads its row from the loaded list, so a row that left the list closes the preview."""
+
+    def show_preview_id(self, row_id: int) -> None:
+        if any(r[0] == row_id for r in self.model.rows):
+            super().show_preview_id(row_id)
+        else:
+            self.hide_preview()
 
 
-class LotsPage(ListPage):
+class LotsPage(_ListedRowsOnly, ListPage):
+    cache_column_widths = True
     title = "الدفعات (DOT)"
     search_placeholder = "الصنف، الكود، رمز DOT، أو مرجع الدفعة (F2)"
-    filters = [("stock", "بها رصيد"), ("all", "كل الدفعات")]
+    filters = [("stock", "بها رصيد"), ("old_dot", "إطارات قديمة"), ("all", "كل الدفعات")]
     columns = [
         ("الصنف", lambda r: r[2]),
         ("الدفعة", lambda r: ltr(r[1])),
@@ -42,8 +50,9 @@ class LotsPage(ListPage):
         return False
 
     def fetch(self, con, query, filter_key, offset):
-        rows = stock_view.lots(con, query, in_stock_only=filter_key == "stock", offset=offset)
-        if _cost_ok(self.session, con):
+        rows = stock_view.lots(con, query, in_stock_only=filter_key != "all", offset=offset,
+                               old_only=filter_key == "old_dot")
+        if self.session.can_see_cost(con):
             return rows
         return [r[:8] + (None,) for r in rows]
 
@@ -69,10 +78,18 @@ class LotsPage(ListPage):
                         for name, price in zip(("القطاعي", "الجملة", "جملة الجملة"), own, strict=True) if price]
         else:
             details.append(("سعر البيع", "يتبع سعر الصنف"))
+        details += [("تصحيح DOT", ltr(f"{c.old_dot} → {c.new_dot} · {c.at[:10]}"))
+                    for c in lot_dot.history(self.session.con, row_id)]
         self.summary_details(details)
+        prices = [("inventory.lot_price.set", "أسعار بيع الدفعة", lambda: self.open_prices(row_id), "edit")]
+        correct = ("inventory.lot_dot.correct", "تصحيح DOT", lambda: self.open_dot_correction(row))
+        correctable = (self.session.user.is_manager and not self.session.readonly
+                       and lot_dot.correctable(self.session.con, row_id))
         if self.session.can("items.prices"):
-            self.record_feature_action("inventory.lot_price.set", "أسعار بيع الدفعة",
-                                       lambda: self.open_prices(row_id), "edit")
+            self.record_feature_actions(prices, more=("المزيد", "fa6-chevron-left", [(*correct, True, "edit")]) if correctable
+                                        else None, compact=True, spaced_icons=True)
+        elif correctable:
+            self.record_feature_actions([(*correct, "edit")], compact=True, spaced_icons=True)
         self.summary_section("حركة الدفعة", "truck")
         moves = stock_view.lot_movements(self.session.con, row_id)
         if moves:
@@ -101,7 +118,14 @@ class LotsPage(ListPage):
             notify(self, "تم حفظ أسعار الدفعة بنجاح")
 
 
-class StockPage(ListPage):
+    def open_dot_correction(self, row) -> None:
+        if LotDotDialog(self.session, row[0], row[2], row[1], row[4], self).exec() == QDialog.DialogCode.Accepted:
+            self.reload(keep_id=row[0])
+            notify(self, "تم تصحيح رمز DOT")
+
+
+class StockPage(_ListedRowsOnly, ListPage):
+    cache_column_widths = True
     title = "الجرد والتسويات"
     # Nothing is created here: an adjustment belongs to one item and opens from its row,
     # and matching is a check, not a new document, so neither sits in the create slot
@@ -118,12 +142,12 @@ class StockPage(ListPage):
     ]
 
     def can_edit(self) -> bool:
-        return _cost_ok(self.session)
+        return self.session.can_see_cost()
 
     def extra_actions(self) -> list:
         self.match_btn = self.history_btn = None
         actions = []
-        if _cost_ok(self.session):
+        if self.session.can_see_cost():
             self.match_btn = QPushButton("تشغيل المطابقة")
             self.match_btn.clicked.connect(self.run_match)
             actions.append(self.match_btn)
@@ -135,14 +159,14 @@ class StockPage(ListPage):
 
     def fetch(self, con, query, filter_key, offset):
         rows = stock_view.summary(con, query, filter_key, offset=offset)
-        if _cost_ok(self.session, con):
+        if self.session.can_see_cost(con):
             return rows
         return [r[:6] + (None,) + r[7:] for r in rows]
 
     def total(self) -> str:
         qty, value = stock_view.totals(self.session.con)
         text = f"إجمالي الرصيد: {qty}"
-        return text + f" · القيمة الدفترية: {fmt(value)} جنيه" if _cost_ok(self.session) else text
+        return text + f" · القيمة الدفترية: {fmt(value)} جنيه" if self.session.can_see_cost() else text
 
     def build_preview(self, row_id: int) -> None:
         row = next(r for r in self.model.rows if r[0] == row_id)
@@ -154,7 +178,7 @@ class StockPage(ListPage):
         self.summary_section("تفاصيل الدفعات (LOT)", "tire")
         lots = [lot for lot in inventory.list_lots(self.session.con, row_id) if lot[5] > 0]
         if lots:
-            if _cost_ok(self.session):
+            if self.session.can_see_cost():
                 self.summary_table(
                     ["DOT / مرجع الدفعة", "المتبقي", "تكلفة الشراء"],
                     [(f"{ltr(dot) if dot else '—'}\n{ltr(ref)}",
@@ -171,11 +195,10 @@ class StockPage(ListPage):
         else:
             self.summary_note("لا رصيد لهذا الصنف.")
         if self.session.can("stock.adjust"):
-            adjust = QPushButton("تسوية جرد")
-            adjust.clicked.connect(lambda: self.open_adjustment(row_id))
-            history = QPushButton("سجل التسويات")
-            history.clicked.connect(self.open_history)
-            self.actions(adjust, history)
+            self.record_feature_actions([
+                ("inventory.adjust.create", "تسوية جرد", lambda: self.open_adjustment(row_id), "edit"),
+                ("inventory.adjust.history", "سجل التسويات", self.open_history, "fa6-clock"),
+            ], compact=True, spaced_icons=True)
 
     def open_adjustment(self, item_id: int) -> None:
         if self.session.readonly:

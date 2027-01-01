@@ -85,6 +85,8 @@ def suggest_item_name(kind: str, brand: str, model: str, attrs: dict) -> str:
     elif kind == "battery":
         ah = attrs.get("ah", "")
         parts = ["بطارية", brand, f"{ah} أمبير" if ah else "", model]
+    elif kind == "accessory":
+        parts = ["إكسسوار", brand, model]
     else:
         return model or brand
     return " ".join(p for p in parts if p).strip()
@@ -98,4 +100,6 @@ def suggest_item_code(kind: str, brand: str, attrs: dict, seq: int) -> str:
         return f"TR-{size or '0'}-{tail(2)}"
     if kind == "battery":
         return f"BT-{attrs.get('ah', '') or '0'}-{tail(3)}"
+    if kind == "accessory":
+        return f"AC-{tail(3)}-{seq:03d}"
     return f"SV-{seq:03d}"

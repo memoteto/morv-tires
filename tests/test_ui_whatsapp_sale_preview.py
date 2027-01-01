@@ -27,6 +27,16 @@ class SaleWhatsAppPreviewTest(unittest.TestCase):
         users.set_permission(f.con, f.admin, f.cashier.id, "whatsapp.communicate", True)
         self.session = Session(f.con, f.cashier)
 
+    def test_the_party_name_is_shown_as_text_never_as_markup(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QLabel
+        from morv.ui.whatsapp_documents import SaleWhatsAppPreview
+
+        dlg = own_widget(self, SaleWhatsAppPreview(self.session, self.fixture.sale.id))
+        shown = [label for label in dlg.findChildren(QLabel) if label.text() == dlg.recipient.name]
+        self.assertEqual(len(shown), 1)
+        self.assertEqual(shown[0].textFormat(), Qt.TextFormat.PlainText)
+
     def test_preview_requires_selection_and_checks_current_consent_before_invoice(self):
         from morv.core.text import ltr
         from morv.infra import whatsapp_consents
@@ -68,49 +78,54 @@ class SaleWhatsAppPreviewTest(unittest.TestCase):
         self.assertEqual(tuple(f.con.iterdump()), before)
 
     def test_record_action_only_appears_for_eligible_sale(self):
-        from PySide6.QtWidgets import QPushButton
         from morv.infra import users
         from morv.ui.sales_page import SalesPage
         from tests.qt_app import wait_until
+        from tools.record_action_checks import check_compact_footer, record_actions, record_buttons
+        from tools.ui_audit import _settle
 
         f = self.fixture
         page = own_widget(self, SalesPage(self.session))
         page.show()
-        print_labels = {"طباعة", "معاينة الطباعة"}
-
-        def visible_labels():
-            return {b.text() for b in page.preview_footer.findChildren(QPushButton)
-                    if b.isVisibleTo(page.preview_footer) and b.isVisible()}
-
-        def assert_actions(expected):
-            # Rebuilding an already visible footer posts Qt show events for the new buttons.
-            active = [b for _layout, buttons in page._action_groups for b in buttons]
-            self.assertEqual({b.text() for b in active}, expected)
-            self.assertEqual(len(active), len(expected))
-            self.assertTrue(wait_until(lambda: all(b.isVisibleTo(page.preview_footer) and b.isVisible()
-                                                  for b in active) and visible_labels() == expected),
-                            f"Expected {expected}; visible {visible_labels()}")
-            self.assertEqual(visible_labels(), expected)
-            self.assertTrue(all(b.isEnabled() for b in active))
-
-        for sale, expected in ((f.sale, True), (f.other_sale, False), (f.anonymous, False)):
+        for sale in (f.sale, f.other_sale, f.anonymous):
             page.show_preview_id(sale.id)
-            assert_actions(print_labels | ({"معاينة واتساب"} if expected else set()))
-            self.assertEqual("معاينة واتساب" in visible_labels(), expected)
+            self.assertEqual(set(record_actions(page)), {"معاينة الطباعة"})
+            active = record_buttons(page)
+            self.assertEqual([button.text() for button in active], ["معاينة الطباعة"])
+            self.assertTrue(wait_until(lambda active=active: active[0].isVisibleTo(page.preview_footer)))
+            _settle(self.app)
+            check_compact_footer(page)
+            self.assertTrue(active[0].isEnabled())
         users.set_permission(f.con, f.admin, f.cashier.id, "whatsapp.communicate", False)
         self.assertTrue(users.has_permission(f.con, f.cashier, "sales.post"))
         page.show_preview_id(f.sale.id)
-        assert_actions(print_labels)
-        visible = visible_labels()
-        self.assertNotIn("معاينة واتساب", visible)
-        self.assertIn("طباعة", visible)
-        self.assertIn("معاينة الطباعة", visible)
-        page.show_preview_id(f.sale.id)
-        assert_actions(print_labels)
-        users.set_permission(f.con, f.admin, f.cashier.id, "whatsapp.communicate", True)
-        page.show_preview_id(f.sale.id)
-        assert_actions(print_labels | {"معاينة واتساب"})
+        self.assertEqual(set(record_actions(page)), {"معاينة الطباعة"})
 
+
+    def test_local_sale_preview_exports_without_communication_and_keeps_current_recipient_gate(self):
+        from unittest.mock import patch
+        from PySide6.QtWidgets import QPushButton
+        from morv.infra import sale_view, users
+        from morv.ui.sales_page import SalesPage
+
+        f = self.fixture
+        page = own_widget(self, SalesPage(self.session))
+        inv = sale_view.get_sale(f.con, f.sale.id)
+
+        def inspect(dialog):
+            menus = {b.text(): b.menu() for b in dialog.footer.findChildren(QPushButton) if b.menu()}
+            self.assertIn("تحميل", menus)
+            self.assertEqual({a.text() for a in menus["تحميل"].actions()}, {"حفظ PDF", "حفظ صورة"})
+            self.assertTrue(dialog.print_btn.isEnabled())
+            self.assertEqual("إرسال" in menus, allowed)
+            if allowed:
+                self.assertIn("واتساب", {a.text() for a in menus["إرسال"].actions()})
+            return 0
+
+        for allowed in (True, False):
+            users.set_permission(f.con, f.admin, f.cashier.id, "whatsapp.communicate", allowed)
+            with patch("morv.ui.printing.PrintPreview.exec", inspect):
+                page.preview_sale(inv)
 
     def test_only_explicit_open_hands_off_the_reviewed_number_and_message(self):
         from morv.ui.whatsapp_documents import SaleWhatsAppPreview

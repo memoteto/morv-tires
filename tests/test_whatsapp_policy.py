@@ -62,9 +62,8 @@ class WhatsAppPolicyTest(unittest.TestCase):
             confirmed_phone("01000000099", "", "01000000011")
 
     def test_reminder_consent_refuses_every_missing_or_revoked_flag(self):
-        require_reminder_consent(True, True, True)
-        for flags in ((False, True, True), (True, False, True), (True, True, False),
-                      (True, None, True), (True, "false", True), (True, True, 1)):
+        require_reminder_consent(True, True)
+        for flags in ((False, True), (True, False), (True, None), (True, "false"), (True, 1)):
             with self.subTest(flags=flags), self.assertRaises(WhatsAppError):
                 require_reminder_consent(*flags)
 

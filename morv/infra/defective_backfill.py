@@ -53,7 +53,7 @@ def plan(con: sqlite3.Connection) -> Plan:
         if sum(p[2] for p in layer_parts) != cost:
             out.problems.append(f"سطر مرتجع {line_id}: تكلفة الأجزاء لا تطابق تكلفة السطر")
         if r:
-            out.problems.append(f"سطر مرتجع {line_id}: هبوط محرَّر {r} عند البيع؛ يلزم قيد تصحيح بقرار المحاسب")
+            out.problems.append(f"سطر مرتجع {line_id}: انخفاض محرَّر {r} عند البيع؛ يلزم قيد تصحيح بقرار المحاسب")
         out.lines.append((line_id, item_id, day, layer_parts, lot_parts))
         out.hist += cost
         out.released += r

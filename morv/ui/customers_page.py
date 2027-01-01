@@ -6,24 +6,22 @@ from morv.core.money import fmt, parse_money, MoneyError
 from morv.core.text import ltr
 from morv.core import validate
 from morv.core.whatsapp import WhatsAppError
-from morv.infra import customer_statement, customers
+from morv.infra import customers, users
 from morv.infra.customers import Customer, Vehicle
 from morv.ui.adaptive_layout import AdaptiveFields
-from morv.ui.customer_statement_dialog import CustomerStatementDialog
 from morv.ui.listpage import ListPage
 from morv.ui.notifications import notify
 from morv.ui.modal import Modal, SectionedFormModal
-from morv.ui.deposit_dialogs import CustomerDocumentsDialog, DepositDialog
+from morv.ui.deposit_dialogs import DepositDialog
 from morv.ui.receipt_dialogs import ReceiptDialog
 from morv.ui.whatsapp_consent_field import ConsentCheckBox
 from morv.ui.email_contact_field import EmailContactField
-from morv.ui.whatsapp_documents import can_preview_statement, open_statement_whatsapp
 from morv.ui.whatsapp_history import can_view_history, open_history
-from morv.ui.widgets import (Notice, ask, danger_button, field, ltr_edit, menu_button, muted,
-                             primary_button)
+from morv.ui.widgets import Notice, ask, field, ltr_edit, muted
 
 
 class CustomersPage(ListPage):
+    cache_column_widths = True
     title = "العملاء"
     add_label = "عميل جديد"
     search_placeholder = "الاسم، الموبايل، أو رقم اللوحة (F2)"
@@ -43,7 +41,7 @@ class CustomersPage(ListPage):
 
     def fetch(self, con, query, filter_key, offset):
         level = filter_key if filter_key in ("wholesale", "super") else None
-        return customers.search(con, query, level=level, include_inactive=filter_key == "inactive",
+        return customers.search(con, query, level=level, only_inactive=filter_key == "inactive",
                                 offset=offset)
 
     def total(self) -> str:
@@ -84,43 +82,32 @@ class CustomersPage(ListPage):
         self.summary_section("تذكيرات الأقساط", "phone")
         self.summary_details([("السماح العام بالتذكير", "موافق" if c.whatsapp_ok else "لم يوافق")])
         self.summary_note("آخر زيارة ومواعيد الصيانة تظهر هنا في إصدار لاحق.")
-        # Four account actions behind one button: stacked full-width they took more of the preview
-        # than the customer's own data, and pushed the credit section out of sight
         posts = self.session.can("receipts.post")
-        self.account_btn = menu_button("الحساب", [
-            ("سند قبض", lambda: self.open_receipt(c), posts),
-            ("عربون", lambda: self.open_deposit(c), posts),
-            ("سجل السندات", lambda: self.open_documents(c), True),
-            ("كشف الحساب", lambda: self.open_statement(c), True)])
+        specs = []
         if self.can_edit():
-            edit = primary_button("تعديل", "edit")
-            edit.clicked.connect(lambda: self.open_dialog(c.id))
-            toggle = danger_button("إيقاف" if c.active else "تفعيل", "pause" if c.active else "play")
-            toggle.clicked.connect(lambda: self.toggle_active(c))
-            self.actions(edit, toggle, self.account_btn)
-        else:
-            self.actions(self.account_btn)
+            specs.extend([
+                ("customer.edit", "تعديل", lambda: self.open_dialog(c.id), "edit"),
+                ("customer.toggle", "إيقاف" if c.active else "تفعيل", lambda: self.toggle_active(c), "fa6-lock"),
+            ])
+        statement = ("customer.statement.view", "حساب العميل", lambda: self.open_statement(c), "fa6-eye")
+        if not specs:
+            specs.append(statement)
+        specs.extend([
+            ("customer.receipt.create", "سند قبض", lambda: self.open_receipt(c), "fa6-file-pdf", posts),
+            ("customer.deposit.create", "عربون", lambda: self.open_deposit(c), "fa6-file-pdf", posts),
+        ])
+        if self.can_edit():
+            specs.append(statement)
 
         communication = []
         if can_view_history(self.session, "customer"):
             communication.append(("customer.whatsapp.history", "سجل التواصل",
                                   lambda: open_history(self, self.session, "customer", c.id, c.name),
                                   "fa6-clock-rotate-left"))
-        if can_preview_statement(self.session, "customer", c.id):
-            communication.append(("customer.whatsapp.statement", "كشف حساب واتساب",
-                                  lambda: open_statement_whatsapp(self, self.session, "customer", c.id),
-                                  "fa6-whatsapp"))
-        from morv.ui.email_documents import can_open, open_documents
-        if can_open(self.session, "customer", c.id):
-            communication.append(("customer.email.documents", "إرسال بالبريد",
-                                  lambda: open_documents(self, self.session, "customer", c.id), "fa6-envelope"))
-        self.record_feature_actions(communication)
+        self.record_feature_actions(specs + communication, compact=True, spaced_icons=True)
 
     def open_statement(self, c: Customer) -> None:
-        con = self.session.con
-        dlg = CustomerStatementDialog(
-            c.name, lambda date_from, date_to: customer_statement.statement(con, c.id, date_from, date_to), self)
-        dlg.exec()
+        self.open_documents(c)
 
     def open_receipt(self, c: Customer) -> None:
         dlg = ReceiptDialog(self.session, c.id, c.name, self)
@@ -134,10 +121,15 @@ class CustomersPage(ListPage):
             notify(self, "تم تسجيل عملية العربون بنجاح", c.name)
 
     def open_documents(self, c: Customer) -> None:
-        dlg = CustomerDocumentsDialog(self.session, c.id, c.name, self)
-        dlg.exec()
-        if dlg.changed:
-            self.reload(keep_id=c.id)
+        from morv.ui.party_account_dialog import PartyAccountDialog
+
+        dlg = PartyAccountDialog(self.session, "customer", c.id, c.name, self)
+        try:
+            dlg.exec()
+            if dlg.changed:
+                self.reload(keep_id=c.id)
+        finally:
+            dlg.deleteLater()
 
     def toggle_active(self, c: Customer) -> None:
         verb = "إيقاف" if c.active else "تفعيل"
@@ -156,6 +148,8 @@ class CustomersPage(ListPage):
 
 
 class CustomerDialog(SectionedFormModal):
+    release_on_close = True
+
     def __init__(self, session, c: Customer | None, parent=None):
         super().__init__("تعديل عميل" if c else "عميل جديد", parent, basic_icon="user",
                          details_title="بيانات التقسيط والآجل")
@@ -173,7 +167,8 @@ class CustomerDialog(SectionedFormModal):
         self.level = QComboBox()
         for k, v in customers.LEVELS.items():
             self.level.addItem(v, k)
-        self.level.setEnabled(session.can("items.prices"))
+        self.terms_editable = users.is_active_manager(session.con, session.user)
+        self.level.setEnabled(self.terms_editable)
         self.ctype = QComboBox()
         for k, v in customers.TYPES.items():
             self.ctype.addItem(v, k)
@@ -216,26 +211,38 @@ class CustomerDialog(SectionedFormModal):
         self.limit = ltr_edit("0 = لا يُسمح بالآجل")
         self.limit.setText(fmt(c.credit_limit) if c and c.credit_limit else "")
         self.days = QSpinBox()
-        self.days.setRange(0, 365)
+        self.days.setRange(0, max(365, c.credit_days if c else 0))
         self.days.setValue(c.credit_days if c else 0)
+        self.limit.setEnabled(self.terms_editable)
+        self.days.setEnabled(self.terms_editable)
         self.tax = ltr_edit("للشركات فقط")
         self.tax.setText(c.tax_id if c else "")
         mf.addWidget(field("الرقم القومي", self.national_id))
         hint = muted("إلزامي عند إنشاء عقد تقسيط، ويُعرض مخفيًا بعد الحفظ")
         hint.setWordWrap(True)
         mf.addWidget(hint)
-        self.limit_field = field("حد البيع الآجل", self.limit)
+        self.limit_field = field("حد البيع الآجل", self.limit, locked=not self.terms_editable)
         self.limit.textChanged.connect(lambda: self.limit_field.set_error())
         mf.addWidget(AdaptiveFields([
             field("جهة العمل", self.work), field("هاتف إضافي", self.mobile2),
-            self.limit_field, field("مدة السداد (أيام)", self.days),
+            self.limit_field, field("مدة السداد (أيام)", self.days, locked=not self.terms_editable),
         ]))
         mf.addWidget(field("الرقم الضريبي / السجل", self.tax))
         self.finish_sections(expanded=c and any((c.national_id, c.work_place, c.mobile2, c.credit_limit,
                                                  c.tax_id)))
+        self._phone_warning = ""
+        self.mobile2.editingFinished.connect(self._warn_second_phone)
+        self._warn_second_phone()
 
         self.add_footer("حفظ", self.save)
         self.name.setFocus()
+
+    def _warn_second_phone(self) -> None:
+        names = customers.second_phone_clash(self.session.con, self.mobile2.text(), self.c.id if self.c else None)
+        warning = ("الهاتف الإضافي مسجّل لعميل آخر: " + "، ".join(names) + "؛ يمكنك الحفظ مع ذلك") if names else ""
+        if warning or self.notice.text() == self._phone_warning:
+            self.notice.show_message(warning, "warn")
+        self._phone_warning = warning
 
     def _refresh_vehicles(self) -> None:
         self.vlist.clear()
@@ -255,18 +262,23 @@ class CustomerDialog(SectionedFormModal):
             self._refresh_vehicles()
 
     def save(self) -> None:
-        try:
-            limit = parse_money(self.limit.text()) if self.limit.text().strip() else 0
-        except MoneyError as e:
-            self.more.setChecked(True)
-            self.notice.show_message("")
-            self.limit_field.set_error(f"حد الآجل: {e}")
-            self.scroll.ensureWidgetVisible(self.limit_field)
-            return
+        # A locked box may not show the stored value (the days box stops at 365), so it is not read
+        stored = self.c or Customer(None, "", "")
+        limit, days, level = stored.credit_limit, stored.credit_days, stored.price_level
+        if self.terms_editable:
+            try:
+                limit = parse_money(self.limit.text()) if self.limit.text().strip() else 0
+            except MoneyError as e:
+                self.more.setChecked(True)
+                self.notice.show_message("")
+                self.limit_field.set_error(f"حد الآجل: {e}")
+                self.scroll.ensureWidgetVisible(self.limit_field)
+                return
+            days, level = self.days.value(), self.level.currentData()
         self.limit_field.set_error()
         c = Customer(self.c.id if self.c else None, self.name.text(), self.mobile.text(), self.mobile2.text(),
-                     self.national_id.text(), self.ctype.currentData(), self.level.currentData(), limit,
-                     self.days.value(), self.address.text(), self.work.text(), self.tax.text(),
+                     self.national_id.text(), self.ctype.currentData(), level, limit,
+                     days, self.address.text(), self.work.text(), self.tax.text(),
                      self.notes.toPlainText(), bool(self.c and self.c.whatsapp_ok),
                      True, self.vehicles)
         c.email, c.email_ok = self.email_contact.values()
@@ -312,6 +324,11 @@ class VehicleDialog(Modal):
         odo = validate.to_latin(self.odo.text().strip()).replace(",", "")
         if (year and not year.isdigit()) or (odo and not odo.isdigit()):
             self.notice.show_message("السنة والعداد أرقام فقط")
+            return
+        try:
+            customers.check_vehicle_year(int(year) if year else None)
+        except customers.CustomerError as e:
+            self.notice.show_message(str(e))
             return
         self.vehicle = Vehicle(self.make.text(), self.model.text(), int(year) if year else None, self.plate.text(),
                                self.tire_f.text(), self.tire_r.text(), self.battery.text(), int(odo) if odo else None)

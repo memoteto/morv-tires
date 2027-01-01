@@ -4,9 +4,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = (ROOT / "morv" / "ui" / "pos_page.py").read_text(encoding="utf-8")
+# Suspend lives in the shared drafts module (header action), not in the page file
+DRAFTS = (ROOT / "morv" / "ui" / "draft_ui.py").read_text(encoding="utf-8")
 
 # Each entry is a label the current approved point-of-sale screen shows.
-SECTIONS = ["بيانات الفاتورة والعميل", "الأصناف والخدمات", "ملخص الفاتورة", "الدفع"]
+# Owner decision 26 Dec 2026: the items card has no title and the quick-add row is gone
+SECTIONS = ["بيانات الفاتورة والعميل", "ملخص الفاتورة", "الدفع"]
 
 HEADER = ["فاتورة بيع جديدة", "مسودة", "المخزن الرئيسي",
           "تعليق الفاتورة", "معاينة الطباعة", "إلغاء"]
@@ -15,7 +18,7 @@ INVOICE = ["رقم الفاتورة", "التاريخ والوقت", "فئة ا�
            "قطاعي", "جملة", "جملة الجملة", "عداد الكيلومترات", "المركبة / اللوحة",
            "ملاحظة على الفاتورة", "رقم الموبايل", "عميل مسجّل", "تغيير العميل"]
 
-ITEMS = ["الكل", "إطارات", "بطاريات", "خدمات", "إضافة سريعة:",
+ITEMS = ["الكل", "إطارات", "بطاريات", "إكسسوارات", "خدمات",
          "الكمية", "السعر", "الخصم", "الإجمالي", "الفاتورة فارغة"]
 
 SUMMARY = ["الإجمالي قبل الخصم", "خصم على الفاتورة", "الضريبة",
@@ -23,31 +26,41 @@ SUMMARY = ["الإجمالي قبل الخصم", "خصم على الفاتورة
 
 PAYMENT = ["طريقة الدفع", "نقدي", "بطاقة / ماكينة POS", "تحويل / محفظة", "آجل", "تقسيط",
            "المبلغ المستلم", "رقم الإيصال / المرجع", "الباقي للعميل",
-           "تقسيم الدفع على وسيلتين", "اعتماد وتحصيل", "اعتماد وطباعة", "حفظ كمسودة"]
+           "تقسيم الدفع على وسيلتين", "اعتماد وتحصيل", "اعتماد وطباعة"]
 
 
 class PosDesignV1Test(unittest.TestCase):
-    def assert_present(self, group: str, labels: list[str]) -> None:
-        missing = [t for t in labels if t not in SOURCE]
+    def assert_present(self, group: str, labels: list[str], shared_labels=()) -> None:
+        source = SOURCE + "\n" + "\n".join(shared_labels)
+        missing = [t for t in labels if t not in source]
         self.assertEqual(missing, [], f"عناصر من التصميم المعتمد اختفت من {group}: {missing}")
 
     def test_sections(self):
         self.assert_present("أقسام الشاشة", SECTIONS)
 
     def test_header(self):
-        self.assert_present("ترويسة الشاشة", HEADER)
+        self.assert_present("ترويسة الشاشة", HEADER, [DRAFTS])
+        self.assertIn("self.drafts.add_header_actions(", SOURCE)
 
     def test_invoice_and_customer(self):
-        self.assert_present("بيانات الفاتورة والعميل", INVOICE)
+        from morv.ui.sales_presentation import TIER_LABELS, TIER_SHORT
+        self.assertIn("for key in self._sales_options.price_tiers:", SOURCE)
+        self.assertIn("self.tier_combo.addItem(TIER_LABELS[key], key)", SOURCE)
+        self.assert_present("بيانات الفاتورة والعميل", INVOICE,
+                            (*TIER_LABELS.values(), *TIER_SHORT.values()))
 
     def test_items(self):
-        self.assert_present("الأصناف والخدمات", ITEMS)
+        from morv.core import item_kinds
+        self.assert_present("أصناف الفاتورة", ITEMS, item_kinds.PLURALS.values())
 
     def test_summary(self):
         self.assert_present("ملخص الفاتورة", SUMMARY)
 
     def test_payment(self):
-        self.assert_present("الدفع", PAYMENT)
+        from morv.ui.sales_presentation import POS_PAYMENT_LABELS
+        self.assertIn("for key in self._sales_options.payment_methods:", SOURCE)
+        self.assertIn('c.addItem(icons.icon("cash", ICON_PRIMARY, 20), POS_PAYMENT_LABELS[key], key)', SOURCE)
+        self.assert_present("الدفع", PAYMENT, POS_PAYMENT_LABELS.values())
 
     def test_deferred_parts_stay_marked_and_disabled(self):
         # The marking moved to the shared widgets.deferred_button; POS must keep using it
@@ -75,7 +88,7 @@ class PosDesignV1Test(unittest.TestCase):
         self.assertNotIn("الصنف المختار", SOURCE)
         self.assertIn("self.item_search = ItemSearch(", SOURCE)
         shared = (ROOT / "morv/ui/item_search.py").read_text(encoding="utf-8")
-        self.assertIn("class _ItemPopup(QFrame)", shared)
+        self.assertIn("class _ItemPopup(PressTracking, QFrame)", shared)
         self.assertIn("self.popup = _ItemPopup(self)", shared)
         self.assertIn("self.form._add_row(", shared)
         self.assertIn("_add_row", SOURCE)

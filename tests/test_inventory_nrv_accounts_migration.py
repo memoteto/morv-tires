@@ -56,7 +56,14 @@ class NrvAccountsMigrationTest(unittest.TestCase):
                                "qty_received, cost_total, qty_remaining, cost_remaining"}
         for table in ("cost_allocations", "sale_return_lines"):
             cols[table] = ", ".join(r[1] for r in self.con.execute(f"PRAGMA table_info({table})")
-                                    if r[1] != "writedown_released")
+                                    if r[1] not in ("writedown_released", "correction_id"))
+        # correction_id: migration 0088, left out the same way; it has its own test coverage
+        cols["stock_movements"] = ", ".join(r[1] for r in self.con.execute("PRAGMA table_info(stock_movements)")
+                                            if r[1] != "correction_id")
+        for table in ("sale_lines", "purchase_lines", "purchase_return_lines"):    # item_name: migration 0081
+            cols[table] = ", ".join(r[1] for r in self.con.execute(f"PRAGMA table_info({table})")
+                                    if r[1] != "item_name")
+        cols["sale_return_lines"] = ", ".join(c for c in cols["sale_return_lines"].split(", ") if c != "item_name")
         data = {t: self.con.execute(f"SELECT {cols.get(t, '*')} FROM {t} ORDER BY 1").fetchall() for t in TABLES}
         balances = self.con.execute(
             "SELECT l.account_code, sum(l.debit), sum(l.credit) FROM journal_lines l GROUP BY l.account_code "
@@ -83,9 +90,15 @@ class NrvAccountsMigrationTest(unittest.TestCase):
         self.assertEqual(current_version(self.con), len(self.migrations))
         self.assertEqual(self.snapshot(), before)
         accounts_after = self.con.execute("SELECT * FROM accounts ORDER BY code").fetchall()
-        self.assertEqual([a for a in accounts_after if a[0] != "2360"], accounts_nrv)
-        self.assertEqual([a for a in accounts_after if a[0] == "2360"],
-                         [("2360", "مستحقات المسؤولين", "23", "liability", "credit", 1, 1, 1)])
+        later = ("2360", "4160", "5170")
+        renamed = [("1410", "مخزون الإطارات والبطاريات", *a[2:]) if a[0] == "1410" else a
+                   for a in accounts_after if a[0] not in later]
+        self.assertEqual(renamed, accounts_nrv)
+        self.assertEqual([a for a in accounts_after if a[0] in later + ("1410",)], [
+            ("1410", "مخزون البضاعة", "14", "asset", "debit", 1, 1, 1),
+            ("2360", "مستحقات المسؤولين", "23", "liability", "credit", 1, 1, 1),
+            ("4160", "مبيعات الإكسسوارات", "41", "revenue", "credit", 1, 1, 1),
+            ("5170", "تكلفة الإكسسوارات المباعة", "51", "expense", "debit", 1, 1, 1)])
         self.assertEqual(inventory.reconcile(self.con), [])
         self.assertEqual(ledger.unbalanced_entries(self.con), [])
 

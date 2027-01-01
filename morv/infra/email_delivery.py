@@ -14,6 +14,8 @@ from morv.infra.license_state import trial_data_dir
 
 
 _PROCESS = uuid4().hex
+# Attempts whose result could not be written; they must not stay pending for the life of the process.
+_UNRECORDED: set[int] = set()
 _STATUSES = ("accepted", "rejected", "not_sent", "unknown")
 
 
@@ -31,7 +33,13 @@ class Result:
 
 def _key(preview):
     # A new message body, PDF timestamp or template must not silently bypass duplicate protection.
-    body = json.dumps([asdict(preview.ref), preview.party_kind, preview.party_id, preview.recipient],
+    reference = asdict(preview.ref)
+    # Preserve the existing audit/deduplication key for previously supported references.
+    if reference.get("account_scope") is None:
+        reference.pop("account_scope", None)
+    if reference.get("report_scope") is None:
+        reference.pop("report_scope", None)
+    body = json.dumps([reference, preview.party_kind, preview.party_id, preview.recipient],
                       ensure_ascii=False, sort_keys=True)
     return sha256(body.encode("utf-8")).hexdigest()
 
@@ -57,7 +65,8 @@ def previous(con, preview):
     result = con.execute("SELECT detail FROM audit_log WHERE action='email.send.result' "
                          "AND entity='email.attempt' AND entity_id=? ORDER BY id DESC LIMIT 1",
                          (str(row[0]),)).fetchone()
-    return Previous(row[0], attempt_status(row[1], result))
+    status = attempt_status(row[1], result)
+    return Previous(row[0], "unknown" if status == "pending" and row[0] in _UNRECORDED else status)
 
 
 def attempt_status(intent_detail, result):
@@ -150,6 +159,7 @@ def send(con, by, expected, subject, body, pdf, password, *, prior, confirmed=Fa
     try:
         finish(con, by, attempt, status)
     except (sqlite3.Error, ValueError) as error:
+        _UNRECORDED.add(attempt)
         raise EmailError("تعذر حفظ نتيجة الإرسال؛ تحقق من الخادم ولا تكرر المحاولة") from error
     return Result(attempt, status)
 

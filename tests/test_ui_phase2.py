@@ -92,6 +92,18 @@ class SuppliersPageTest(_Base):
         self.assertFalse(cashier_page.add_btn.isEnabled())
         self.assertTrue(admin_page.add_btn.isEnabled())
 
+    def test_the_stopped_filter_lists_only_stopped_suppliers(self):
+        from morv.infra import suppliers
+        from morv.infra.suppliers import Supplier
+        from morv.ui.suppliers_page import SuppliersPage
+        active = suppliers.create(self.con, self.admin, Supplier(None, "مورد نشط", "01222222221"))
+        stopped = suppliers.create(self.con, self.admin, Supplier(None, "مورد موقوف", "01222222222"))
+        suppliers.set_active(self.con, self.admin, stopped.id, False)
+        page = self.destroy_on_cleanup(SuppliersPage(self.session))
+        self.assertEqual([r[0] for r in page.model.rows], [active.id])
+        page.set_filter("inactive")
+        self.assertEqual([r[0] for r in page.model.rows], [stopped.id])
+
     def test_dialog_saves(self):
         from morv.ui.suppliers_page import SupplierDialog
         dlg = self.destroy_on_cleanup(SupplierDialog(self.session, None))
@@ -99,6 +111,347 @@ class SuppliersPageTest(_Base):
         dlg.mobile.setText("01222222222")
         dlg.save()
         self.assertEqual(dlg.saved.name, "شركة الإطارات")
+
+
+class PartyColumnSizingTest(_Base):
+    def test_party_columns_refit_only_when_needed(self):
+        from unittest.mock import patch
+        from PySide6.QtWidgets import QHeaderView
+        from morv.infra import customers, suppliers
+        from morv.infra.customers import Customer, Vehicle
+        from morv.infra.suppliers import Supplier
+        from morv.ui import theme
+        from morv.ui.customers_page import CustomersPage
+        from morv.ui.suppliers_page import SuppliersPage
+        from tests.qt_app import wait_until
+
+        customer = customers.create(self.con, self.admin, Customer(
+            None, "عميل", "01012345678", vehicles=[Vehicle("Car", "A")]))
+        supplier = suppliers.create(self.con, self.admin, Supplier(
+            None, "مورد", "01222222222", address="A"))
+        self.addCleanup(theme.apply, self.app)
+        def widths(widget):
+            h = widget.view.horizontalHeader()
+            return [h.sectionSize(i) for i in range(h.count())]
+
+        def settled(page, reference, header):
+            self.assertTrue(wait_until(lambda: not page._column_fit_timer.isActive()
+                                       and page._column_fit_key ==
+                                       (header.resizeContentsPrecision(), tuple(page.model.rows))))
+            # A global content resize ignores the Stretch mode of the name column.
+            reference_header = reference.view.horizontalHeader()
+            self.assertEqual(header.sectionResizeMode(0), QHeaderView.ResizeMode.Stretch)
+            self.assertEqual(reference_header.sectionResizeMode(0), QHeaderView.ResizeMode.Stretch)
+            for i in range(1, reference_header.count()):
+                self.assertEqual(reference_header.sectionResizeMode(i), QHeaderView.ResizeMode.ResizeToContents)
+            # Reapply the existing mode to schedule Qt's native mixed-mode resize.
+            reference_header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+            # Closing the preview posts a layout update; equal column widths alone
+            # do not establish that the viewport and scroll range have settled.
+            self.assertTrue(wait_until(
+                lambda: widths(page) == widths(reference)
+                and page.view.viewport().width() == reference.view.viewport().width()
+                and page.view.horizontalScrollBar().maximum() == reference.view.horizontalScrollBar().maximum()),
+                (widths(page), widths(reference),
+                 page.view.viewport().width(), reference.view.viewport().width(),
+                 page.view.horizontalScrollBar().maximum(), reference.view.horizontalScrollBar().maximum()))
+            self.assertEqual(widths(page), widths(reference))
+            self.assertEqual(page.view.viewport().width(), reference.view.viewport().width())
+            self.assertEqual(page.model.rows, reference.model.rows)
+            self.assertEqual(page.view.horizontalScrollBar().maximum(),
+                             reference.view.horizontalScrollBar().maximum())
+
+        for cls, module, record, column in (
+            (CustomersPage, customers, customer, 4),
+            (SuppliersPage, suppliers, supplier, 2),
+        ):
+            with self.subTest(page=cls.__name__):
+                theme.apply(self.app, False, theme.DEFAULT_FONT, 13)
+
+                class AutomaticPage(cls):
+                    cache_column_widths = False
+
+                page = self.destroy_on_cleanup(cls(self.session))
+                reference = self.destroy_on_cleanup(AutomaticPage(self.session))
+                for widget in (page, reference):
+                    widget.resize(1200, 600)
+                    widget.show()
+                header = page.view.horizontalHeader()
+                self.assertEqual(header.sectionResizeMode(0), QHeaderView.ResizeMode.Stretch)
+                for i in range(1, header.count()):
+                    self.assertEqual(header.sectionResizeMode(i), QHeaderView.ResizeMode.Fixed)
+
+                settled(page, reference, header)
+                initial = header.sectionSize(column)
+                self.assertEqual([r[0] for r in page.model.rows], [record.id])
+                with patch.object(page.view, "resizeColumnToContents",
+                                  wraps=page.view.resizeColumnToContents) as fit:
+                    page.hide()
+                    page.show()
+                    page.reload()
+                    settled(page, reference, header)
+                    fit.assert_not_called()
+
+                    if cls is CustomersPage:
+                        record.vehicles[0].model = "W" * 32
+                    else:
+                        record.address = "W" * 32
+                    module.update(self.con, self.admin, record)
+                    for widget in (page, reference):
+                        widget.reload()
+                    settled(page, reference, header)
+                    self.assertGreater(header.sectionSize(column), initial)
+                    self.assertGreater(fit.call_count, 0)
+
+                    for query, ids in (("no-such-record", []), (record.mobile, [record.id])):
+                        for widget in (page, reference):
+                            widget.search.setText(query)
+                            widget._debounce.stop()
+                            widget.reload()
+                        settled(page, reference, header)
+                        self.assertEqual([r[0] for r in page.model.rows], ids)
+
+                    module.set_active(self.con, self.admin, record.id, False)
+                    for widget in (page, reference):
+                        widget.open_filter("all")
+                    settled(page, reference, header)
+                    self.assertEqual(page.model.rows, [])
+                    for widget in (page, reference):
+                        widget.open_filter("inactive")
+                    settled(page, reference, header)
+                    self.assertEqual([r[0] for r in page.model.rows], [record.id])
+
+                    module.set_active(self.con, self.admin, record.id, True)
+                    for widget in (page, reference):
+                        widget.open_filter("all")
+                    settled(page, reference, header)
+                    page.show_preview_id(record.id)
+                    self.assertEqual(page.current_id, record.id)
+                    self.assertTrue(page.preview.isVisibleTo(page))
+                    page.hide_preview()
+                    self.assertIsNone(page.current_id)
+                    settled(page, reference, header)
+
+                    fit.reset_mock()
+                    page.hide()
+                    theme.apply(self.app, True, theme.DEFAULT_FONT, 18)
+                    page.show()
+                    settled(page, reference, header)
+                    self.assertGreater(fit.call_count, 0)
+
+                page.hide()
+                reference.hide()
+
+
+class InvoiceColumnSizingTest(_Base):
+    def test_invoice_lists_reuse_central_sizing(self):
+        from unittest.mock import patch
+        from PySide6.QtWidgets import QHeaderView
+        from morv.ui import theme
+        from morv.ui.purchases_page import PurchasesListPage
+        from morv.ui.sales_page import SalesPage
+        from tests.qt_app import wait_until
+        from tools.seed_fake import seed_activity
+
+        seed_activity(self.con, self.admin, 2, 4)
+        self.addCleanup(theme.apply, self.app)
+        theme.apply(self.app, False, theme.DEFAULT_FONT, 13)
+
+        def geometry(page):
+            h = page.view.horizontalHeader()
+            return (tuple(h.sectionSize(i) for i in range(h.count())),
+                    page.view.viewport().width(), page.view.horizontalScrollBar().maximum())
+
+        def settled(page, reference):
+            h = page.view.horizontalHeader()
+            rh = reference.view.horizontalHeader()
+            rh.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+            self.assertTrue(wait_until(lambda: not page._column_fit_timer.isActive()
+                                       and page._column_fit_key ==
+                                       (h.resizeContentsPrecision(), tuple(page.model.rows))
+                                       and geometry(page) == geometry(reference)),
+                            (geometry(page), geometry(reference)))
+            self.assertEqual(page.model.rows, reference.model.rows)
+            self.assertEqual(h.sectionResizeMode(0), QHeaderView.ResizeMode.Stretch)
+            for i in range(1, h.count()):
+                self.assertEqual(h.sectionResizeMode(i), QHeaderView.ResizeMode.Fixed)
+
+        for cls in (SalesPage, PurchasesListPage):
+            with self.subTest(page=cls.__name__):
+                class AutomaticPage(cls):
+                    cache_column_widths = False
+
+                page = self.destroy_on_cleanup(cls(self.session))
+                reference = self.destroy_on_cleanup(AutomaticPage(self.session))
+                for widget in (page, reference):
+                    widget.resize(1200, 600)
+                    widget.show()
+                self.assertTrue(page.model.rows)
+                settled(page, reference)
+                with patch.object(page.view, "resizeColumnToContents",
+                                  wraps=page.view.resizeColumnToContents) as fit:
+                    page.hide()
+                    page.show()
+                    page.reload()
+                    settled(page, reference)
+                    fit.assert_not_called()
+
+                    for query in ("no-such-invoice", ""):
+                        for widget in (page, reference):
+                            widget.search.setText(query)
+                            widget._debounce.stop()
+                            widget.reload()
+                        settled(page, reference)
+                        self.assertEqual(bool(page.model.rows), not query)
+
+                    page.show_preview_id(page.model.rows[0][0])
+                    page.hide_preview()
+                    settled(page, reference)
+                    for widget in (page, reference):
+                        widget.resize(1000, 600)
+                    settled(page, reference)
+                    fit.reset_mock()
+                    theme.apply(self.app, True, theme.DEFAULT_FONT, 18)
+                    settled(page, reference)
+                    self.assertGreater(fit.call_count, 0)
+                page.hide()
+                reference.hide()
+                theme.apply(self.app, False, theme.DEFAULT_FONT, 13)
+
+
+class AdditionalColumnSizingTest(_Base):
+    def test_measured_lists_reuse_central_sizing_and_refit_changed_rows(self):
+        from datetime import date, timedelta
+        from unittest.mock import patch
+
+        from PySide6.QtWidgets import QHeaderView
+        from morv.core.rfq import QuoteLine, QuoteTerms
+        from morv.core.sales_rules import Payment
+        from morv.infra import installments, purchase_requests, rfq, sale_quotes, sales
+        from morv.infra.sales import SaleLineIn
+        from morv.ui import theme
+        from morv.ui.installments_page import ContractsPage
+        from morv.ui.purchase_requests_page import PurchaseRequestsPage
+        from morv.ui.rfq_page import RfqPage
+        from morv.ui.sale_quotes_page import SaleQuotesPage
+        from morv.ui.stock_pages import LotsPage, StockPage
+        from morv.ui.treasury_page import TreasuryPage
+        from morv.ui.widgets import dispose
+        from tests.qt_app import wait_until
+        from tools.seed_fake import seed_activity
+
+        seed_activity(self.con, self.admin, 3, 4)
+        supplier = self.con.execute("SELECT min(id) FROM suppliers").fetchone()[0]
+        items = self.con.execute("SELECT id, price_retail FROM items WHERE kind='tire' ORDER BY id").fetchall()
+        service = self.con.execute(
+            "INSERT INTO items(kind,code,name,name_norm,price_retail,price_wholesale,price_super) "
+            "VALUES ('service','FQA-SVC','Service','service',300000,300000,300000) RETURNING id"
+        ).fetchone()[0]
+        customer = self.con.execute(
+            "INSERT INTO customers(name,name_norm,mobile,credit_limit) "
+            "VALUES ('FQA Customer','fqa customer','01012345678',100000000) RETURNING id"
+        ).fetchone()[0]
+        sale = sales.post_sale(
+            self.con, self.admin, request_key="fqa-cache-sale", customer_id=customer,
+            lines=[SaleLineIn(service, 1, 300000)], payments=[Payment("installment", 300000)],
+            sale_date="2026-11-10",
+        )
+        installments.post_contract(
+            self.con, self.admin, request_key="fqa-cache-contract", sale_id=sale.id,
+            down=20000, rate_bp=1500, months=10, first_due="2026-12-13",
+            national_id="29001011201234", down_method="cash", contract_date="2026-11-13",
+            tax_method="cash",
+        )
+        issued = date.today().isoformat()
+        expires = (date.today() + timedelta(days=7)).isoformat()
+        for n, (item, price) in enumerate(items):
+            purchase_requests.save(self.con, self.admin, request_key=f"fqa-cache-request-{n}",
+                                   day=issued, lines=((item, 7),), supplier_id=supplier)
+            lines = (sale_quotes.QuoteLine(item, 4, price),)
+            totals = sale_quotes.preview(self.con, self.admin, lines, 0, prices_tax_inclusive=None)
+            sale_quotes.save_quote(self.con, self.admin, request_key=f"fqa-cache-quote-{n}",
+                                   issued=issued, expires=expires, lines=lines, expected_totals=totals,
+                                   customer_name="FQA Customer")
+            rfq.save_quote(self.con, self.admin, request_key=f"fqa-cache-offer-{n}", rfq_revision_id=None,
+                           supplier_id=supplier, reference=f"FQA-{n}", issued=issued, expires=expires,
+                           terms=QuoteTerms(price_mode="none"),
+                           lines=(QuoteLine(None, "stable", 10, 12500, offered_item_id=item, dot="2324"),))
+
+        self.addCleanup(theme.apply, self.app)
+        theme.apply(self.app, False, theme.DEFAULT_FONT, 13)
+        fixed = QHeaderView.ResizeMode.Fixed
+        stretch = QHeaderView.ResizeMode.Stretch
+
+        def geometry(widget):
+            header = widget.view.horizontalHeader()
+            return (tuple(header.sectionSize(i) for i in range(header.count())),
+                    widget.view.viewport().width(), widget.view.horizontalScrollBar().maximum())
+
+        def settled(page, reference):
+            header = page.view.horizontalHeader()
+            self.assertTrue(wait_until(
+                lambda: not page._column_fit_timer.isActive()
+                and page._column_fit_key == (header.resizeContentsPrecision(), tuple(page.model.rows))
+                and geometry(page) == geometry(reference)),
+                (geometry(page), geometry(reference)))
+            self.assertEqual(page.model.rows, reference.model.rows)
+            self.assertEqual(header.sectionResizeMode(0), stretch)
+            for i in range(1, header.count()):
+                self.assertEqual(header.sectionResizeMode(i), fixed)
+
+        for cls in (TreasuryPage, ContractsPage, LotsPage, StockPage, SaleQuotesPage,
+                    PurchaseRequestsPage, RfqPage):
+            with self.subTest(page=cls.__name__):
+                page = self.destroy_on_cleanup(cls(self.session))
+                # Keep the real page identity so the registered action placement remains valid.
+                with patch.object(cls, "cache_column_widths", False):
+                    reference = self.destroy_on_cleanup(cls(self.session))
+                    reference.cache_column_widths = False
+                try:
+                    for widget in (page, reference):
+                        widget.resize(1200, 600)
+                        widget.show()
+                    self.assertTrue(page.cache_column_widths)
+                    self.assertFalse(reference.cache_column_widths)
+                    self.assertFalse(page.cache_sampled_column_widths)
+                    self.assertTrue(page.model.rows)
+
+                    settled(page, reference)
+                    with patch.object(page.view, "resizeColumnToContents",
+                                      wraps=page.view.resizeColumnToContents) as fit:
+                        generation = page._fetch_gen
+                        page.hide()
+                        page.show()
+                        page.reload()
+                        settled(page, reference)
+                        self.assertGreater(page._fetch_gen, generation)
+                        fit.assert_not_called()
+                        for query in ("no-such-fqa-cache-record", ""):
+                            fit.reset_mock()
+                            for widget in (page, reference):
+                                widget.search.setText(query)
+                                widget._debounce.stop()
+                                widget.reload()
+                            settled(page, reference)
+                            self.assertEqual(bool(page.model.rows), not query)
+                            self.assertGreater(fit.call_count, 0)
+                        page.show_preview_id(page.model.rows[0][0])
+                        page.hide_preview()
+                        settled(page, reference)
+                        for widget in (page, reference):
+                            widget.resize(1000, 600)
+                        settled(page, reference)
+                        fit.reset_mock()
+                        theme.apply(self.app, True, theme.DEFAULT_FONT, 18)
+                        settled(page, reference)
+                        self.assertGreater(fit.call_count, 0)
+                finally:
+                    dispose(page, self.app)
+                    dispose(reference, self.app)
+                    theme.apply(self.app, False, theme.DEFAULT_FONT, 13)
+
+        legacy = self.destroy_on_cleanup(RfqPage(self.session, requests=True))
+        self.assertFalse(legacy.cache_column_widths)
 
 
 class InventoryPageTest(_Base):
@@ -266,8 +619,8 @@ class InventoryPageTest(_Base):
         from morv.ui.inventory_page import InventoryPage, ItemDialog
         admin_page = self.destroy_on_cleanup(InventoryPage(self.session))
         cashier_page = self.destroy_on_cleanup(InventoryPage(self.cashier_session))
-        self.assertEqual(admin_page.tabs.count(), 4)        # items, lots, stocktake, defective stock
-        self.assertEqual(cashier_page.tabs.count(), 3)
+        self.assertEqual(admin_page.tabs.count(), 5)        # items, lots, stocktake, defective, old goods
+        self.assertEqual(cashier_page.tabs.count(), 4)        # the cashier holds sales.trade_in, so sees old goods
         dlg = self.destroy_on_cleanup(ItemDialog(self.session, None))
         self.assertIn("size", dlg.widgets)          # the tyre field
         dlg.set_kind("battery")
@@ -655,6 +1008,32 @@ class CustomerStatementUiTest(unittest.TestCase):
         dlg.period_filter.setCurrentIndex(dlg.period_filter.findData("all"))
         self.assertEqual((dlg.statement.date_from, dlg.statement.date_to), ("", ""))
 
+    def test_statement_order_and_balance_caption_preserve_ledger_values(self):
+        from dataclasses import replace
+        from morv.infra.customer_statement import StatementRow
+        from morv.ui.customer_statement_dialog import CustomerStatementDialog
+
+        original = self.dialog().statement
+        rows = (StatementRow("2026-02-01", "SI-1", "فاتورة بيع آجلة", 100000, 0, 100000),
+                StatementRow("2026-02-01", "CR-1", "سند قبض", 0, 40000, 60000),
+                StatementRow("2026-02-02", "CR-2", "سند قبض", 0, 60000, 0))
+        data = replace(original, rows=rows, debit_total=100000, credit_total=100000, closing=0)
+        dlg = own_widget(self, CustomerStatementDialog(data.customer_name, lambda f, t: data))
+        self.assertEqual(dlg.order_filter.currentData(), "newest")
+        self.assertEqual([(r[1], r[5]) for r in dlg.model.rows],
+                         [("CR-2", 0), ("CR-1", 60000), ("SI-1", 100000)])
+        self.assertEqual(dlg.balance_caption.text(), "مسدد بالكامل")
+        dlg.movement_filter.setCurrentIndex(dlg.movement_filter.findData("credit"))
+        self.assertEqual([(r[1], r[5]) for r in dlg.model.rows], [("CR-2", 0), ("CR-1", 60000)])
+        dlg.order_filter.setCurrentIndex(dlg.order_filter.findData("oldest"))
+        self.assertEqual([(r[1], r[5]) for r in dlg.model.rows], [("CR-1", 60000), ("CR-2", 0)])
+        self.assertEqual(dlg.statement.rows, rows)
+        for closing, title in ((100000, "الرصيد غير المسدد"), (-5000, "رصيد مستحق للعميل")):
+            data = replace(data, closing=closing)
+            dlg.reload()
+            self.assertEqual(dlg.balance_caption.text(), title)
+            self.assertEqual(dlg.statement.closing, closing)
+
     def test_type_filter_does_not_change_financial_totals(self):
         dlg = self.dialog()
         original = (dlg.kpi_debit.text(), dlg.kpi_credit.text(), dlg.kpi_balance.text())
@@ -692,3 +1071,89 @@ class CustomerStatementUiTest(unittest.TestCase):
         dlg.movement_filter.setCurrentIndex(dlg.movement_filter.findData("all"))
         self.assertEqual(len(dlg.model.rows), 2)
         self.assertEqual(dlg.statement.closing, 0)
+
+
+class TransientEditorLifecycleTest(_Base):
+    def _exercise(self, page_type, dialog_type, configure, lookup):
+        from threading import get_ident
+        from unittest.mock import patch
+        from PySide6.QtCore import QTimer, Qt
+        from shiboken6 import isValid
+        from morv.ui import workers
+        from tests.qt_app import wait_until
+
+        self.enterContext(patch.object(workers, "SYNC", False))
+        page = own_widget(self, page_type(self.session))
+        page.show()
+        self.assertTrue(wait_until(lambda: not workers._LIVE, 10000))
+        original_exec = dialog_type.exec
+        opened, destroyed, errors = [], [], []
+        main_thread = get_ident()
+        saved = []
+
+        def run_dialog(row_id, name=None):
+            def observe(dialog):
+                opened.append(dialog)
+                dialog.destroyed.connect(lambda: destroyed.append(get_ident()),
+                                         Qt.ConnectionType.DirectConnection)
+
+                def finish():
+                    try:
+                        if name is None:
+                            dialog.reject()
+                        else:
+                            configure(dialog, name)
+                            dialog.save()
+                            self.assertIsNotNone(dialog.saved, dialog.notice.text())
+                            saved.append(dialog.saved.id)
+                    except BaseException as error:
+                        errors.append(error)
+                        dialog.reject()
+
+                QTimer.singleShot(0, dialog, finish)
+                return original_exec(dialog)
+
+            with patch.object(dialog_type, "exec", observe):
+                page.open_dialog(row_id)
+            if errors:
+                raise errors[0]
+            self.assertTrue(wait_until(lambda: not workers._LIVE and not isValid(opened[-1]), 10000))
+            self.assertTrue(isValid(page))
+            self.assertEqual(page.findChildren(dialog_type), [])
+            self.assertEqual(destroyed, [main_thread] * len(opened))
+
+        run_dialog(None, "Lifecycle test")
+        record_id = saved[-1]
+        self.assertEqual(lookup(record_id).name, "Lifecycle test")
+        before = self.con.total_changes
+        for row_id in (None, record_id) * 5:
+            run_dialog(row_id)
+        self.assertEqual(self.con.total_changes, before)
+        run_dialog(record_id, "Lifecycle revised")
+        self.assertEqual(saved, [record_id, record_id])
+        self.assertEqual(lookup(record_id).name, "Lifecycle revised")
+
+    def test_customer_editor_released_after_real_create_edit_and_cancel(self):
+        from morv.infra import customers
+        from morv.ui.customers_page import CustomerDialog, CustomersPage
+
+        def configure(dialog, name):
+            dialog.name.setText(name)
+            dialog.mobile.setText("01099998881")
+
+        self._exercise(CustomersPage, CustomerDialog, configure,
+                       lambda record_id: customers.get(self.con, record_id))
+
+    def test_item_editor_released_after_real_create_edit_and_cancel(self):
+        from morv.infra import items
+        from morv.ui.inventory_page import ItemDialog, ItemsPage
+
+        def configure(dialog, name):
+            if dialog.it is None:
+                dialog.set_kind("service")
+            dialog.widgets["name"].setText(name)
+            dialog.widgets["code"].setText("STAB01-SVC")
+            dialog.widgets["price_retail"].setText("100")
+
+        self._exercise(ItemsPage, ItemDialog, configure,
+                       lambda record_id: items.get(self.con, record_id))

@@ -27,7 +27,7 @@ def segments(layer_parts, lot_parts) -> list[Segment]:
     li, left = 0, (lots[0][1] if lots else 0)
     for layer_id, q, cost, released in layer_parts:
         if not 0 <= released <= cost:
-            raise ValueError("الهبوط المحرَّر خارج تكلفة الجزء")
+            raise ValueError("الانخفاض المحرَّر خارج تكلفة الجزء")
         done = 0
         while done < q:
             if lots and left == 0:

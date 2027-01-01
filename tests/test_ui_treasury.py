@@ -51,6 +51,14 @@ class TreasuryPageTest(unittest.TestCase):
         self.assertEqual(page._balance_values["1230"].text(), ltr(fmt(0)))
         self.assertEqual(page._balance_values["total"].text(), ltr(fmt(60000)))
 
+    def test_closing_note_has_its_final_height_before_data_arrives(self):
+        """A note that grows late squeezes the balance tiles above it until the next layout pass."""
+        page = self.page()
+        loaded = page.close_note
+        host = page.extra_header()                  # rebuilds the note with its initial text, as at construction
+        self.addCleanup(host.deleteLater)
+        self.assertEqual(page.close_note.heightForWidth(800), loaded.heightForWidth(800))
+
     def test_account_filter_and_search_narrow_the_rows(self):
         page = self.page()
         page.set_filter("1210")
@@ -69,6 +77,41 @@ class TreasuryPageTest(unittest.TestCase):
         page = self.page()
         page.show_preview_id(page.model.rows[0][0])
         self.assertEqual(page.current_id, page.model.rows[0][0])
+
+    def test_transfer_voucher_uses_one_source_and_checks_live_access(self):
+        from unittest.mock import patch
+        from morv.infra import internal_documents, treasury, users
+
+        doc = treasury.post_movement(self.con, self.session.user, request_key="test-voucher-transfer",
+                                     kind="transfer", amount=1000, memo="Internal transfer",
+                                     money_account="1110", other_account="1210",
+                                     movement_date="2026-11-03", confirmed=True)
+        row_ids = [row[0] for row in self.con.execute(
+            "SELECT l.id FROM journal_lines l JOIN treasury_movements m ON m.journal_entry_id=l.entry_id "
+            "WHERE m.id=? ORDER BY l.id", (doc.id,))]
+        self.assertEqual(len(row_ids), 2)
+        page = self.page()
+        before = tuple(self.con.iterdump())
+        expected = internal_documents.treasury_voucher(self.con, self.session.user, doc.id)
+        self.assertEqual(expected.rows[-1][1][-2:], (1000, 1000))
+        for row_id in row_ids:
+            page.show_preview_id(row_id)
+            button = next(button for _, buttons in page._action_groups for button in buttons
+                          if button.text() == "مستند الحركة")
+            with patch("morv.ui.printing.open_reviewed_document") as opened:
+                button.click()
+                opened.assert_called_once()
+                load = opened.call_args.args[2]
+                self.assertEqual(load()[0], expected)
+                from morv.infra.email_documents import Ref
+                self.assertEqual(opened.call_args.kwargs, {"email_ref": Ref("treasury_internal", doc.id)})
+        self.assertEqual(tuple(self.con.iterdump()), before)
+        users.set_permission(self.con, self.session.user, self.cashier_session.user.id, "treasury.view", True)
+        self.assertEqual(internal_documents.treasury_voucher(
+            self.con, self.cashier_session.user, doc.id), expected)
+        users.set_permission(self.con, self.session.user, self.cashier_session.user.id, "treasury.view", False)
+        with self.assertRaises(ValueError):
+            internal_documents.treasury_voucher(self.con, self.cashier_session.user, doc.id)
 
     def test_shell_opens_the_real_screen_not_the_placeholder(self):
         from morv.ui.shell import MainWindow

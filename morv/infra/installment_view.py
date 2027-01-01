@@ -4,6 +4,11 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+from morv.core.text import norm_ar
+from morv.infra import installment_clauses, users
+from morv.infra.db.connection import read_snapshot
+from contextlib import nullcontext
+
 
 @dataclass(frozen=True)
 class ContractView:
@@ -29,6 +34,13 @@ class ContractView:
     rows: tuple
     interest_tax: int = 0
     tax_collection: str | None = None
+    clauses: tuple[str, ...] | None = None
+    clause_title: str = installment_clauses.DEFAULT_TITLE
+    guarantor_mobile: str = ""
+    guarantor_nid: str = ""
+    guarantor_relation: str = ""
+    seller: dict | None = None
+    cancellation: tuple[str, str] | None = None     # (return number, return date) of a full return
 
     @property
     def instalments_due(self) -> int:
@@ -88,7 +100,7 @@ def collection_view(con: sqlite3.Connection, contract_id: int, today: str | None
         raise LookupError("العقد غير موجود")
     number, sale_number, cust_name, cust_mobile, nid, months, instalments_total = head
     raw = con.execute(
-        "SELECT r.id, r.no, r.due_date, r.amount + r.tax, coalesce((SELECT sum(l.amount) FROM installment_payment_lines l "
+        "SELECT r.id, r.no, r.due_date, r.amount + r.tax, coalesce((SELECT sum(l.amount) FROM installment_line_events l "
         "WHERE l.row_id = r.id), 0), coalesce((SELECT sum(a.amount) FROM installment_return_allocations a "
         "WHERE a.row_id=r.id),0) FROM installment_rows r WHERE r.contract_id=? ORDER BY r.no", (contract_id,)
     ).fetchall()
@@ -122,7 +134,7 @@ def get_contract(con: sqlite3.Connection, contract_id: int) -> ContractView:
     head = con.execute(
         "SELECT c.id, c.number, s.number, cu.name, coalesce(cu.mobile, ''), c.contract_date, c.cash_price, c.down, "
         "c.financed, c.rate_bp, c.markup, c.months, c.instalments_total, c.contract_total, c.national_id, "
-        "coalesce(c.address, ''), coalesce(c.work_place, ''), c.whatsapp_ok, coalesce(c.guarantor_name, '') "
+        "coalesce(c.address, ''), coalesce(c.work_place, ''), cu.whatsapp_ok, coalesce(c.guarantor_name, '') "
         "FROM installment_contracts c JOIN sales s ON s.id = c.sale_id JOIN customers cu ON cu.id = c.customer_id "
         "WHERE c.id=?", (contract_id,)).fetchone()
     if not head:
@@ -132,9 +144,136 @@ def get_contract(con: sqlite3.Connection, contract_id: int) -> ContractView:
     tax = con.execute("SELECT coalesce(sum(l.credit), 0) FROM journal_lines l JOIN installment_contracts c "
                       "ON c.journal_entry_id = l.entry_id WHERE c.id=? AND l.account_code='2350'",
                       (contract_id,)).fetchone()[0]
-    collection = con.execute("SELECT tax_collection FROM installment_contracts WHERE id=?", (contract_id,)).fetchone()[0]
+    clause_column = "contract_clauses" if installment_clauses.supported(con) else "NULL"
+    collection, clauses, mobile, nid, relation = con.execute(
+        f"SELECT tax_collection, {clause_column}, coalesce(guarantor_mobile,''), "
+        "coalesce(guarantor_nid,''), coalesce(guarantor_relation,'') FROM installment_contracts WHERE id=?",
+        (contract_id,)).fetchone()
+    snapshot = installment_clauses.decode(clauses)
+    cancelled = con.execute(
+        "SELECT r.number, r.return_date FROM installment_return_adjustments a JOIN sale_returns r ON r.id = a.return_id "
+        "JOIN installment_contracts c ON c.id = a.contract_id WHERE c.id=? AND a.principal >= c.cash_price",
+        (contract_id,)).fetchone()
     return ContractView(*head, rows=tuple(rows), interest_tax=tax,
-                        tax_collection=collection or ("upfront" if tax else None))
+                        tax_collection=collection or ("upfront" if tax else None),
+                        clauses=snapshot.clauses if snapshot else None,
+                        clause_title=snapshot.title if snapshot else installment_clauses.DEFAULT_TITLE,
+                        guarantor_mobile=mobile, guarantor_nid=nid, guarantor_relation=relation,
+                        seller=installment_clauses.decode_seller(clauses), cancellation=cancelled)
+
+
+class ReceiptError(ValueError):
+    pass
+
+
+METHOD_LABELS = {"cash": "نقدًا", "card": "بطاقة", "transfer": "تحويل", "wallet": "محفظة إلكترونية"}
+
+
+@dataclass(frozen=True)
+class ReceiptDocument:
+    kind: str
+    id: int
+    number: str
+    customer_id: int
+    customer_name: str
+    day: str
+    method: str
+    amount: int
+    contract_number: str = ""
+    allocations: tuple[tuple[int, str, int], ...] = ()
+    at: str = ""
+    original_number: str = ""
+    reason: str = ""
+    reversal_id: int = 0                 # set on an original receipt that has since been reversed
+    reversal_number: str = ""
+
+
+def payment_receipt(con, by, payment_id):
+    """Read a posted installment receipt independently of communication eligibility."""
+    with nullcontext() if con.in_transaction else read_snapshot(con):
+        users.require(con, by, "installments.manage", ReceiptError)
+        if type(payment_id) is not int or payment_id <= 0:
+            raise ReceiptError("هوية الإيصال غير صالحة")
+        row = con.execute(
+            "SELECT p.id,p.number,k.customer_id,c.name,p.payment_date,p.method,p.amount,k.number,k.id,p.at,"
+            "coalesce(v.id,0),coalesce(v.number,'') FROM installment_payments p "
+            "JOIN installment_contracts k ON k.id=p.contract_id JOIN customers c ON c.id=k.customer_id "
+            "LEFT JOIN installment_payment_reversals v ON v.payment_id=p.id WHERE p.id=?", (payment_id,)).fetchone()
+        if row is None:
+            raise ReceiptError("الإيصال غير موجود")
+        allocations = tuple(con.execute(
+            "SELECT r.no,r.due_date,l.amount FROM installment_payment_lines l "
+            "JOIN installment_rows r ON r.id=l.row_id WHERE l.payment_id=? AND r.contract_id=? ORDER BY r.no",
+            (payment_id, row[8])).fetchall())
+        if (not allocations or sum(line[2] for line in allocations) != row[6]
+                or row[5] not in METHOD_LABELS or type(row[6]) is not int or row[6] <= 0):
+            raise ReceiptError("توزيع التحصيل لا يطابق مبلغ الإيصال؛ راجع المستند")
+        return ReceiptDocument("installment_receipt", *row[:8], allocations, at=row[9],
+                               reversal_id=row[10], reversal_number=row[11])
+
+
+def payment_reversal_receipt(con, by, reversal_id):
+    """Read one posted collection-reversal document; it shows the amounts the original receipt took."""
+    with nullcontext() if con.in_transaction else read_snapshot(con):
+        users.require(con, by, "installments.manage", ReceiptError)
+        if type(reversal_id) is not int or reversal_id <= 0:
+            raise ReceiptError("هوية مستند العكس غير صالحة")
+        row = con.execute(
+            "SELECT v.id,v.number,k.customer_id,c.name,v.reversal_date,p.method,p.amount,k.number,k.id,v.at,"
+            "p.number,v.reason,p.id FROM installment_payment_reversals v JOIN installment_payments p ON p.id=v.payment_id "
+            "JOIN installment_contracts k ON k.id=p.contract_id JOIN customers c ON c.id=k.customer_id "
+            "WHERE v.id=?", (reversal_id,)).fetchone()
+        if row is None:
+            raise ReceiptError("مستند العكس غير موجود")
+        allocations = tuple(con.execute(
+            "SELECT r.no,r.due_date,l.amount FROM installment_payment_lines l "
+            "JOIN installment_rows r ON r.id=l.row_id WHERE l.payment_id=? AND r.contract_id=? ORDER BY r.no",
+            (row[12], row[8])).fetchall())
+        if not allocations or sum(line[2] for line in allocations) != row[6] or row[5] not in METHOD_LABELS:
+            raise ReceiptError("توزيع التحصيل لا يطابق مبلغ مستند العكس؛ راجع المستند")
+        return ReceiptDocument("installment_receipt_reversal", *row[:8], allocations, at=row[9],
+                               original_number=row[10], reason=row[11])
+
+
+def payment_receipts(con, by, contract_id, *, offset=0, limit=100,
+                     oldest=None, start="", end="", query=""):
+    with nullcontext() if con.in_transaction else read_snapshot(con):
+        users.require(con, by, "installments.manage", ReceiptError)
+        if (type(contract_id) is not int or contract_id <= 0 or type(offset) is not int or offset < 0
+                or type(limit) is not int or not 1 <= limit <= 100):
+            raise ReceiptError("مرجع سجل التحصيل غير صالح")
+        if not con.execute("SELECT 1 FROM installment_contracts WHERE id=?", (contract_id,)).fetchone():
+            raise ReceiptError("العقد غير موجود")
+        if oldest is not None and type(oldest) is not bool:
+            raise ReceiptError("ترتيب التاريخ غير صالح")
+        if any(type(value) is not str for value in (start, end, query)):
+            raise ReceiptError("نطاق سجل التحصيل غير صالح")
+        from morv.infra.party_ledger import _dates
+        start, end = _dates(start, end)
+        where, params = ["contract_id=?", "NOT EXISTS (SELECT 1 FROM installment_payment_reversals v "
+                         "WHERE v.payment_id=installment_payments.id)"], [contract_id]
+        if start:
+            where.append("payment_date>=?")
+            params.append(start)
+        if end:
+            where.append("payment_date<=?")
+            params.append(end)
+        if query.strip():
+            query = query.strip()
+            normalized = norm_ar(query)
+            matches = tuple(method for method, label in METHOD_LABELS.items()
+                            if normalized and normalized in norm_ar(label))
+            filters = ["instr(number,?)>0", "instr(payment_date,?)>0", "instr(method,?)>0"]
+            params.extend([query] * 3)
+            if matches:
+                filters.append("method IN (" + ",".join("?" for _ in matches) + ")")
+                params.extend(matches)
+            where.append("(" + " OR ".join(filters) + ")")
+        direction = "ASC" if oldest else "DESC"
+        order = "id DESC" if oldest is None else f"payment_date {direction}, id {direction}"
+        ids = con.execute("SELECT id FROM installment_payments WHERE " + " AND ".join(where)
+                          + f" ORDER BY {order} LIMIT ? OFFSET ?", (*params, limit, offset)).fetchall()
+        return tuple(payment_receipt(con, by, identity) for (identity,) in ids)
 
 
 @dataclass(frozen=True)
@@ -185,7 +324,7 @@ _NET = "(r.amount + r.tax - coalesce(canc.amt, 0) - coalesce(paid.amt, 0))"
 _DUE = "(r.amount + r.tax - coalesce(canc.amt, 0))"
 
 _AGG_CTE = f"""
-WITH paid AS (SELECT row_id, sum(amount) AS amt FROM installment_payment_lines GROUP BY row_id),
+WITH paid AS (SELECT row_id, sum(amount) AS amt FROM installment_line_events GROUP BY row_id),
 canc AS (SELECT row_id, sum(amount) AS amt FROM installment_return_allocations GROUP BY row_id),
 back AS (SELECT contract_id, sum(principal) AS principal
          FROM installment_return_adjustments GROUP BY contract_id),
@@ -250,6 +389,7 @@ SELECT id, number, cname, cmobile, next_tag, overdue_amt, today_amt, kind, paid_
        k_week_count, k_week_amount, k_active_count, k_active_amount
 FROM shaped
 WHERE :fk = 'all' OR (:fk = 'week' AND week_amt > 0)
+      OR (:fk = 'today' AND today_amt > 0)
       OR (:fk = 'reminders' AND id IN (SELECT value FROM json_each(:reminder_ids)))
       OR :fk = (CASE WHEN kind = 'returned' THEN 'done' ELSE kind END)
 ORDER BY id DESC LIMIT :limit OFFSET :offset
@@ -289,6 +429,12 @@ def invoices_without_contract(con: sqlite3.Connection) -> list[tuple]:
         "AND NOT EXISTS (SELECT 1 FROM installment_contracts c WHERE c.sale_id = s.id) "
         "AND NOT EXISTS (SELECT 1 FROM sale_returns r WHERE r.sale_id = s.id) "
         "ORDER BY s.id DESC").fetchall()
+
+
+def buyer_national_id(con: sqlite3.Connection, sale_id: int) -> str:
+    row = con.execute("SELECT cu.national_id FROM sales s JOIN customers cu ON cu.id=s.customer_id "
+                      "WHERE s.id=?", (sale_id,)).fetchone()
+    return (row[0] or "") if row else ""
 
 
 def invoice_for_contract(con: sqlite3.Connection, sale_id: int) -> tuple:

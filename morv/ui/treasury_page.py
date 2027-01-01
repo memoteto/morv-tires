@@ -3,16 +3,18 @@ from PySide6.QtWidgets import QDialog, QGridLayout, QLabel, QPushButton, QWidget
 
 from morv.core.money import fmt
 from morv.core.text import ltr
-from morv.infra import cash_closing, safe_count, treasury, treasury_view
+from morv.infra import cash_closing, expense_reclassification, internal_documents, reports, safe_count, shared_documents, treasury, treasury_view
+from morv.ui.expense_reclassification_dialog import ExpenseReclassifyDialog, ExpenseReclassifyReverseDialog
 from morv.ui.listpage import ListPage
 from morv.ui.notifications import notify
 from morv.ui.reconciliation_dialogs import ReconciliationDialog
 from morv.ui.treasury_dialogs import CloseDialog, MovementDialog, ReverseDialog, SafeCountDialog
-from morv.ui.widgets import danger_button, kpi_tile, muted
+from morv.ui.widgets import danger_button, info as show_info, kpi_tile, muted
 
 ACCOUNT_NAMES = {"1110": "الصندوق", "1130": "الخزنة", "1210": "بنك التحويلات", "1220": "بنك البطاقات", "1230": "المحافظ الإلكترونية"}
-SOURCE_LABELS = {"sale": "فاتورة بيع", "sale_return": "مرتجع بيع", "purchase_invoice": "فاتورة شراء",
-                 "installment_payment": "تحصيل قسط", "customer_receipt": "سند قبض عميل", "installment_contract": "عقد تقسيط",
+SOURCE_LABELS = {**reports.SOURCE_TEXT, "sale": "فاتورة بيع", "sale_return": "مرتجع بيع", "purchase_invoice": "فاتورة شراء",
+                 "installment_payment": "تحصيل قسط", "installment_payment_reversal": "عكس تحصيل قسط",
+                 "old_goods_sale_reversal": "عكس بيع قديم", "customer_receipt": "سند قبض عميل", "installment_contract": "عقد تقسيط",
                  "treasury_movement": "حركة خزينة", "cash_closing": "فرق إقفال الصندوق", "safe_count": "فرق جرد الخزنة",
                  "personal_funding": "مستحقات مسؤول"}
 
@@ -26,6 +28,7 @@ class _RowsWithBalances(list):
 
 
 class TreasuryPage(ListPage):
+    cache_column_widths = True
     title = "الخزينة وحركة الأموال"
     add_label = "حركة جديدة"
     search_placeholder = "البيان أو التاريخ (F2)"
@@ -83,7 +86,8 @@ class TreasuryPage(ListPage):
             self._balance_values[key] = value
             grid.addWidget(box, 0, i)
         if self.session.can("treasury.close"):
-            self.close_note = muted("")
+            # Two Arabic lines from the start: a note that grows late squeezes the tiles above it
+            self.close_note = muted("لم يُقفل الصندوق بعد\nلم تُجرد الخزنة بعد")
             grid.addWidget(self.close_note, 1, 0, 1, len(tiles))
         return grid_host
 
@@ -140,8 +144,11 @@ class TreasuryPage(ListPage):
             self.reload(self.current_id)
             notify(self, "تم تسجيل إجراء جرد الخزنة بنجاح")
 
-    def reconcile_banks(self) -> None:
-        if ReconciliationDialog(self.session, self).exec() == QDialog.DialogCode.Accepted:
+    def reconcile_banks(self, *, review_through=None) -> None:
+        if not self.session.can("treasury.close"):
+            return
+        kwargs = {"review_through": review_through} if review_through else {}
+        if ReconciliationDialog(self.session, self, **kwargs).exec() == QDialog.DialogCode.Accepted:
             notify(self, "تم تسجيل إجراء المطابقة بنجاح")
 
     def close_day(self) -> None:
@@ -169,7 +176,7 @@ class TreasuryPage(ListPage):
         if self.close_note is not None:
             last = rows.closing
             text = f"آخر إقفال {ltr(last[2])} · {ltr(last[3])}" if last else "لم يُقفل الصندوق بعد"
-            text += f" · {rows.unclosed} يوم بلا إقفال" if rows.unclosed else ""
+            text += f" · أيام بلا إقفال: {ltr(str(rows.unclosed))}" if rows.unclosed else ""
             safe = f"آخر جرد للخزنة {ltr(rows.safe[2])}" if rows.safe else "لم تُجرد الخزنة بعد"
             self.close_note.setText(text + "\n" + safe)
 
@@ -207,10 +214,95 @@ class TreasuryPage(ListPage):
             ["الحساب", "مدين", "دائن"],
             [(f"{ltr(code)} {name}", ltr(fmt(debit)) if debit else "—", ltr(fmt(credit)) if credit else "—")
              for code, name, debit, credit in entry.lines])
-        if info and info[1] != "reversal" and info[4] is None and self.can_edit():
+        if (info and info[1] == "supplier_payment" and info[4] is None
+                and self.session.can_read("treasury.manage")):
+            # A treasury row is a journal line. Only the source movement identifies its voucher.
+            self.record_feature_action("treasury.supplier_payment.document", "سند سداد المورد",
+                                       lambda: self._open_supplier_payment(row_id, entry.source_id), "fa6-eye")
+        elif info and self.session.can_read("treasury.view"):
+            self.record_feature_action("treasury.internal_voucher.document", "مستند الحركة",
+                                       lambda: self._open_internal_voucher(row_id, entry.source_id), "fa6-eye")
+        offer = self._reclassification_section(entry.source_id) if info and info[1] == "expense" else None
+        if offer == "reverse":
+            self.record_feature_action("treasury.expense.reclassify.reverse", "عكس إعادة التصنيف",
+                                       lambda: self._reclassify(entry.source_id, row_id, True), "fa6-clock-rotate-left")
+        elif offer == "reclassify":
+            self.record_feature_action("treasury.expense.reclassify", "إعادة تصنيف المصروف",
+                                       lambda: self._reclassify(entry.source_id, row_id, False), "fa6-pen")
+        moved = bool(info) and info[1] == "expense" and any(
+            h[2] == "reclassification" and not h[8] for h in expense_reclassification.history(self.session.con, entry.source_id))
+        if info and info[1] != "reversal" and info[4] is None and self.can_edit() and not moved:
             reverse = danger_button("عكس الحركة")
             reverse.clicked.connect(lambda: self._reverse(entry.source_id, row_id))
             self.actions(reverse)
+
+    def can_reclassify(self) -> bool:
+        from morv.infra import users
+        return (self.session.can("treasury.manage") and self.session.can(expense_reclassification.PERMISSION)
+                and users.is_active_manager(self.session.con, self.session.user))
+
+    def _reclassification_section(self, movement_id: int) -> str | None:
+        """Shows the history of an expense's reclassifications; returns the action to offer, if any."""
+        con = self.session.con
+        past = expense_reclassification.history(con, movement_id)
+        if past:
+            self.summary_section("إعادة تصنيف المصروف", "alert")
+            if any(h[2] == "reclassification" and not h[8] for h in past):
+                self.summary_details([("عكس الحركة الأصلية", "غير متاح قبل عكس إعادة التصنيف الفعّالة")])
+            names = dict(treasury_view.account_names(con, [c for h in past for c in (h[3], h[4])]))
+            self.summary_table(
+                ["المستند", "من", "إلى", "التاريخ", "الحالة"],
+                [(ltr(h[1]), f"{ltr(h[3])} {names.get(h[3], '')}", f"{ltr(h[4])} {names.get(h[4], '')}", ltr(h[6]),
+                  "عكس" if h[2] == "reversal" else ("معكوس" if h[8] else "فعّال")) for h in past])
+        if not self.can_reclassify():
+            return None
+        if any(h[2] == "reclassification" and not h[8] for h in past):
+            return "reverse"
+        return "reclassify" if expense_reclassification.refusal(con, movement_id) is None else None
+
+    def _reclassify(self, movement_id: int, row_id: int, reverse: bool) -> None:
+        dialog = (ExpenseReclassifyReverseDialog if reverse else ExpenseReclassifyDialog)(self.session, movement_id, self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.reload(row_id)
+            notify(self, "تم عكس إعادة تصنيف المصروف" if reverse else "تمت إعادة تصنيف المصروف بنجاح")
+
+    def _open_internal_voucher(self, row_id, movement_id):
+        from morv.infra import shop
+        from morv.infra.db.connection import read_snapshot
+        from morv.ui import print_doc, printing
+
+        def load():
+            with read_snapshot(self.session.con):
+                if self.current_id != row_id or not self.session.can_read("treasury.view"):
+                    raise ValueError("تغير اختيار الحركة أو صلاحية عرض المستند")
+                entry = treasury_view.get_entry(self.session.con, row_id)
+                if entry.source_type != "treasury_movement" or entry.source_id != movement_id:
+                    raise ValueError("تغير مصدر الحركة")
+                table = internal_documents.treasury_voucher(self.session.con, self.session.user, movement_id)
+                return table, print_doc.a4_identity(shop.load(self.session.con))
+
+        from morv.infra.email_documents import Ref
+
+        printing.open_reviewed_document(self, self.session, load, email_ref=Ref("treasury_internal", movement_id))
+
+    def _open_supplier_payment(self, row_id, movement_id):
+        from morv.infra.db.connection import DatabaseFailure, read_snapshot
+        from morv.ui.purchase_return_dialogs import open_supplier_payment_document
+
+        try:
+            if (self.current_id != row_id or not self.session.can_read("treasury.view")
+                    or not self.session.can_read("treasury.manage")):
+                raise ValueError("تغير اختيار الحركة أو صلاحية عرض السند")
+            with read_snapshot(self.session.con):
+                entry = treasury_view.get_entry(self.session.con, row_id)
+                if entry.source_type != "treasury_movement" or entry.source_id != movement_id:
+                    raise ValueError("تغير مصدر الحركة")
+                supplier_id, _, _ = shared_documents.resolve(self.session.con, "supplier_payment", movement_id)
+        except (ValueError, LookupError, DatabaseFailure) as error:
+            show_info(self, "سند سداد المورد", str(error), error=True)
+            return
+        open_supplier_payment_document(self, self.session, supplier_id, "supplier_payment", movement_id,
+                                       payments_only=True)
 
     def _reverse(self, movement_id: int, row_id: int) -> None:
         if ReverseDialog(self.session, movement_id, self).exec() == QDialog.DialogCode.Accepted:

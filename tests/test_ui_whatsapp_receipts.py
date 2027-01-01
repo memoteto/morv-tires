@@ -34,18 +34,23 @@ class ReceiptUiTest(unittest.TestCase):
         dlg.show()
         self.assertTrue(wait_until(lambda: dlg.model.rowCount() == 1))
         self.assertIsNone(dlg.selected_record())
-        self.assertIsNone(dlg.wa_btn)
+        self.assertIsNone(dlg.document_button)
         dlg.view.selectionModel().select(dlg.proxy.index(0, 0),
             QItemSelectionModel.SelectionFlag.ClearAndSelect | QItemSelectionModel.SelectionFlag.Rows)
-        self.assertIsNotNone(dlg.wa_btn)
-        self.assertTrue(dlg.wa_btn.isEnabled())
-        with patch("morv.ui.whatsapp_documents.open_receipt_whatsapp") as opened:
-            dlg.wa_btn.click()
-            opened.assert_called_once_with(dlg, self.session, "customer_receipt", f.doc.id, f.f.cust)
+        self.assertIsNotNone(dlg.document_button)
+        self.assertTrue(dlg.document_button.isEnabled())
+        with patch("morv.ui.printing.PrintPreview") as preview, patch(
+                "morv.ui.whatsapp_documents.open_receipt_whatsapp") as opened:
+            dlg.document_button.click()
+            self.assertEqual(preview.call_args.args[2].number, f.doc.number)
+            entries = preview.return_value.add_document_menu.call_args.args[2]
+            next(callback for label, callback, _enabled, _icon in entries if label == "واتساب")()
+            opened.assert_called_once_with(preview.return_value, self.session, "customer_receipt",
+                                           f.doc.id, f.f.cust)
         dlg.search.setText("no-match")
         dlg.apply_search()
-        self.assertTrue(dlg.wa_btn.isHidden())
-        self.assertFalse(dlg.wa_btn.isEnabled())
+        self.assertTrue(dlg.document_button.isHidden())
+        self.assertFalse(dlg.document_button.isEnabled())
 
     def test_preview_and_pdf_read_only_then_explicit_audit_only_handoff(self):
         from morv.ui.whatsapp_documents import ReceiptWhatsAppPreview
@@ -122,7 +127,7 @@ class InstallmentReceiptUiTest(unittest.TestCase):
             "INSERT INTO items(kind,code,name,name_norm,price_retail,price_wholesale,price_super) "
             "VALUES('service','AUDIT-WA','Test','test',10000,10000,10000)")
         party = _party(self.session, "customer", "Reminder fixture", "01099997777", "01199997777")
-        contract = _audit_contract(con, by, party, "audit-wa-reminder", reminders=True)
+        contract = _audit_contract(con, by, party, "audit-wa-reminder")
         before = installment_view.collection_view(con, contract)
         offset = (date.today() - date.fromisoformat(before.rows[0].due_date)).days
         config = whatsapp.load(con)
@@ -147,11 +152,10 @@ class InstallmentReceiptUiTest(unittest.TestCase):
         self.assertEqual((before.rows[0].remaining, after.rows[0].remaining), (8625, 0))
         self.assertEqual(whatsapp_reminders.reminder_count(con, by), 0)
 
-    def test_contract_action_opens_actual_receipts_and_rechecks_current_access(self):
+    def test_contract_history_is_independent_of_communication_and_rechecks_access(self):
         from dataclasses import replace
-
         from PySide6.QtCore import Qt
-        from PySide6.QtWidgets import QDialog, QPushButton
+        from PySide6.QtWidgets import QDialog
         from morv.infra import users, whatsapp, whatsapp_consents
         from morv.ui.installments_page import InstallmentsPage
         from morv.ui.session import Session
@@ -168,88 +172,176 @@ class InstallmentReceiptUiTest(unittest.TestCase):
         page.show()
         listing = page.list_page
 
-        def actions():
-            return {b.text(): b for _, buttons in listing._action_groups for b in buttons}
+        from tools.record_action_checks import invoke_record_action, record_actions, record_buttons
 
-        def visible_labels():
-            return {b.text() for b in listing.preview_footer.findChildren(QPushButton)
-                    if b.isVisibleTo(listing.preview_footer) and b.isVisible()}
-
-        def receipt_action(contract_id, expected):
+        def action_for(contract_id):
             listing.show_preview_id(contract_id)
-            labels = {"تحصيل قسط", "كشف حساب العقد"}
-            if expected:
-                labels.add("إيصالات التحصيل")
-            self.assertEqual(set(actions()), labels)
-            statement = actions()["كشف حساب العقد"]
-            self.assertTrue(statement.isHidden())
-            self.assertFalse(statement.isEnabled())
-            expected_visible = labels - {"كشف حساب العقد"}
-            self.assertTrue(wait_until(lambda: visible_labels() == expected_visible),
-                            f"Expected visible actions {expected_visible}; got {visible_labels()}")
-            self.assertEqual(visible_labels(), expected_visible)
-            self.assertTrue(actions()["تحصيل قسط"].isEnabled())
-            print(f"WA13 contract actions: expected_receipt={expected}; registered={sorted(labels)}; "
-                  f"visible={sorted(visible_labels())}; statement_hidden={statement.isHidden()}; "
-                  f"statement_enabled={statement.isEnabled()}", flush=True)
-            if expected:
-                button = actions()["إيصالات التحصيل"]
-                self.assertTrue(button.isEnabled())
-                self.assertTrue(button.property("spacedIcon"))
-                self.assertIs(button.parentWidget(), actions()["كشف حساب العقد"].parentWidget())
-                return button
+            actions = record_actions(listing)
+            self.assertEqual([b.text() for b in record_buttons(listing)], ["تحصيل قسط", "المزيد"])
+            self.assertEqual(set(actions), {"تحصيل قسط", "كشف حساب العقد", "مستندات العقد"})
+            self.assertTrue(actions["كشف حساب العقد"].isEnabled())
+            self.assertTrue(actions["مستندات العقد"].isEnabled())
+            return actions["كشف حساب العقد"]
 
-        button = receipt_action(f.contract, True)
+        def inspect(expected_ids, whatsapp_allowed):
+            def run(dialog):
+                self.assertIs(dialog.session, session)
+                dialog.show()
+                self.assertTrue(wait_until(lambda: dialog._data is not None))
+                self.assertEqual(dialog.tabs.currentIndex(), 0)
+                self.assertTrue(dialog.statement_view.isVisible())
+                self.assertTrue(dialog.print_button.isEnabled())
+                self.assertTrue(dialog.download_button.isEnabled())
+                from morv.ui import theme
+                for i, row in enumerate(dialog.statement_model.rows):
+                    key = {"ok": "success", "danger": "danger", "warn": "warn"}.get(row.tone)
+                    if key:
+                        index = dialog.statement_model.index(i, 5)
+                        brush = dialog.statement_model.data(index, Qt.ItemDataRole.ForegroundRole)
+                        self.assertEqual(brush.color().name(), theme.current_colors()[key].lower())
+                schedule = dialog.statement_model.rows
+                load, ref = dialog._statement_context()
+                statement, _branding = load()
+                self.assertEqual(ref.kind, "installment_schedule")
+                self.assertEqual(len([r for kind, r in statement.rows if kind == "line"]), len(schedule))
+                self.assertEqual(tuple(r[1] for kind, r in statement.rows if kind == "line"),
+                                 tuple(r.due_date for r in schedule))
+                with patch("morv.ui.printing.ReviewedReportActions.print_document", return_value=True) as printed:
+                    dialog.print_button.click()
+                    printed.assert_called_once()
+                preferred = dialog._preferred_height
+                dialog.tabs.setCurrentIndex(1)
+                self.assertTrue(wait_until(lambda: dialog._data is not None))
+                self.assertTrue(dialog.view.isVisible())
+                self.assertEqual([doc.id for doc in dialog.model.rows], expected_ids)
+                self.assertIsNone(dialog.selected())
+                self.assertTrue(dialog.print_button.isEnabled())
+                self.assertFalse(dialog.previous.isVisible())
+                self.assertFalse(dialog.next.isVisible())
+                self.assertIsNone(dialog.send_button)
+                self.assertGreaterEqual(dialog._preferred_height, preferred)
+                if expected_ids:
+                    from tests.whatsapp_history_checks import click_history_row
+                    click_history_row(dialog, 0)
+                    self.assertEqual(dialog.model.columnCount(), 4)
+                    self.assertIn(dialog.selected().at[11:], dialog.receipt_date(dialog.selected()))
+                    if dialog.selected().at[:10] == dialog.selected().day:
+                        self.assertNotIn("\n", dialog.receipt_date(dialog.selected()))
+                    self.assertEqual(sum(r.paid for r in schedule), sum(r.amount for r in dialog.model.rows))
+                    with patch("morv.ui.printing.PrintPreview") as preview:
+                        dialog.view.doubleClicked.emit(dialog.model.index(0, 0))
+                        self.assertEqual(preview.call_args.args[2].number, f.payment.number)
+                        entries = preview.return_value.add_document_menu.call_args.args[2]
+                        self.assertEqual(any(label == "واتساب" for label, *_rest in entries), whatsapp_allowed)
+                return QDialog.DialogCode.Rejected
+            return run
+
+        button = action_for(f.contract)
         before = tuple(con.iterdump())
-
-        def inspect_dialog(dialog):
-            self.assertIs(dialog.session, session)
-            self.assertEqual(dialog.contract_id, f.contract)
-            self.assertEqual([doc.id for doc in dialog.model.rows], [f.payment.id])
-            self.assertIsNone(dialog.selected())
-            self.assertFalse(dialog.preview_button.isEnabled())
-            return QDialog.DialogCode.Rejected
-
-        with patch.object(InstallmentReceiptsDialog, "exec", autospec=True, side_effect=inspect_dialog) as opened:
-            button.click()
+        with patch.object(InstallmentReceiptsDialog, "exec", autospec=True,
+                          side_effect=inspect([f.payment.id], True)) as opened:
+            invoke_record_action(button)
             opened.assert_called_once()
         self.assertEqual(tuple(con.iterdump()), before)
 
         other_customer = f.f.customer("22", False)
-        other_contract = f.f.contract(False, other_customer)
-        whatsapp_consents.grant(con, by, "customer", other_customer, "installment_receipt",
-                                "01100000022", confirmed=True, expected=None)
-        receipt_action(other_contract, False)
-        button = receipt_action(f.contract, True)
+        other_contract = f.f.contract(other_customer)
+        other = action_for(other_contract)
+        with patch.object(InstallmentReceiptsDialog, "exec", autospec=True,
+                          side_effect=inspect([], False)) as opened:
+            invoke_record_action(other)
+            opened.assert_called_once()
+
+        button = action_for(f.contract)
         users.set_permission(con, by, cashier.id, "whatsapp.communicate", False)
-        with patch("morv.ui.whatsapp_receipt_dialogs.InstallmentReceiptsDialog") as opened, \
-                patch("morv.ui.widgets.info") as notice:
-            button.click()
-            opened.assert_not_called()
-            notice.assert_called_once()
-        receipt_action(f.contract, False)
+        with patch.object(InstallmentReceiptsDialog, "exec", autospec=True,
+                          side_effect=inspect([f.payment.id], False)) as opened:
+            invoke_record_action(button)
+            opened.assert_called_once()
         users.set_permission(con, by, cashier.id, "whatsapp.communicate", True)
-        button = receipt_action(f.contract, True)
         config = whatsapp.load(con)
         disabled = replace(config, enabled=False)
         whatsapp.save(con, by, disabled, expected=config)
-        with patch("morv.ui.whatsapp_receipt_dialogs.InstallmentReceiptsDialog") as opened, \
-                patch("morv.ui.widgets.info") as notice:
-            button.click()
-            opened.assert_not_called()
-            notice.assert_called_once()
-        receipt_action(f.contract, False)
+        with patch.object(InstallmentReceiptsDialog, "exec", autospec=True,
+                          side_effect=inspect([f.payment.id], False)) as opened:
+            invoke_record_action(button)
+            opened.assert_called_once()
         whatsapp.save(con, by, config, expected=disabled)
-        button = receipt_action(f.contract, True)
         grant = whatsapp_consents.status(con, by, "customer", f.cid, "installment_receipt", "01100000011")
         whatsapp_consents.revoke(con, by, "customer", f.cid, "installment_receipt",
                                  "01100000011", expected=grant)
+        with patch.object(InstallmentReceiptsDialog, "exec", autospec=True,
+                          side_effect=inspect([f.payment.id], False)) as opened:
+            invoke_record_action(button)
+            opened.assert_called_once()
+        users.set_permission(con, by, cashier.id, "installments.manage", False)
         with patch("morv.ui.whatsapp_receipt_dialogs.InstallmentReceiptsDialog") as opened, \
                 patch("morv.ui.widgets.info") as notice:
-            button.click()
+            invoke_record_action(button)
             opened.assert_not_called()
             notice.assert_called_once()
-        receipt_action(f.contract, False)
+
+    def test_contract_paging_and_date_order_with_shared_nonshrinking_footer(self):
+        from dataclasses import replace
+        from morv.infra import installment_view
+        from morv.ui.document_table import PagedDocumentTableDialog
+        from morv.ui.whatsapp_receipt_dialogs import InstallmentReceiptsDialog
+        from tests.whatsapp_history_checks import click_history_row
+
+        f = self.f
+        receipt = installment_view.payment_receipt(f.con, f.admin, f.payment.id)
+        records = tuple(replace(receipt, id=i, number=f"TEST-{i}") for i in range(1, 102))
+
+        def fetch(*_args, offset=0, limit=100, oldest=False, **_kwargs):
+            ordered = records if oldest else records[::-1]
+            return ordered[offset:offset + limit]
+
+        dlg = own_widget(self, InstallmentReceiptsDialog(self.session, f.contract))
+        dlg.show()
+        self.assertTrue(wait_until(lambda: dlg._data is not None))
+        initial_height = dlg._preferred_height
+        with patch.object(installment_view, "payment_receipts", side_effect=fetch) as reader:
+            dlg.tabs.setCurrentIndex(1)
+            self.assertTrue(wait_until(lambda: dlg._data is not None))
+            self.assertIs(type(dlg).selected, PagedDocumentTableDialog.selected)
+            self.assertIs(type(dlg).move_page, PagedDocumentTableDialog.move_page)
+            self.assertEqual([r.id for r in dlg.model.rows], list(range(101, 1, -1)))
+            self.assertEqual(dlg.count.text(), "النتائج 1 — 100")
+            self.assertTrue(dlg.next.isEnabled())
+            self.assertFalse(dlg.previous.isEnabled())
+            self.assertIsNone(dlg.selected())
+            click_history_row(dlg, 0)
+            self.assertEqual(dlg.selected().id, 101)
+            dlg.next.click()
+            self.assertEqual(dlg.offset, 100)
+            self.assertEqual(reader.call_args.kwargs["offset"], 100)
+            self.assertEqual([r.id for r in dlg.model.rows], [1])
+            self.assertEqual(dlg.count.text(), "النتائج 101 — 101")
+            self.assertIsNone(dlg.selected())
+            self.assertFalse(dlg.next.isEnabled())
+            self.assertTrue(dlg.previous.isEnabled())
+            dlg.previous.click()
+            self.assertEqual(dlg.offset, 0)
+            dlg.view.horizontalHeader().sectionClicked.emit(0)
+            self.assertEqual([r.id for r in dlg.model.rows], list(range(1, 101)))
+            self.assertEqual(dlg.offset, 0)
+            dlg.next.click()
+            self.assertEqual([r.id for r in dlg.model.rows], [101])
+            reader.side_effect = installment_view.ReceiptError("Read refused")
+            dlg.reload()
+            self.assertEqual(dlg.model.rowCount(), 0)
+            self.assertIn("Read refused", dlg.notice.text())
+            self.assertIsNone(dlg.selected())
+            self.assertFalse(dlg.print_button.isEnabled())
+            self.assertFalse(dlg.download_button.isEnabled())
+            self.assertFalse(dlg.next.isEnabled())
+            self.assertFalse(dlg.previous.isEnabled())
+        dlg.tabs.setCurrentIndex(0)
+        self.assertTrue(wait_until(lambda: dlg._data is not None))
+        self.assertGreaterEqual(dlg._preferred_height, initial_height)
+        previous = tuple(r.no for r in dlg.statement_model.rows)
+        dlg.statement_view.horizontalHeader().sectionClicked.emit(1)
+        self.assertEqual(tuple(r.no for r in dlg.statement_model.rows), previous[::-1])
 
     def test_real_rtl_click_selects_payment_and_pdf_has_exact_allocations(self):
         from PySide6.QtCore import Qt
@@ -263,19 +355,23 @@ class InstallmentReceiptUiTest(unittest.TestCase):
         dlg = own_widget(self, InstallmentReceiptsDialog(self.session, f.contract))
         dlg.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         dlg.show()
-        self.assertTrue(wait_until(dlg.view.isVisible))
+        dlg.tabs.setCurrentIndex(1)
+        self.assertTrue(wait_until(lambda: dlg.view.isVisible() and dlg._data is not None))
         dlg.view.columns.reflow()
         self.assertIsNone(dlg.selected())
-        self.assertFalse(dlg.preview_button.isEnabled())
+        self.assertTrue(dlg.print_button.isEnabled())
         index = dlg.model.index(0, 0)
         point = dlg.view.visualRect(index).center()
         self.assertEqual(dlg.view.indexAt(point), index)
         QTest.mouseClick(dlg.view.viewport(), Qt.MouseButton.LeftButton, pos=point)
-        self.assertTrue(dlg.preview_button.isEnabled())
+        self.assertTrue(dlg.print_button.isEnabled())
         self.assertEqual(dlg.selected().id, f.payment.id)
-        with patch("morv.ui.whatsapp_receipt_dialogs.open_receipt_whatsapp") as opened:
-            dlg.preview_button.click()
-            opened.assert_called_once_with(dlg, self.session, "installment_receipt", f.payment.id, f.cid)
+        with patch("morv.ui.printing.PrintPreview") as local, patch(
+                "morv.ui.whatsapp_documents.open_receipt_whatsapp") as opened:
+            QTest.mouseDClick(dlg.view.viewport(), Qt.MouseButton.LeftButton, pos=point)
+            entries = local.return_value.add_document_menu.call_args.args[2]
+            next(callback for label, callback, _enabled, _icon in entries if label == "واتساب")()
+            opened.assert_called_once_with(local.return_value, self.session, "installment_receipt", f.payment.id, f.cid)
         preview = own_widget(self, ReceiptWhatsAppPreview(
             self.session, "installment_receipt", f.payment.id, f.cid))
         preview.phone.setCurrentIndex(1)

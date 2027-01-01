@@ -15,6 +15,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from morv import APP_ID
 from morv.core.security import normalize_recovery_key
+from morv.infra import private_files
 
 MAGIC = b"MORVBK1\n"
 EXT = ".mtb"
@@ -167,7 +168,7 @@ def seal(plain_path, out_path, dek: bytes, ring: dict, meta: dict | None = None)
     hdr = json.dumps(header, ensure_ascii=False, sort_keys=True).encode("utf-8")
     part = part_path(out)
     try:
-        with open(src, "rb") as fin, open(part, "wb") as f:
+        with open(src, "rb") as fin, private_files.open_output(part) as f:
             f.write(MAGIC)
             f.write(struct.pack(">I", len(hdr)))
             f.write(hdr)
@@ -279,7 +280,7 @@ def open_vault(vault_path, out_plain_path, *, dek: bytes | None = None, secret: 
                 if secret is None:
                     raise VaultError("مطلوب كلمة المرور أو مفتاح الاسترداد")
                 dek = unlock(header["keyring"], secret)
-            with open(part, "wb") as g:
+            with private_files.open_output(part) as g:
                 _open_body(f, header, hdr, dek, g.write)
                 g.flush()
                 os.fsync(g.fileno())

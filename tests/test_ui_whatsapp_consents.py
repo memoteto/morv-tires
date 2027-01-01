@@ -15,8 +15,8 @@ class WhatsAppConsentCardTest(unittest.TestCase):
         return whatsapp_consents.card_state(self.con, self.session.user, kind, identity)
 
     def quick(self, kind, mobile, session=None):
-        from morv.ui.pos_page import QuickCustomerDialog
-        from morv.ui.purchases_page import _NewSupplierDialog
+        from morv.ui.party_search import QuickCustomerDialog
+        from morv.ui.party_search import _NewSupplierDialog
 
         session = session or self.session
         dlg = (QuickCustomerDialog(session, mobile) if kind == "customer"
@@ -26,7 +26,7 @@ class WhatsAppConsentCardTest(unittest.TestCase):
         return dlg
 
     def test_quick_creation_requires_explicit_number_bound_consent(self):
-        for kind, count in (("customer", 7), ("supplier", 4)):
+        for kind, count in (("customer", 16), ("supplier", 11)):
             with self.subTest(kind=kind):
                 dlg = self.quick(kind, "01000000011")
                 self.assertFalse(dlg.wa.isChecked())
@@ -48,7 +48,9 @@ class WhatsAppConsentCardTest(unittest.TestCase):
                 self.assertEqual({phone for _, phone, _ in state.grants}, {"+201000000022"})
                 if kind == "supplier":
                     self.assertEqual({purpose for _, _, purpose in state.grants},
-                                     {"supplier_statement", "supplier_rfq", "purchase_return", "purchase_request"})
+                                     {"supplier_statement", "supplier_rfq", "purchase_return", "purchase_request",
+                                      "supplier_offer", "supplier_award", "supplier_payment", "supplier_operations",
+                                      "purchase_invoice", "supplier_direct", "supplier_opening_balance"})
 
                 dlg = self.quick(kind, "01000000033")
                 dlg.wa.click()
@@ -96,8 +98,8 @@ class WhatsAppConsentCardTest(unittest.TestCase):
         from morv.ui.suppliers_page import SupplierDialog
 
         for cls, kind, alternate, count in (
-                (CustomerDialog, "customer", "mobile2", 14),
-                (SupplierDialog, "supplier", "phone2", 8)):
+                (CustomerDialog, "customer", "mobile2", 32),
+                (SupplierDialog, "supplier", "phone2", 22)):
             with self.subTest(kind=kind):
                 dlg = own_widget(self, cls(self.session, None))
                 dlg.show()

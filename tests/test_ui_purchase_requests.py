@@ -55,7 +55,7 @@ class PurchaseRequestUiTest(NrvBase):
 
     def test_saved_request_preview_uses_registered_actions(self):
         from morv.ui.purchases_page import PurchasesPage
-        from PySide6.QtWidgets import QPushButton
+        from tools.record_action_checks import record_actions, record_buttons
 
         rid = requests.save(self.con, self.admin, request_key="preview-request", day=date.today().isoformat(),
                             lines=((self.tire, 4),))
@@ -64,9 +64,31 @@ class PurchaseRequestUiTest(NrvBase):
         self.assertEqual(page.tabs.tabText(1), "طلبات الشراء")
         page.requests_page.reload(keep_id=rid)
         page.requests_page.show_preview_id(rid)
-        buttons = {button.text() for button in page.requests_page.preview_footer.findChildren(QPushButton)}
-        for caption in ("تعديل", "طباعة", "واتساب", "البريد", "تحميل"):
-            self.assertIn(caption, buttons)
+        buttons = record_buttons(page.requests_page)
+        self.assertEqual([b.text() for b in buttons], ["تعديل", "معاينة الطلب"])
+        self.assertEqual(buttons[0].objectName(), "primary")
+        actions = record_actions(page.requests_page)
+        self.assertEqual(set(actions), {"تعديل", "معاينة الطلب"})
+        for action in actions.values():
+            self.assertFalse(action.icon().isNull(), action.text())
+
+        from unittest.mock import patch
+        from PySide6.QtWidgets import QPushButton
+        from morv.ui.purchase_request_documents import RequestPrintPreview
+        saved = requests.get(self.con, self.admin, rid)
+        with patch("morv.ui.purchase_request_documents.RequestPrintPreview.exec") as execute:
+            actions["معاينة الطلب"].click()
+            execute.assert_called_once()
+        preview = own_widget(self, RequestPrintPreview(self.session, saved))
+        groups = {b.text(): b.menu() for b in preview.footer.findChildren(QPushButton) if b.menu()}
+        self.assertEqual(set(groups), {"تحميل", "إرسال"})
+        self.assertEqual([a.text() for a in groups["تحميل"].actions()], ["PDF", "Excel", "صورة PNG"])
+        self.assertEqual([a.text() for a in groups["إرسال"].actions()], ["واتساب", "البريد"])
+        self.assertTrue(all(not a.icon().isNull() for menu in groups.values() for a in menu.actions()))
+        with patch("morv.ui.purchase_request_documents.download") as download:
+            groups["تحميل"].actions()[1].trigger()
+            download.assert_called_once_with(preview, self.session, saved, "xlsx")
+        self.assertTrue(preview.print_btn.isEnabled())
 
     def test_header_selection_manual_removal_and_folded_notes(self):
         from PySide6.QtCore import Qt
@@ -120,6 +142,25 @@ class PurchaseRequestUiTest(NrvBase):
         dialog.notes_toggle.click()
         self.assertTrue(dialog.notes.isHidden())
         self.assertEqual(dialog.notes.text(), "ملاحظات تجريبية")
+
+    def test_enter_in_the_dialog_never_presses_the_add_notes_button(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from morv.ui.purchase_request_dialog import PurchaseRequestDialog
+        from tools.ui_audit import _settle
+
+        dialog = own_widget(self, PurchaseRequestDialog(self.session))
+        dialog.show()
+        _settle(self.app)
+        self.assertFalse(dialog.notes_toggle.autoDefault())
+        dialog.search.setFocus()
+        QTest.keyClick(dialog.search, Qt.Key.Key_Return)
+        _settle(self.app)
+        self.assertFalse(dialog.notes_toggle.isChecked())
+        self.assertTrue(dialog.notes.isHidden())
+        dialog.notes_toggle.setFocus()
+        QTest.keyClick(dialog.notes_toggle, Qt.Key.Key_Return)      # an explicit choice of the button still works
+        self.assertTrue(dialog.notes_toggle.isChecked())
 
     def test_edit_keeps_original_date_and_existing_notes(self):
         from datetime import timedelta

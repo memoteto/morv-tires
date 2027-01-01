@@ -87,6 +87,7 @@ def create_user(con, by: User | None, username: str, display_name: str, password
     with transaction(con):
         if not (by is None and con.execute("SELECT 1 FROM users").fetchone() is None):
             require(con, by, "users.manage")
+            _guard_manager_scope(con, by, None, role)
         uid = insert_user(con, by, u, display_name.strip(), role, pw_hash, must_change_pw)
     return get_user(con, uid)
 
@@ -130,6 +131,37 @@ def _active_managers(con, excluding: int | None = None) -> int:
                        (excluding,)).fetchone()[0]
 
 
+def _guard_permission_grant(con, by: User, perm: str, limit_value: int | None = None) -> None:
+    """Use the same delegation rule for direct grants and role templates."""
+    if is_active_manager(con, by):
+        return
+    held = permission_limit(con, by, perm) or 0
+    if not has_permission(con, by, perm) or perm == "users.manage" or (limit_value or 0) > held:
+        raise AuthError("لا يمكن منح صلاحية لا تملكها أو منح إدارة المستخدمين")
+
+
+def _guard_manager_scope(con, by: User, target: User | None = None, new_role: str | None = None) -> None:
+    """Protect managers and check every grant in a new role before any write."""
+    if is_active_manager(con, by):
+        return
+    if new_role == "manager" or (target is not None and target.is_manager):
+        raise AuthError("إدارة حسابات المديرين تتطلب مديرًا")
+    if new_role is not None:
+        for perm in security.role_permissions(new_role):
+            _guard_permission_grant(con, by, perm)
+
+
+def _guard_password_reset(con, by: User, target: User) -> None:
+    """Refuse a reset for a user whose saved rights or caps exceed the acting delegate's own."""
+    if is_active_manager(con, by):
+        return
+    for perm in configured_permissions(con, target):
+        try:
+            _guard_permission_grant(con, by, perm, configured_permission_limit(con, target, perm))
+        except AuthError as error:
+            raise AuthError("لا يمكن تعيين كلمة مرور لمستخدم صلاحياته أعلى من صلاحياتك") from error
+
+
 def set_active(con, by: User, user_id: int, active: bool) -> None:
     with transaction(con):
         require(con, by, "users.manage", AuthError)
@@ -139,6 +171,7 @@ def set_active(con, by: User, user_id: int, active: bool) -> None:
                 raise AuthError("لا يمكنك إيقاف حسابك الحالي")
             if target.is_manager and _active_managers(con, excluding=user_id) == 0:
                 raise AuthError("لا بد من مدير واحد نشط على الأقل")
+        _guard_manager_scope(con, by, target)
         con.execute("UPDATE users SET active=? WHERE id=?", (int(active), user_id))
         audit(con, by, "user.activate" if active else "user.deactivate", "user", user_id, target.username)
 
@@ -151,6 +184,7 @@ def set_role(con, by: User, user_id: int, role: str) -> None:
         target = get_user(con, user_id)
         if target.is_manager and role != "manager" and _active_managers(con, excluding=user_id) == 0:
             raise AuthError("لا بد من مدير واحد نشط على الأقل")
+        _guard_manager_scope(con, by, target, role)
         con.execute("UPDATE users SET role=? WHERE id=?", (role, user_id))
         _reset_permissions(con, user_id, role)
         audit(con, by, "user.role", "user", user_id, f"{target.username} → {security.ROLES[role]}")
@@ -161,21 +195,31 @@ def set_permission(con, by: User, user_id: int, perm: str, allowed: bool, limit_
         require(con, by, "users.manage", AuthError)
         if perm not in security.PERMISSIONS:
             raise AuthError("صلاحية غير معروفة")
+        _guard_manager_scope(con, by, get_user(con, user_id))
+        if allowed:
+            _guard_permission_grant(con, by, perm, limit_value)
+        old = con.execute("SELECT limit_value FROM user_permissions WHERE user_id=? AND perm=?",
+                          (user_id, perm)).fetchone()
         con.execute("INSERT INTO user_permissions (user_id, perm, allowed, limit_value) VALUES (?,?,?,?) "
                     "ON CONFLICT(user_id, perm) DO UPDATE SET allowed=excluded.allowed, limit_value=excluded.limit_value",
                     (user_id, perm, int(allowed), limit_value))
-        audit(con, by, "user.permission", "user", user_id, f"{perm}={'1' if allowed else '0'}")
+        detail = f"{perm}={'1' if allowed else '0'}"
+        before, after = (old[0] if old else 0) or 0, limit_value or 0
+        if before != after:   # a cap change keeps its old and new value in the same audit row
+            detail += f" · الحد {before} → {after}"
+        audit(con, by, "user.permission", "user", user_id, detail)
 
 
 def _permission_rows(con, user: User):
     return con.execute(
-        "SELECT u.role, u.active, p.perm FROM users u LEFT JOIN user_permissions p "
+        "SELECT u.role, u.active, p.perm, u.must_change_pw FROM users u LEFT JOIN user_permissions p "
         "ON p.user_id=u.id AND p.allowed=1 WHERE u.id=?", (user.id,)).fetchall()
 
 
 def _permissions(con, user: User, effective: bool) -> set:
     rows = _permission_rows(con, user)
-    if not rows or (effective and not rows[0][1]):
+    # A temporary password carries no permissions until the user has set their own
+    if not rows or (effective and (not rows[0][1] or rows[0][3])):
         return set()
     if rows[0][0] == "manager":
         return set(security.PERMISSIONS)
@@ -208,10 +252,10 @@ def require(con, by, perm: str, error=AuthError) -> None:
 
 def _permission_limit(con, user: User, perm: str, effective: bool) -> int | None:
     row = con.execute(
-        "SELECT u.role, u.active, p.limit_value FROM users u LEFT JOIN user_permissions p "
-        "ON p.user_id=u.id AND p.perm=? AND p.allowed=1 WHERE u.id=?",
-        (perm, user.id)).fetchone()
-    if not row or (effective and not row[1]):
+        "SELECT u.role, u.active, p.limit_value, u.must_change_pw FROM users u LEFT JOIN user_permissions p "
+        "ON p.user_id=u.id AND p.perm=? AND (p.allowed=1 OR ?=0) WHERE u.id=?",
+        (perm, int(effective), user.id)).fetchone()
+    if not row or (effective and (not row[1] or row[3])):
         return 0
     return None if row[0] == "manager" else (row[2] or 0)
 
@@ -222,7 +266,7 @@ def permission_limit(con, user: User, perm: str) -> int | None:
 
 
 def configured_permission_limit(con, user: User, perm: str) -> int | None:
-    """Display the saved cap even for an inactive account."""
+    """Display the saved cap even for an inactive account or a disabled right."""
     return _permission_limit(con, user, perm, effective=False)
 
 
@@ -234,6 +278,9 @@ def set_password(con, by: User, user_id: int, new_password: str, must_change: bo
     with transaction(con):
         if by is None or by.id != user_id:
             require(con, by, "users.manage")
+            target = get_user(con, user_id)
+            _guard_manager_scope(con, by, target)
+            _guard_password_reset(con, by, target)
         elif not get_user(con, by.id).active:
             raise AuthError("الحساب موقوف")
         con.execute("UPDATE users SET pw_hash=?, must_change_pw=?, failed_count=0, locked_until=NULL WHERE id=?",
@@ -254,6 +301,18 @@ def change_own_password(con, user: User, old_password: str, new_password: str) -
         set_password(con, user, user.id, new_password, must_change=False)
 
 
+_BAD_CREDENTIALS = "اسم المستخدم أو كلمة المرور غير صحيحة"
+_dummy_hash: str | None = None
+
+
+def _burn_verify_time(password: str) -> None:
+    """Spend the same hashing time as a real check so response time does not reveal unknown names."""
+    global _dummy_hash
+    if _dummy_hash is None:
+        _dummy_hash = security.hash_password("unused-account-padding-1")
+    security.verify_password(password or "", _dummy_hash)
+
+
 def login(con, username: str, password: str) -> User:
     with _license_maintenance(con, "login"):
         return _login(con, username, password)
@@ -264,8 +323,10 @@ def _login(con, username: str, password: str) -> User:
     r = con.execute("SELECT * FROM users WHERE username=?", ((username or "").strip(),)).fetchone()
     con.row_factory = None
     if not r or not r["active"]:
-        audit(con, None, "login.failed", "user", None, f"{username}: مستخدم غير موجود أو موقوف")
-        raise AuthError("اسم المستخدم أو كلمة المرور غير صحيحة")
+        _burn_verify_time(password)
+        # The typed name is not stored: it may be a password typed into the wrong field
+        audit(con, None, "login.failed", "user", None, "محاولة بمستخدم غير موجود أو موقوف")
+        raise AuthError(_BAD_CREDENTIALS)
     now = _now()
     if r["locked_until"] and datetime.strptime(r["locked_until"], _TS) > now:
         left = int((datetime.strptime(r["locked_until"], _TS) - now).total_seconds() // 60) + 1
@@ -281,7 +342,7 @@ def _login(con, username: str, password: str) -> User:
             audit(con, None, "login.failed", "user", r["id"], f"{r['username']}: كلمة مرور خطأ" + (" — قُفل الحساب" if locked else ""))
         if locked:
             raise AuthError(f"تم إيقاف الدخول {security.LOCK_MINUTES} دقائق بعد {security.MAX_LOGIN_FAILURES} محاولات خاطئة")
-        raise AuthError(f"كلمة المرور غير صحيحة. المحاولات المتبقية: {security.MAX_LOGIN_FAILURES - failed}")
+        raise AuthError(_BAD_CREDENTIALS)
     user = _row_user(r)
     with transaction(con):
         con.execute("UPDATE users SET failed_count=0, locked_until=NULL, last_login_at=? WHERE id=?",

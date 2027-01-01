@@ -3,6 +3,8 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+from morv.core.text import account_display_name
+
 PERIODS = (("month", "هذا الشهر"), ("last_month", "الشهر الماضي"), ("year", "هذه السنة"),
            ("last_year", "السنة الماضية"), ("all", "كل الفترات"))
 SUSPENSE_ACCOUNTS = ("2320", "2330")
@@ -64,12 +66,13 @@ def build(con: sqlite3.Connection, start: str, end: str) -> Statement:
     revenue_total = sum(line.amount for line in revenue)
     cost_total = sum(line.amount for line in cost)
     expense_total = sum(line.amount for line in expenses)
+    # Balances as of the period end, so a statement printed for a past period never changes later.
     suspense = tuple(Line(code, name, -balance) for code, name, balance in con.execute(
-        "SELECT a.code, a.name, coalesce(sum(l.debit) - sum(l.credit), 0) FROM accounts a "
-        "LEFT JOIN journal_lines l ON l.account_code = a.code "
-        "LEFT JOIN journal_entries e ON e.id = l.entry_id AND e.status = 'posted' "
+        "SELECT a.code, a.name, coalesce(sum(m.debit - m.credit), 0) FROM accounts a LEFT JOIN "
+        "(SELECT l.account_code, l.debit, l.credit FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id "
+        "WHERE e.status = 'posted' AND e.entry_date <= ?) m ON m.account_code = a.code "
         f"WHERE a.code IN ({','.join('?' * len(SUSPENSE_ACCOUNTS))}) GROUP BY a.code ORDER BY a.code",
-        SUSPENSE_ACCOUNTS) if balance)
+        (end, *SUSPENSE_ACCOUNTS)) if balance)
     return Statement(start, end, revenue, cost, expenses, revenue_total, cost_total, revenue_total - cost_total,
                      expense_total, revenue_total - cost_total - expense_total, suspense)
 
@@ -87,7 +90,7 @@ def table_rows(st: Statement) -> list[tuple]:
     add("total", "", "صافي الإيرادات", st.revenue_total)
     add("head", "", "تكلفة المبيعات")
     for line in st.cost_of_sales:
-        add("line", line.code, line.name, line.amount)
+        add("line", line.code, account_display_name(line.code, line.name), line.amount)
     add("total", "", "إجمالي تكلفة المبيعات", st.cost_total)
     add("total", "", "مجمل الربح", st.gross_profit)
     add("head", "", "المصروفات التشغيلية")

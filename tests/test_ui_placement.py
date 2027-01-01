@@ -130,6 +130,19 @@ class FeaturePlacementTest(unittest.TestCase):
         for feature, host in placement.FEATURE_HOST.items():
             placement.validate_list_action(feature, *host, placement.FEATURE_SLOT[feature])
 
+    def test_draft_header_actions_are_registered_for_their_own_form_only(self):
+        for feature, (module, page) in placement.FORM_ACTION_HOST.items():
+            placement.validate_form_action(feature, module, page)
+            tree = ast.parse((UI / f"{module}.py").read_text(encoding="utf-8"))
+            self.assertTrue(any(isinstance(n, ast.ClassDef) and n.name == page for n in tree.body))
+        with self.assertRaises(ValueError):
+            placement.validate_form_action("pos.draft.suspend", "purchases_page", "PurchaseForm")
+        with self.assertRaises(ValueError):
+            placement.validate_form_action("pos.draft.unknown", "pos_page", "PosPage")
+        source = (UI / "draft_ui.py").read_text(encoding="utf-8")
+        self.assertNotIn('QPushButton("تعليق', source)
+        self.assertNotIn('QPushButton("المسودات', source)
+
     def test_new_page_buttons_follow_the_central_action_path(self):
         allowed = Counter()
         for filename, scope, line, count in json.loads(LEGACY.read_text(encoding="utf-8")):
@@ -155,6 +168,23 @@ class FeaturePlacementTest(unittest.TestCase):
         self.assertEqual(sum(_new_local_buttons(duplicate, allowed).values()), 1)
         moved = ActionSites("purchases_page.py", source.replace("build_preview", "extra_actions"))
         self.assertEqual(sum(_new_local_buttons(moved, allowed).values()), 1)
+
+    def test_inherited_action_host_does_not_bypass_section_or_slot_checks(self):
+        report = type("ReportsPage", (), {"__module__": "morv.ui.reports_page"})
+        derived = type("DerivedReports", (report,), {})
+        host = placement.list_action_host(derived)
+        self.assertEqual(host, ("reports_page", "ReportsPage"))
+        placement.validate_list_action("report.document.print", *host, "page_actions")
+        with self.assertRaises(ValueError):
+            placement.validate_list_action("report.document.print", *host, "record_actions")
+        with self.assertRaises(ValueError):
+            placement.validate_list_action("purchase.rfq.prices", *host, "page_actions")
+        with self.assertRaises(ValueError):
+            placement.list_action_host(type("Unregistered", (), {}))
+        other = type("TreasuryPage", (derived,), {"__module__": "morv.ui.treasury_page"})
+        self.assertEqual(placement.list_action_host(other), ("treasury_page", "TreasuryPage"))
+        with self.assertRaises(ValueError):
+            placement.validate_list_action("report.document.print", *placement.list_action_host(other), "page_actions")
 
     def test_wrong_section_or_slot_fails_and_approved_location_passes(self):
         source = ('class PurchasesListPage:\n    def build_preview(self):\n'

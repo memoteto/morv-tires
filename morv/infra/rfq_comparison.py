@@ -46,15 +46,15 @@ def _arguments(selection, needs, matches):
     return selection, needs, matches
 
 
-def load(con, by, selection, needs=(), matches=(), *, source_needs=(), today=None, advisory=False):
+def load(con, by, selection, needs=(), matches=(), *, source_needs=(), today=None, advisory=False, only_item=None):
     selection, needs, matches = _arguments(selection, needs, matches)
     source_needs = tuple(source_needs)
     with read_snapshot(con):
         return _load(con, by, selection, needs, matches, today or date.today().isoformat(), source_needs,
-                     advisory=advisory)
+                     advisory=advisory, only_item=only_item)
 
 
-def _load(con, by, selection, needs, matches, today, source_needs=(), *, advisory=False):
+def _load(con, by, selection, needs, matches, today, source_needs=(), *, advisory=False, only_item=None):
     rfq._require(con, by, 'purchases.rfq.view')
     slots = ','.join('?' for _ in selection)
     headers = con.execute(
@@ -78,6 +78,8 @@ def _load(con, by, selection, needs, matches, today, source_needs=(), *, advisor
         f'(SELECT max(id) FROM supplier_availability_changes WHERE group_id=v.group_id) '
         f'FROM supplier_quote_lines l JOIN supplier_lot_availability v ON v.lot_id=l.lot_id '
         f'WHERE l.quote_revision_id IN ({slots}) ORDER BY l.quote_revision_id,l.line_no', revisions).fetchall()
+    if only_item is not None:      # a one-item comparison never sees, prices or links any other item
+        rows = [row for row in rows if json.loads(row[3])['id'] == only_item]
     catalog = {json.loads(row[3])['id']: json.loads(row[3]) for row in rows}
     items = rfq._items(con, tuple({n.item_id for n in needs})) if needs else catalog
     by_need = {n.request_line_id: n for n in needs}
@@ -134,15 +136,16 @@ def _load(con, by, selection, needs, matches, today, source_needs=(), *, advisor
                 target = None
             elif line.conformity != 'match':
                 raise RfqError('البديل أو المواصفات المتغيرة تحتاج ربطًا صريحًا وعرضًا مؤكد المطابقة')
-        free = max(0, min(ceiling-used, group_ceiling-group_used)) if verified and group_verified and revision not in blocked else 0
+        confirmed = line.quantity_known and bool(verified and group_verified)
+        free = max(0, min(ceiling-used, group_ceiling-group_used)) if confirmed and revision not in blocked else 0
         # Advisory pricing uses the recorded quote, not a promise of free supplier stock.
-        capacity = (group, max(0, group_ceiling-group_used))
+        capacity = (group, max(0, (group_ceiling or 0)-group_used))
         if advisory:
             free = line.available_qty
             capacity = (lid, line.available_qty)
         sources[lid] = dict(revision_id=revision, lot=lot, group=group, lot_token=lot_token, group_token=group_token,
                             used=used, group_used=group_used, item=json.loads(snapshot), line=line,
-                            available=free, verified=advisory or bool(verified and group_verified),
+                            available=free, verified=line.quantity_known and (advisory or confirmed),
                             blocked=not advisory and revision in blocked)
         if target is not None:
             grouped.setdefault(revision, []).append((lid, replace(line, request_line_id=target,

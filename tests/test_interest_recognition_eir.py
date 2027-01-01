@@ -25,7 +25,7 @@ class EirPostingTest(unittest.TestCase):
         self.cashier = users.create_user(self.con, self.manager, "eir_cashier", "كاشير", "Cash12345", "cashier")
         self.customer = self.con.execute(
             "INSERT INTO customers (name,name_norm,mobile,credit_limit) "
-            "VALUES ('عميل وهمي','عميل وهمي','01000000031',0) RETURNING id"
+            "VALUES ('عميل وهمي','عميل وهمي','01000000031',100000000) RETURNING id"
         ).fetchone()[0]
         self.service = self.con.execute(
             "INSERT INTO items (kind,code,name,name_norm,price_retail,price_wholesale,price_super) "

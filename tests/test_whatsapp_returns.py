@@ -22,7 +22,7 @@ def enable(con, by, kind):
 
 
 class SaleReturnPreviewTest(test_sale_return_vat._Fixture, unittest.TestCase):
-    version = 61
+    version = 83
 
     def setUp(self):
         super().setUp()

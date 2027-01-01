@@ -6,9 +6,10 @@ from dataclasses import dataclass
 from datetime import date
 
 from morv.core.money import fmt
+from morv.core.text import ltr
 from morv.infra import bank_reconciliation, cash_closing, interest_review, inventory_writedowns, ledger, safe_count, stock_asof
 from morv.infra.db.connection import transaction
-from morv.infra.users import audit, has_permission
+from morv.infra.users import audit, has_permission, is_active_manager
 
 
 class LockError(ValueError):
@@ -21,6 +22,14 @@ class Locked:
     number: str
     through_date: str
     replayed: bool
+
+
+@dataclass(frozen=True)
+class BankApproval:
+    reconciliation_id: int
+    difference: int
+    through_date: str
+    reason: str
 
 
 def _require(con, by) -> None:
@@ -79,12 +88,13 @@ def _interest_blockers(con: sqlite3.Connection, through: str) -> list[str]:
     return out
 
 
-def blockers(con: sqlite3.Connection, through: str) -> list[str]:
-    """Reasons a lock through that date would strand work; empty when it is safe."""
-    out = (_till_blockers(con, through) + _interest_blockers(con, through)
-           + inventory_writedowns.pending_blockers(con, through))
+def additional_blockers(con: sqlite3.Connection, through: str, *, negative=None) -> list[str]:
+    """The remaining period checks, shared with the notification review."""
+    out = inventory_writedowns.pending_blockers(con, through)
+    if negative is None:
+        negative = stock_asof.negative_history(con, through)
     out += [f"صنف {i}: رصيد الكمية سالب بتاريخ {d} ({r}) داخل الفترة؛ عالج الصرف السابق للاستلام أولًا"
-            for i, d, r in stock_asof.negative_history(con, through)]
+            for i, d, r in negative]
     opened = con.execute("SELECT count(*) FROM journal_entries WHERE status <> 'posted' AND entry_date <= ?",
                          (through,)).fetchone()[0]
     if opened:
@@ -92,15 +102,42 @@ def blockers(con: sqlite3.Connection, through: str) -> list[str]:
     return out
 
 
+def _other_blockers(con: sqlite3.Connection, through: str) -> list[str]:
+    return _till_blockers(con, through) + _interest_blockers(con, through) + additional_blockers(con, through)
+
+
+def blockers(con: sqlite3.Connection, through: str) -> list[str]:
+    return _other_blockers(con, through) + bank_reconciliation.gaps(con, through)
+
+
 def warnings(con: sqlite3.Connection, through: str) -> list[str]:
-    """Findings that never stop a lock: safe not counted and bank or wallet accounts not reconciled."""
     safe = safe_count.gap(con, through)
-    return (([safe] if safe else []) + bank_reconciliation.gaps(con, through)
-            + inventory_writedowns.revaluation_warnings(con, through))
+    return ([safe] if safe else []) + inventory_writedowns.revaluation_warnings(con, through)
+
+
+def _normalize_approvals(approvals, day):
+    normalized = {}
+    for approval in approvals:
+        if (not isinstance(approval, BankApproval) or type(approval.reconciliation_id) is not int
+                or type(approval.difference) is not int or approval.through_date != day
+                or not isinstance(approval.reason, str) or not approval.reason.strip()
+                or approval.reconciliation_id in normalized):
+            raise LockError("بيانات اعتماد فرق المطابقة غير صالحة لهذه الفترة")
+        normalized[approval.reconciliation_id] = (approval.difference, approval.reason.strip())
+    return normalized
+
+
+def _bank_blockers(checks, approvals):
+    eligible = {check.record[0]: check.record[5] for check in checks if check.approvable}
+    for record_id, (difference, _reason) in approvals.items():
+        if record_id not in eligible or eligible[record_id] != difference:
+            raise LockError("تغيّر محضر المطابقة أو لم يعد صالحًا للاستثناء؛ راجع المطابقة مرة أخرى")
+    return [check.problem for check in checks if check.problem
+            and not (check.approvable and check.record[0] in approvals)]
 
 
 def lock_period(con: sqlite3.Connection, by, *, request_key: str, through_date: str,
-                memo: str | None = None) -> Locked:
+                memo: str | None = None, bank_approvals: tuple[BankApproval, ...] = ()) -> Locked:
     _require(con, by)
     key = (request_key or "").strip()
     if len(key) < 8:
@@ -113,7 +150,11 @@ def lock_period(con: sqlite3.Connection, by, *, request_key: str, through_date: 
         raise LockError("لا تُقفل الفترة إلا حتى يوم سابق لليوم")
     memo = (memo or "").strip() or None
     with transaction(con):
-        h = _digest("lock", day, memo)
+        _require(con, by)
+        approvals = _normalize_approvals(bank_approvals, day)
+        if approvals and not is_active_manager(con, by):
+            raise LockError("المدير النشط وحده يمكنه اعتماد فرق المطابقة")
+        h = (_digest("lock", day, memo, sorted(approvals.items())) if approvals else _digest("lock", day, memo))
         old = con.execute("SELECT id, number, through_date, payload_hash FROM period_locks WHERE request_key=?",
                           (key,)).fetchone()
         if old:
@@ -123,19 +164,28 @@ def lock_period(con: sqlite3.Connection, by, *, request_key: str, through_date: 
         current = ledger.locked_through(con)
         if current and day <= current:
             raise LockError(f"الفترة مقفلة بالفعل حتى {current}")
-        found = blockers(con, day)
+        checks = bank_reconciliation.lock_checks(con, day)
+        found = _other_blockers(con, day) + _bank_blockers(checks, approvals)
         if found:
             raise LockError("لا يمكن القفل: " + "؛ ".join(found))
+        reasons = {record_id: reason for record_id, (_difference, reason) in approvals.items()}
+        evidence = bank_reconciliation.lock_evidence_memo(memo, checks, reasons)
         new_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM period_locks").fetchone()[0]
         number = f"PL-{day[:4]}-{new_id:06d}"
         con.execute("INSERT INTO period_locks (id, number, request_key, payload_hash, kind, through_date, memo, "
-                    "user_id) VALUES (?,?,?,?,'lock',?,?,?)", (new_id, number, key, h, day, memo, by.id))
-        audit(con, by, "period.lock", "period_lock", new_id, f"{number} · حتى {day}")
+                    "user_id) VALUES (?,?,?,?,'lock',?,?,?)", (new_id, number, key, h, day, evidence, by.id))
+        detail = f"{number} · حتى {day}"
+        for check in checks:
+            record = check.record
+            detail += f" · {record[1]}: {fmt(record[5])}"
+            if record[0] in reasons:
+                detail += f" · استثناء معتمد: {reasons[record[0]]}"
+        audit(con, by, "period.lock", "period_lock", new_id, detail)
     return Locked(new_id, number, day, False)
 
 
 def unlock_period(con: sqlite3.Connection, by, *, request_key: str, lock_id: int, memo: str) -> Locked:
-    """Voids the newest live lock only, with a mandatory reason; earlier locks stay in force."""
+    """Voids the newest live lock only, with a reason; refused while a live distribution rests on it."""
     _require(con, by)
     key = (request_key or "").strip()
     if len(key) < 8:
@@ -154,6 +204,16 @@ def unlock_period(con: sqlite3.Connection, by, *, request_key: str, lock_id: int
         latest = latest_lock(con)
         if latest is None or latest[0] != lock_id:
             raise LockError("يُفتح آخر قفل ساري فقط")
+        # A live distribution must stay inside a locked period (decisions 23 and 24), so its lock cannot open.
+        # Plain SQL because profit imports this module.
+        held = con.execute(
+            "SELECT max(d.through_date) FROM profit_distributions d WHERE d.kind = 'distribution' "
+            "AND NOT EXISTS (SELECT 1 FROM profit_distributions r WHERE r.reverses_id = d.id) "
+            "AND d.through_date > coalesce((SELECT max(l.through_date) FROM period_locks l WHERE l.kind = 'lock' "
+            "AND l.id <> ? AND NOT EXISTS (SELECT 1 FROM period_locks x WHERE x.cancels_id = l.id)), '')",
+            (lock_id,)).fetchone()[0]
+        if held:
+            raise LockError(f"لا يُفتح قفل فترة وُزّعت أرباحها (آخر توزيع حتى {ltr(held)})؛ اعكس التوزيع أولًا")
         new_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM period_locks").fetchone()[0]
         number = f"PL-{latest[2][:4]}-{new_id:06d}"
         con.execute("INSERT INTO period_locks (id, number, request_key, payload_hash, kind, through_date, "

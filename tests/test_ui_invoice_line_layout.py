@@ -107,12 +107,14 @@ class InvoiceLineLayoutTest(PosFixture):
     def test_purchase_names_wrap_and_have_priority(self):
         self.check_names(True)
 
-    def check_alignment(self, purchase):
+    def check_alignment(self, purchase, freight=False):
         from PySide6.QtCore import QPoint
 
         win, page = self.invoice(purchase)
         price_key = "cost_edit" if purchase else "price_edit"
         if purchase:
+            if freight:
+                page.ship.setText("100")
             headings = ("#", "الصنف", "الكمية", "تكلفة الوحدة", "DOT", "الخصم", "الشحن", "الإجمالي")
         else:
             headings = ("#", "الصنف / الخدمة", "DOT", "الكمية", "السعر", "الخصم", "الإجمالي")
@@ -136,15 +138,20 @@ class InvoiceLineLayoutTest(PosFixture):
                              row["dot_edit"], row["disc_edit"].parentWidget(), row["freight_row"],
                              row["total_lbl"]]
                 else:
-                    cells = [row["num_lbl"], self.name_label(page, row).parentWidget(), row["dot_btn"],
-                             row["qty_spin"].parentWidget(), row[price_key], row["disc_edit"],
+                    cells = [row["num_lbl"], self.name_label(page, row).parentWidget(),
+                             row["widget"]._invoice_cells[2], row["qty_spin"].parentWidget(), row[price_key], row["disc_edit"],
                              row["total_lbl"]]
                 for i, (header, cell) in enumerate(zip(headers, cells, strict=True)):
                     if purchase and i == 4 and row["kind"] == "battery":
                         continue
                     if not purchase and i == 2 and page._line_table.compact_sale_dot:
                         self.assertFalse(header.isVisibleTo(page))
-                        self.assertTrue(cell.isVisibleTo(page))
+                        # A DOT button that picks nothing opens no second line; a usable one does
+                        self.assertEqual(cell.isVisibleTo(page), cell.isEnabled())
+                        continue
+                    if purchase and i == 6 and not freight:
+                        self.assertFalse(header.isVisibleTo(page))
+                        self.assertFalse(cell.isVisibleTo(page))
                         continue
                     if purchase and ((i == 5 and page._line_table.compact_discount)
                                      or (i == 6 and page._line_table.compact_freight)):
@@ -160,6 +167,9 @@ class InvoiceLineLayoutTest(PosFixture):
 
     def test_purchase_headers_and_rows_share_column_edges(self):
         self.check_alignment(True)
+
+    def test_purchase_headers_and_rows_share_column_edges_with_freight(self):
+        self.check_alignment(True, freight=True)
 
     def test_sale_vat_column_aligns_and_disappears_when_disabled(self):
         from PySide6.QtCore import QPoint

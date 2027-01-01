@@ -4,13 +4,13 @@ from datetime import datetime
 from dataclasses import replace
 from pathlib import Path
 
-from PySide6.QtCore import QDate, QIODevice, QSaveFile, Qt, QUrl
+from PySide6.QtCore import QDate, Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import QComboBox, QFileDialog, QHBoxLayout, QPlainTextEdit
 
 from morv.core.text import ltr
 from morv.core.whatsapp import WhatsAppError, chat_url
-from morv.infra import whatsapp_receipts, whatsapp_returns
+from morv.infra import internal_documents, shared_documents, whatsapp_receipts, whatsapp_returns, whatsapp_shared_documents
 from morv.infra.reports import CODE, MONEY, TEXT, Table
 from morv.infra.whatsapp_attachments import temporary_pdf
 from morv.infra.whatsapp_documents import (prepare_rfq_preview, prepare_sale_preview, rfq_recipients,
@@ -30,23 +30,10 @@ def sale_attachment(con, by, sale_id: int, customer_id: int, selected_phone: str
 
 
 def _save_pdf(source: Path, destination: str) -> None:
-    """Commit a complete PDF atomically, without falling back to a partial direct write."""
-    target = QSaveFile(destination)
-    target.setDirectWriteFallback(False)
-    if not target.open(QIODevice.OpenModeFlag.WriteOnly):
-        raise WhatsAppError("تعذر فتح مسار حفظ المستند")
     try:
-        with source.open("rb") as stream:
-            while chunk := stream.read(65536):
-                if target.write(chunk) != len(chunk):
-                    raise WhatsAppError("تعذر حفظ المستند كاملًا")
-        if not target.commit():
-            raise WhatsAppError("تعذر حفظ ملف المستند")
-    except OSError as error:
-        raise WhatsAppError("تعذر قراءة ملف المستند المؤقت") from error
-    finally:
-        if target.isOpen():
-            target.cancelWriting()
+        printing.save_pdf_file(source, destination)
+    except printing.PrintError as error:
+        raise WhatsAppError(str(error)) from error
 
 
 class _AttachmentWhatsAppPreview(Modal):
@@ -58,7 +45,7 @@ class _AttachmentWhatsAppPreview(Modal):
         self.phone.addItem("اختر رقم المستلم", None)
         for number in self.recipient.phones:
             self.phone.addItem(ltr(number), number)
-        self.body.addWidget(muted(self.recipient.name))
+        self.body.addWidget(muted(self.recipient.name, plain=True))
         self._extra_fields()
         self.body.addWidget(field("رقم واتساب", self.phone))
         self.message = QPlainTextEdit()
@@ -128,7 +115,15 @@ class _AttachmentWhatsAppPreview(Modal):
         data = self._reviewed_preview(self.prepared)
         if data is None:
             return
-        self._render_preview(data).exec()
+        try:
+            dialog = self._render_preview(data)
+            try:
+                if self._reviewed_preview(data) is not None:
+                    dialog.exec()
+            finally:
+                dialog.deleteLater()
+        except (WhatsAppError, printing.PrintError) as error:
+            self.notice.show_message(str(error))
 
     def open_whatsapp(self):
         data = self._reviewed_preview(self.prepared)
@@ -217,7 +212,7 @@ class ReceiptWhatsAppPreview(_AttachmentWhatsAppPreview):
             self.session.con, self.session.user, self.kind, self.document_id, self.recipient.customer_id, selected)
 
     def _render_preview(self, data):
-        dlg = printing.PrintPreview(self, replace(data.shop, paper="a4", show_policy=False),
+        dlg = printing.PrintPreview(self, print_doc.a4_identity(data.shop),
                                     printing.receipt_document(data.document))
         dlg.print_btn.hide()
         return dlg
@@ -251,6 +246,8 @@ def open_receipt_whatsapp(parent, session, kind, document_id, customer_id):
 def return_table(doc):
     purchase = doc.kind == "purchase_return"
     title = "مرتجع مشتريات" if purchase else "مرتجع بيع"
+    if doc.state == "مستند عكس":
+        title = "عكس " + title
     party_label = "المورد" if purchase else "العميل"
     details = [f"{party_label}: {doc.party_name}", f"التاريخ: {doc.day}"]
     if doc.invoice:
@@ -259,6 +256,8 @@ def return_table(doc):
         details.append(f"العقد: {doc.contract}")
     if doc.credit_note:
         details.append(f"مرجع إشعار المورد: {doc.credit_note}")
+    if doc.state:
+        details.append("الحالة: " + doc.state)
     details.append("بيان مستند مرحّل، وليس إشعارًا ضريبيًا مستقلًا")
     rows = [("line", (item.name, " / ".join(part for part in (item.invoice, item.dot) if part),
                       str(item.quantity), item.value)) for item in doc.items]
@@ -267,10 +266,10 @@ def return_table(doc):
     rows.append(("total", ("ضريبة المرتجع", "", "", doc.tax)))
     for label, amount in whatsapp_returns.settlement_details(doc):
         rows.append(("grand" if label in ("إجمالي مرتجع البيع", "مبلغ تسوية المورد") else "total",
-                     (label, "", "", amount)))
+                     (label + (" المعكوس" if doc.state == "مستند عكس" else ""), "", "", amount)))
     return Table(doc.kind, f"{title} — {doc.number}", " · ".join(details),
                  ("الصنف / البيان", "الفاتورة / DOT", "الكمية", "المبلغ (ج.م)"),
-                 (TEXT, CODE, TEXT, MONEY), tuple(rows))
+                 (TEXT, CODE, TEXT, MONEY), tuple(rows), centered=(1, 2))
 
 
 class ReturnWhatsAppPreview(_AttachmentWhatsAppPreview):
@@ -315,8 +314,69 @@ def open_return_whatsapp(parent, session, kind, document_id, party_id):
         dlg.deleteLater()
 
 
+class SharedDocumentWhatsAppPreview(_AttachmentWhatsAppPreview):
+    def __init__(self, session, kind, document_id, party_id, parent=None, *, account_scope=None, report_scope=None):
+        self.kind, self.document_id = kind, document_id
+        self.account_scope, self.report_scope = account_scope, report_scope
+        recipient = whatsapp_shared_documents.recipient(session.con, session.user, kind, document_id,
+                                                         account_scope=account_scope, report_scope=report_scope)
+        if recipient.party_id != party_id:
+            raise WhatsAppError("المستند لا يخص المستلم المحدد")
+        label = (internal_documents.KINDS if kind in internal_documents.KINDS else shared_documents.KINDS)[kind][2]
+        super().__init__(session, recipient, f"معاينة واتساب — {label}", label, parent)
+
+    def _prepare(self, selected):
+        return whatsapp_shared_documents.prepare(self.session.con, self.session.user, self.kind,
+                                                self.document_id, self.recipient.party_id, selected,
+                                                account_scope=self.account_scope, report_scope=self.report_scope)
+
+    def _render_preview(self, data):
+        doc = printing.shared_document(data.kind, data.document)
+        identity = print_doc.a4_identity(data.shop)
+        if isinstance(doc, Table):
+            dlg = printing.ReportPreview(self, doc, identity, datetime.now().strftime("%Y-%m-%d %H:%M"))
+        else:
+            dlg = printing.PrintPreview(self, identity, doc)
+        dlg.print_btn.hide()
+        return dlg
+
+    def _filename(self, data):
+        return f"{data.kind}-{data.number}"
+
+    @contextmanager
+    def _attachment(self, data):
+        prepared = self._prepare(data.phone)
+        doc = printing.shared_document(prepared.kind, prepared.document)
+        identity = print_doc.a4_identity(prepared.shop)
+
+        def writer(path):
+            if isinstance(doc, Table):
+                printing.render_report(self, doc, lambda: report_export.export_pdf(doc, path, shop=identity))
+            else:
+                print_doc.write_pdf(identity, doc, path, "a4")
+
+        with temporary_pdf(self._filename(prepared), writer) as path:
+            yield prepared, path
+
+
+def open_shared_whatsapp(parent, session, kind, document_id, party_id, *, account_scope=None, report_scope=None):
+    if session.readonly:
+        return
+    try:
+        dlg = SharedDocumentWhatsAppPreview(session, kind, document_id, party_id, parent,
+                                            account_scope=account_scope, report_scope=report_scope)
+    except WhatsAppError as error:
+        info(parent, "واتساب", str(error), error=True)
+        return
+    try:
+        dlg.exec()
+    finally:
+        dlg.deleteLater()
+
+
 class StatementWhatsAppPreview(_AttachmentWhatsAppPreview):
-    def __init__(self, session, kind, party_id, parent=None):
+    def __init__(self, session, kind, party_id, parent=None, *, period=None):
+        self._period = period
         recipient = statement_recipient(session.con, session.user, kind, party_id)
         label = "العميل" if kind == "customer" else "المورد"
         super().__init__(session, recipient, f"معاينة واتساب — كشف حساب {label}", "كشف الحساب", parent)
@@ -327,9 +387,11 @@ class StatementWhatsAppPreview(_AttachmentWhatsAppPreview):
         today = QDate.currentDate()
         self.date_from, self.date_to = DateEdit(), DateEdit()
         dates = QHBoxLayout()
+        start, end = (QDate(today.year(), today.month(), 1), today) if self._period is None else (
+            QDate.fromString(self._period[0], "yyyy-MM-dd"), QDate.fromString(self._period[1], "yyyy-MM-dd"))
         for title, control, value in (
-                ("من تاريخ", self.date_from, QDate(today.year(), today.month(), 1)),
-                ("إلى تاريخ", self.date_to, today)):
+                ("من تاريخ", self.date_from, start),
+                ("إلى تاريخ", self.date_to, end)):
             control.setKeyboardTracking(False)
             control.setDate(value)
             dates.addWidget(field(title, control))
@@ -351,8 +413,10 @@ class StatementWhatsAppPreview(_AttachmentWhatsAppPreview):
     @contextmanager
     def _attachment(self, data):
         prepared = self._prepare(data.phone)
-        with temporary_pdf(self._filename(prepared), lambda path: report_export.export_pdf(
-                prepared.table, path, shop=prepared.shop, operator=self.session.user.display_name)) as path:
+        operator = self.session.user.display_name
+        with temporary_pdf(self._filename(prepared), lambda path: printing.render_report(
+                self, prepared.table, lambda: report_export.export_pdf(
+                    prepared.table, path, shop=prepared.shop, operator=operator))) as path:
             yield prepared, path
 
 
@@ -366,11 +430,11 @@ def can_preview_statement(session, kind, party_id):
     return True
 
 
-def open_statement_whatsapp(parent, session, kind, party_id):
+def open_statement_whatsapp(parent, session, kind, party_id, *, period=None):
     if session.readonly:
         return
     try:
-        dlg = StatementWhatsAppPreview(session, kind, party_id, parent)
+        dlg = StatementWhatsAppPreview(session, kind, party_id, parent, period=period)
     except WhatsAppError as error:
         info(parent, "واتساب", str(error), error=True)
         return

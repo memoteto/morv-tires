@@ -25,6 +25,21 @@ class AuditDisplayTest(unittest.TestCase):
         self.assertEqual(detail_text("sale.return", "SR-000001 · 130000 · طلب العميل · 11111"),
                          f"{ltr('SR-000001')} · إجمالي المرتجع: {ltr('1,300.00')} ج.م · طلب العميل · 11111")
 
+    def test_belated_closing_detail_shows_the_difference_in_money(self):
+        late = "إقفال متأخر لتاريخ"
+        for piasters, money in (("-5000", "-50.00"), ("0", "0.00"), ("1250", "12.50")):
+            with self.subTest(difference=piasters):
+                self.assertEqual(detail_text("cash.close", f"CC-2026-000003 · فرق {piasters} · {late} 2026-01-03"),
+                                 f"{ltr('CC-2026-000003')} · الفرق: {ltr(money)} ج.م · {late} {ltr('2026-01-03')}")
+
+    def test_only_the_closing_writes_a_belated_suffix_with_a_real_date(self):
+        late = "إقفال متأخر لتاريخ"
+        for action, detail in (("safe.count", f"SC-2026-000003 · فرق -5000 · {late} 2026-01-03"),
+                               ("cash.close", f"CC-2026-000003 · فرق -5000 · {late} 3/1/2026"),
+                               ("cash.close", "CC-2026-000003 · فرق -5000 · ملاحظة أخرى")):
+            with self.subTest(action=action, detail=detail):
+                self.assertEqual(detail_text(action, detail), detail)
+
     def test_unknown_and_malformed_payloads_are_preserved(self):
         for action, detail in (("unknown.event", "100000 · 2"), ("sale.post", "SI-000007 · unknown"),
                                ("journal.post", "legacy_source#3"), ("supplier.create", "مورد · 01000000000"),
@@ -116,6 +131,19 @@ class AuditDisplayTest(unittest.TestCase):
              f"شريك · حساب رأس المال: {ltr('3101')} · الحساب الجاري: {ltr('3301')}"),
             ("customer.update", "عميل · حد الآجل 100000 → 200000",
              f"عميل · حد الآجل: من {ltr('1,000.00')} ج.م إلى {ltr('2,000.00')} ج.م"),
+            ("customer.update", "عميل · الموبايل 01011112222 → 01099998888 · تغيير الرقم القومي"
+             " · مدة السداد 0 → 30 · حد الآجل 100000 → 200000",
+             "عميل · الموبايل 01011112222 → 01099998888 · تغيير الرقم القومي · مدة السداد 0 → 30"
+             f" · حد الآجل: من {ltr('1,000.00')} ج.م إلى {ltr('2,000.00')} ج.م"),
+            ("supplier.update", "مورد · مدة السداد 0 → 45 · تغيير بيانات التحويل · حد الائتمان 0 → 500000",
+             f"مورد · مدة السداد 0 → 45 · تغيير بيانات التحويل · حد الائتمان: من {ltr('0.00')} ج.م"
+             f" إلى {ltr('5,000.00')} ج.م"),
+            ("customer.create", "عميل · 01000000001 · مدة السداد 0 → 30 · حد الآجل 0 → 200000",
+             f"عميل · 01000000001 · مدة السداد 0 → 30 · حد الآجل: من {ltr('0.00')} ج.م إلى {ltr('2,000.00')} ج.م"),
+            ("ui.preference", "ui.theme light → dark", "المظهر: من فاتح إلى داكن"),
+            ("ui.preference", "ui.theme - → dark", "المظهر: من غير محدد إلى داكن"),
+            ("ui.preference", "ui.sidebar_collapsed 0 → 1", "الشريط الجانبي: من مفتوح إلى مطوي"),
+            ("ui.preference", "ui.font_family Cairo → Tajawal", "نوع الخط: من Cairo إلى Tajawal"),
             ("item.create", "TR-1 · Michelin · ضريبة المخرجات: standard/None",
              "TR-1 · Michelin · ضريبة المخرجات: خاضع للضريبة (دون نسبة مخصصة)"),
             ("item.update", "TR-1 · الأسعار 100000/90000/80000 → 110000/95000/85000"

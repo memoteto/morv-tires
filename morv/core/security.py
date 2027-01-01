@@ -33,6 +33,10 @@ PERMISSIONS = {
     "sales.price_override": "البيع بسعر غير أسعار الفئات",
     "sales.discount": "منح خصم على الفاتورة (بحد أقصى نسبة)",
     "sales.below_cost": "البيع بأقل من التكلفة",
+    "sales.trade_in": "استلام القديم وتقييمه وبيعه",
+    "expenses.reclassify": "إعادة تصنيف مصروف مرحّل (للمدير فقط)",
+    "sales.correct_quantity": "تصحيح كمية بيع مرحّلة (للمدير فقط)",
+    "purchases.correct_quantity": "تصحيح كمية شراء مرحّلة (للمدير فقط)",
     "installments.manage": "اعتماد عقود التقسيط",
     "receipts.post": "سندات قبض العملاء وعكسها",
     "treasury.view": "الاطلاع على الخزينة وحركة الأموال",
@@ -46,7 +50,7 @@ PERMISSIONS = {
     "inventory.writedown.prepare": "إعداد مستند تقييم المخزون بصافي القيمة البيعية",
     "inventory.writedown.approve": "اعتماد مستند تقييم المخزون أو رفضه",
     "inventory.writedown.reverse": "إبطال مستند تقييم مخزون مرحّل",
-    "inventory.defective.dispose": "تصرفات المخزون المعيب: هبوط واسترداد وغيرها",
+    "inventory.defective.dispose": "تصرفات المخزون المعيب: انخفاض واسترداد وغيرها",
     "inventory.defective.classify": "تصنيف المخزون المعيب (بانتظار الفحص، تجميلي، سلامة)",
     "inventory.defective.reverse": "عكس تصرف في المخزون المعيب",
     "inventory.defective.backfill": "ترحيل أرصدة المخزون المعيب القديمة إلى سجل القطع",
@@ -64,7 +68,7 @@ PERMISSIONS = {
 ROLE_DEFAULTS = {
     "manager": set(PERMISSIONS),
     "cashier": {"customers.manage", "sales.post", "purchases.rfq.view", "purchases.rfq.approve",
-                "sales.quote.view", "sales.quote.manage"},
+                "sales.quote.view", "sales.quote.manage", "sales.trade_in"},
 }
 
 

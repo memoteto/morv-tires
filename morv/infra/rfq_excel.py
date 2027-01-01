@@ -35,6 +35,14 @@ def _require(con, by, perm):
         raise RfqError("لا تملك صلاحية طلبات عروض الأسعار المطلوبة")
 
 
+def _put(sheet, row, col, value):
+    """Write a cell; text starting with = is stored as a string so Excel never runs it as a formula."""
+    cell = sheet.cell(row, col, value)
+    if isinstance(value, str) and value.startswith("="):
+        cell.data_type = "s"
+    return cell
+
+
 def export_template(con, by, request_id, path):
     from openpyxl import Workbook
     from openpyxl.styles import Font, Protection
@@ -50,8 +58,8 @@ def export_template(con, by, request_id, path):
     sheet["A1"] = f"طلب عرض أسعار {request['number']}"
     sheet["A1"].font = Font(bold=True, size=14)
     for row, (label, value) in enumerate((("تاريخ الطلب", request["issued"]), ("صالح حتى", request["expires"])), 3):
-        sheet.cell(row, 1, label)
-        sheet.cell(row, 2, value)
+        _put(sheet, row, 1, label)
+        _put(sheet, row, 2, value)
     for row, (_, label) in enumerate(_FIELDS, 5):
         sheet.cell(row, 1, label)
         sheet.cell(row, 2).protection = Protection(locked=False)
@@ -65,7 +73,7 @@ def export_template(con, by, request_id, path):
         row = FIRST + no - 1
         for col, value in enumerate((no, line["item_snapshot"]["name"], line["qty"], line["minimum_year"],
                                      None, None, None, None, line["id"]), 1):
-            sheet.cell(row, col, value)
+            _put(sheet, row, col, value)
         for col in (5, 6, 7, 8):
             sheet.cell(row, col).protection = Protection(locked=False)
         sheet.cell(row, 7).number_format = "@"

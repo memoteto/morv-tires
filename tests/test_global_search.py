@@ -51,6 +51,7 @@ class GlobalSearchTest(unittest.TestCase):
             self.con, self.admin, request_key="global-buy-001", supplier_id=self.supplier,
             supplier_invoice_no="SUP-XYZ-001", invoice_date=today.isoformat(),
             lines=[PurchaseLine(self.tire, 2, 100000, "2424")])
+        self.con.execute("UPDATE customers SET credit_limit=100000000 WHERE id=?", (self.customer,))
         sale = sales.post_sale(
             self.con, self.admin, request_key="global-sale-001", customer_id=self.customer,
             lines=[SaleLineIn(self.service, 1, 1200000)],

@@ -1,4 +1,5 @@
 """Builds the single-file Arabic manual morv-manual.html from the fragments in src/."""
+import base64
 import html
 import re
 import sys
@@ -9,6 +10,18 @@ STATUS = {"code": "مبني على قراءة الكود", "run": "مبني عل
 HEAD = re.compile(r"<!--\s*title:(.*?)\|\s*group:(.*?)\|\s*status:\s*(\w+)\s*-->")
 
 
+SHOT = re.compile(r"\{\{shot:([\w-]+)\|([^}]+)\}\}")
+
+
+def _shot(m: re.Match) -> str:
+    path = HERE / "assets" / "shots" / f"{m[1]}.png"
+    if not path.exists():
+        raise SystemExit(f"missing screenshot {path.name}")
+    data = base64.b64encode(path.read_bytes()).decode()
+    return (f'<figure class="shot"><img loading="lazy" src="data:image/png;base64,{data}" alt="{html.escape(m[2])}">'
+            f'<figcaption>{html.escape(m[2])}</figcaption></figure>')
+
+
 def load() -> list[dict]:
     pages = []
     for path in sorted((HERE / "src").glob("[0-9]*.html")):
@@ -17,6 +30,7 @@ def load() -> list[dict]:
         if not m:
             raise SystemExit(f"{path.name}: missing header comment")
         slug = re.sub(r"^\d+-", "", path.stem)
+        text = SHOT.sub(_shot, text)
         pages.append({"id": slug, "title": m[1].strip(), "group": m[2].strip(), "status": m[3], "body": text[m.end():].strip()})
     return pages
 
@@ -34,7 +48,7 @@ def build() -> str:
     sections = "".join(
         f'<section class="page" id="{p["id"]}" data-title="{html.escape(p["title"])}">'
         f'<p class="crumb">دليل Morv Tires / {html.escape(p["group"])}</p>{p["body"]}'
-        f'<p class="stamp">مصدر المعلومات: {STATUS[p["status"]]} · الالتزام المرجعي <code>{commit}</code> · لا صور حقيقية من الشاشة في هذه النسخة.</p></section>'
+        f'<p class="stamp">مصدر المعلومات: {STATUS[p["status"]]} · الالتزام المرجعي <code>{commit}</code> · {"الصور لقطات حقيقية من البرنامج ببيانات وهمية." if "class=\"shot\"" in p["body"] else "لا توجد لقطة لهذه الصفحة."}</p></section>'
         for p in pages)
     css = (HERE / "assets" / "style.css").read_text(encoding="utf-8")
     js = (HERE / "assets" / "app.js").read_text(encoding="utf-8")

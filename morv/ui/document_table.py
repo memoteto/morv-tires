@@ -1,21 +1,23 @@
 """Shared table-document layout: business rules stay in each document model."""
+from datetime import date
+
 from PySide6.QtCore import QEvent, QItemSelectionModel, QRect, QSize, Qt, QTimer
 from PySide6.QtGui import QBrush, QColor, QKeySequence, QPainter, QPalette, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QGridLayout, QHeaderView, QHBoxLayout, QLabel, QSpinBox,
                                QStyledItemDelegate, QTableView, QVBoxLayout, QWidget, QSizePolicy,
                                QAbstractScrollArea, QDialog, QLayout, QScrollArea, QFrame, QCheckBox,
-                               QStyle, QStyleOptionButton, QStyleOptionViewItem)
+                               QStyle, QStyleOptionButton, QStyleOptionViewItem, QComboBox, QLineEdit)
 
 from morv.core.money import fmt
 from morv.core.text import ltr, norm_ar
 from morv.ui.workers import run_async
 from morv.ui.adaptive_layout import AdaptiveFields, AdaptiveTableColumns
-from morv.ui import theme
+from morv.ui import icons, theme, tokens
 from morv.ui.modal import Modal
 from morv.ui.table_model import TupleModel
 from morv.ui.summary_widgets import amount_row, is_atomic_value, read_only_table
 from morv.ui.tokens import LAYOUT
-from morv.ui.widgets import action_row, card, field, icon_button, muted
+from morv.ui.widgets import DateEdit, action_row, card, field, icon_button, muted
 
 
 class DocumentEditor(QStyledItemDelegate):
@@ -161,6 +163,44 @@ class DocumentTableView(QTableView):
             painter.end()
 
 
+class AccountFiltersMixin:
+    """Same search and date controls for party and contract registers."""
+
+    def init_account_filters(self, *, allow_future=False):
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("بحث عن مستند…")
+        self.search.setToolTip("رقم المستند أو مرجعه أو ملاحظاته")
+        self.search.setClearButtonEnabled(True)
+        self.search.addAction(icons.icon("fa6-magnifying-glass", tokens.ICON_MUTED, 16),
+                              QLineEdit.ActionPosition.LeadingPosition)
+        self.period_filter = QComboBox()
+        for key, label in (("all", "جميع التواريخ"), ("today", "اليوم"), ("month", "هذا الشهر"),
+                           ("previous", "الشهر السابق"), ("custom", "فترة مخصصة")):
+            self.period_filter.addItem(label, key)
+        self.date_from, self.date_to = (DateEdit(allow_future=allow_future),
+                                        DateEdit(allow_future=allow_future))
+        self.date_from.setText(date.today().replace(day=1).isoformat())
+        self.date_to.setText(date.today().isoformat())
+        self.dates = self.fields([("من تاريخ", self.date_from), ("إلى تاريخ", self.date_to)])
+        self.dates.hide()
+
+    def _period(self):
+        period = self.period_filter.currentData()
+        today = date.today()
+        if period == "today":
+            return today.isoformat(), today.isoformat()
+        if period == "month":
+            return today.replace(day=1).isoformat(), today.isoformat()
+        if period == "previous":
+            from datetime import timedelta
+
+            last = today.replace(day=1) - timedelta(days=1)
+            return last.replace(day=1).isoformat(), last.isoformat()
+        if period == "custom":
+            return self.date_from.text(), self.date_to.text()
+        return "", ""
+
+
 class DocumentTableDialog(Modal):
     """Fixed controls, summary and footer; only the document table scrolls."""
 
@@ -182,10 +222,11 @@ class DocumentTableDialog(Modal):
         layout.setSpacing(LAYOUT["document_summary_spacing"])
         return box, layout
 
-    def add_document_metrics(self, entries, *, columns=3):
+    def add_document_metrics(self, entries, *, columns=3, adaptive=False):
         grid = QGridLayout()
         grid.setSpacing(LAYOUT["document_spacing"])
         labels = {}
+        cards = []
         # Prefer one line; wrap captions rather than clipping financial values.
         alignment = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignAbsolute | Qt.AlignmentFlag.AlignVCenter
         for i, (caption, value) in enumerate(entries):
@@ -202,10 +243,16 @@ class DocumentTableDialog(Modal):
             row.addWidget(title)
             row.addWidget(label, 1)
             layout.addLayout(row)
-            grid.addWidget(box, i // columns, i % columns)
-            grid.setColumnStretch(i % columns, 1)
+            cards.append(box)
+            if not adaptive:
+                grid.addWidget(box, i // columns, i % columns)
+                grid.setColumnStretch(i % columns, 1)
             labels[caption] = label
-        self.body.addLayout(grid)
+        if adaptive:
+            self.body.addWidget(AdaptiveFields(cards, minimum_width=0, max_columns=columns,
+                                               vertical_spacing=LAYOUT["document_spacing"]))
+        else:
+            self.body.addLayout(grid)
         return labels
 
     def add_quantity_toolbar(self, title, hint):
@@ -236,7 +283,7 @@ class DocumentTableDialog(Modal):
         self.clear_btn.setEnabled(any(self.model.quantities))
 
     def add_document_table(self, model, delegate, *, stretch_column, select_all=None,
-                           column_weights=None, compact_columns=(), empty_text=""):
+                           column_weights=None, compact_columns=(), empty_text="", multiline_rows=False):
         view = DocumentTableView(empty_text) if empty_text else QTableView()
         view.setModel(model)
         if select_all is not None:
@@ -259,7 +306,7 @@ class DocumentTableDialog(Modal):
             compact = dict(compact_columns)
             if select_all is not None:
                 compact[0] = view.horizontalHeader().preferred_width
-            view.columns = AdaptiveTableColumns(view, column_weights, {}, multiline_rows=False,
+            view.columns = AdaptiveTableColumns(view, column_weights, {}, multiline_rows=multiline_rows,
                                                 compact_columns=compact)
             for signal in (model.rowsInserted, model.rowsRemoved, model.modelReset):
                 signal.connect(view.columns.schedule)
@@ -273,12 +320,101 @@ class DocumentTableDialog(Modal):
         return view
 
     @staticmethod
-    def read_only_table(model, layout, weights):
-        return read_only_table(model, layout, weights)
+    def read_only_table(model, layout, weights, *, multiline_rows=False):
+        return read_only_table(model, layout, weights, multiline_rows=multiline_rows)
 
     @staticmethod
     def amount_row(layout, caption, *, strong=False):
         return amount_row(layout, caption, strong=strong)
+
+
+class PagedDocumentTableDialog(DocumentTableDialog):
+    """Shared selection and paging controls for read-only document lists."""
+
+    PAGE_SIZE = 100
+
+    def add_page_footer(self, action, *, extra_actions=(), compact=False, close_primary=True,
+                        grow_only=False):
+        self._compact_history = compact
+        self._grow_history = grow_only
+        if compact:
+            self._history_fit_timer = QTimer(self)
+            self._history_fit_timer.setSingleShot(True)
+            self._history_fit_timer.timeout.connect(self._fit_history_content)
+        self.previous = icon_button("السابق", "fa6-chevron-right")
+        self.next = icon_button("التالي", "fa6-chevron-left")
+        self.previous.clicked.connect(lambda: self.move_page(-self.PAGE_SIZE))
+        self.next.clicked.connect(lambda: self.move_page(self.PAGE_SIZE))
+        for button in (action, *extra_actions, self.previous, self.next):
+            self.add_footer_widget(button)
+        close = self.add_close_footer(primary=close_primary)
+        self.view.selectionModel().selectionChanged.connect(self.update_selection)
+        return close
+
+    def selected(self):
+        rows = self.view.selectionModel().selectedRows()
+        return self.model.rows[rows[0].row()] if len(rows) == 1 else None
+
+    def set_page_records(self, records, empty_text):
+        self.model.reset_rows(records)
+        self.count.setText(f"النتائج {self.offset + 1} — {self.offset + len(records)}" if records else empty_text)
+        self.previous.setEnabled(self.offset > 0)
+        self.next.setEnabled(len(records) == self.PAGE_SIZE)
+        self.update_selection()
+        self.view.columns.schedule()
+        if getattr(self, "_compact_history", False):
+            multiple = self.offset > 0 or self.next.isEnabled()
+            self.previous.setVisible(multiple)
+            self.next.setVisible(multiple)
+            if self.isVisible():
+                self._history_fit_timer.start(0)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if getattr(self, "_compact_history", False):
+            self._history_fit_timer.start(0)
+
+    def _history_table(self):
+        return self.view
+
+    def _fit_history_content(self):
+        if not self.isVisible():
+            return
+        self.body.activate()
+        if self._grow_history:
+            # Measure after column reflow; keep the initial or previously reached height.
+            active = self._history_table()
+            active.columns.reflow()
+            self.body.activate()
+            missing = max(0, active.verticalHeader().length() - active.viewport().height())
+            screen = self.screen()
+            limit = max(1, screen.availableGeometry().height() - LAYOUT["modal_screen_margin_y"])
+            wanted = max(self._preferred_height, min(self.height() + missing, limit))
+            self.set_table_content_size(self._preferred_width, wanted)
+            return
+        margins = self.body.contentsMargins()
+        heights = []
+        for i in range(self.body.count()):
+            item = self.body.itemAt(i)
+            widget = item.widget()
+            if isinstance(widget, QTableView) and widget.isVisibleTo(self):
+                header = widget.horizontalHeader()
+                heights.append(max(LAYOUT["document_table_min"], header.sizeHint().height()
+                                   + widget.verticalHeader().length() + 2 * widget.frameWidth()))
+            elif widget is not None and widget.isVisibleTo(self):
+                hint = widget.sizeHint().height()
+                heights.append(max(hint, widget.heightForWidth(widget.width()))
+                               if widget.hasHeightForWidth() else hint)
+            elif item.layout() is not None:
+                heights.append(item.layout().sizeHint().height())
+        chrome = self.height() - self.body.parentWidget().height()
+        height = chrome + margins.top() + margins.bottom() + sum(heights)
+        height += max(0, len(heights) - 1) * self.body.spacing()
+        self.set_table_content_size(self._preferred_width, min(LAYOUT["document_dialog_height"], height))
+
+    def move_page(self, delta):
+        self.offset = max(0, self.offset + delta)
+        self.reload()
 
 
 class _DraftFormScroll(QScrollArea):
@@ -521,10 +657,14 @@ class HistoryDialog(DocumentTableDialog):
         self._reload_pending = None
         self.set_records([])
 
+    def reverse_selected(self) -> None:
+        """Read-only histories never enable the button; a history with reversible records overrides this."""
+        raise NotImplementedError
+
     def _apply_screen_limits(self, screen):
         center = self.frameGeometry().center() if self.isVisible() else None
         super()._apply_screen_limits(screen)
-        if self._compact and screen is not None:
+        if self._compact and screen is not None and not hasattr(self, "_statement_tabs"):
             self.setFixedWidth(min(LAYOUT["modal_medium_width"], screen.availableGeometry().width() -
                                    LAYOUT["modal_screen_margin_x"]))
             self.setMinimumHeight(0)
@@ -533,6 +673,47 @@ class HistoryDialog(DocumentTableDialog):
         if center is not None:
             self.move(center - self.rect().center())
             self._clamp_position()
+
+    def attach_statement(self, panel, *, history_title="سجل السندات"):
+        from PySide6.QtWidgets import QTabBar
+
+        history = QWidget()
+        layout = QVBoxLayout(history)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(self.body.spacing())
+        while self.body.count():
+            stretch = self.body.stretch(0)
+            item = self.body.takeAt(0)
+            layout.addWidget(item.widget(), stretch)
+        self._statement_tabs = QTabBar()
+        self._statement_tabs.setExpanding(False)
+        self._statement_tabs.addTab("كشف الحساب")
+        self._statement_tabs.addTab(history_title)
+        self.body.addWidget(self._statement_tabs)
+        self.body.addWidget(panel, 1)
+        self.body.addWidget(history, 1)
+        self.statement_panel, self.history_panel = panel, history
+        self.statement_button = icon_button("معاينة كشف الحساب", "fa6-eye")
+        self.statement_button.setToolTip("معاينة الكشف الكامل للفترة المحددة")
+        self.statement_button.clicked.connect(panel.open_document)
+        self.add_footer_widget(self.statement_button)
+
+        def changed(_index):
+            active = self.history_visible()
+            history.setVisible(active)
+            panel.setVisible(not active)
+            self.statement_button.setVisible(not active)
+            self.reverse_btn.setVisible(active and not self._compact)
+            self._selected()
+            if not active:
+                panel.reload()
+
+        self._statement_tabs.currentChanged.connect(changed)
+        changed(0)
+        self._apply_screen_limits(self.screen())
+
+    def history_visible(self):
+        return not hasattr(self, "_statement_tabs") or self._statement_tabs.currentIndex() == 1
 
     def reload_records(self, fetch, con, *, empty_text="لا توجد مستندات."):
         if self._loading:
@@ -562,8 +743,9 @@ class HistoryDialog(DocumentTableDialog):
         self._empty_text = empty_text
         self.model.reset_rows(records)
         self._compact = not self.model.rowCount()
-        for widget in (self.search_field, self.view, self.detail, self.reverse_btn):
+        for widget in (self.search_field, self.view, self.detail):
             widget.setVisible(not self._compact)
+        self.reverse_btn.setVisible(not self._compact and self.history_visible())
         self.view.clearSelection()
         # Restoring a user's existing selection is safe; choosing a first row is not.
         if key is not None:
@@ -589,7 +771,7 @@ class HistoryDialog(DocumentTableDialog):
 
     def _selected(self):
         record = self.selected_record()
-        self.reverse_btn.setEnabled(bool(record and record.reversible and not self._loading))
+        self.reverse_btn.setEnabled(bool(record and record.reversible and not self._loading and self.history_visible()))
         detail = record.details if record else "حدّد مستندًا لاستعراض تفاصيله."
         self.detail.setPlainText(detail)
         self.detail.setToolTip(detail)
@@ -602,7 +784,7 @@ class HistoryDialog(DocumentTableDialog):
 
     def reverse_with(self, factory, success_message):
         record = self.selected_record()
-        if not record or not record.reversible or self._loading:
+        if not record or not record.reversible or self._loading or not self.history_visible():
             return
         dialog = factory(record.key)
         try:

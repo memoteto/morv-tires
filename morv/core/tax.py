@@ -63,13 +63,13 @@ def purchase_line_split(net_total: int, freight_share: int, freight_taxable: boo
     (the caller adds that; it is not this function's business, since it has no DB access to the
     invoice's running total).
     """
-    _int(net_total, "صافي السطر")
+    _int(net_total, "صافي الصنف")
     _int(freight_share, "نصيب الشحن")
     _int(rate_bp, "النسبة")
     if net_total < 0 or freight_share < 0 or rate_bp < 0:
         raise money.MoneyError("قيمة أو نسبة سالبة")
     if freight_share > net_total:
-        raise money.MoneyError("نصيب الشحن أكبر من صافي السطر")
+        raise money.MoneyError("نصيب الشحن أكبر من صافي الصنف")
     base = net_total if freight_taxable else net_total - freight_share
     untaxed_remainder = net_total - base
     if prices_inclusive:

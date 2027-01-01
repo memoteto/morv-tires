@@ -36,6 +36,13 @@ _MOVES = (
     "ORDER BY e.entry_date,e.id,l.line_no")
 
 
+def balances_as_of(con, end: str) -> dict[int | None, int]:
+    """Group posted control-account movements by supplier, retaining unmapped entries."""
+    return dict(con.execute(
+        "WITH moves(day,debit,credit,kind,source_id,doc,party_id) AS (" + _MOVES + ") "
+        "SELECT party_id,sum(credit-debit) FROM moves GROUP BY party_id", (end,)))
+
+
 @dataclass(frozen=True)
 class SupplierStatement:
     supplier_id: int
@@ -62,3 +69,22 @@ def statement(con, supplier_id: int, date_from: str, date_to: str) -> SupplierSt
         raise ledger.LedgerError("توجد حركات في حساب الموردين غير مرتبطة بمورد؛ راجع الدفتر")
     return SupplierStatement(supplier_id, head[0], start, end,
                              *summarize(moves, supplier_id, start, end, TEXTS, sign=-1))
+
+def payment_documents(con, supplier_id, end, *, document_key=None):
+    """Read one supplier's posted payment identities without deriving them from row order."""
+    end = ledger.valid_date(end, "تاريخ النهاية")
+    rows = con.execute(
+        "WITH moves(day,debit,credit,kind,source_id,doc,party_id) AS (" + _MOVES + ") "
+        "SELECT kind,source_id,doc,day,s.name,sum(debit+credit),"
+        "CASE WHEN kind IN ('payment_reversal','supplier_direct_reversal') THEN 'مستند عكس' "
+        "WHEN kind='supplier_payment' AND EXISTS(SELECT 1 FROM treasury_movements t WHERE t.reverses_id=source_id) "
+        "THEN 'معكوس' WHEN kind='supplier_direct' AND EXISTS(SELECT 1 FROM personal_funding_documents p "
+        "WHERE p.reverses_id=source_id) THEN 'معكوس' ELSE 'مثبت بالدفتر' END "
+        "FROM moves JOIN suppliers s ON s.id=party_id "
+        "WHERE party_id=? AND kind IN ('supplier_payment','payment_reversal','supplier_direct','supplier_direct_reversal') "
+        "AND (? IS NULL OR (kind=? AND source_id=?)) "
+        "GROUP BY kind,source_id,doc,day,s.name ORDER BY day DESC,doc DESC",
+        (end, supplier_id, None if document_key is None else document_key[0],
+         None if document_key is None else document_key[0],
+         None if document_key is None else document_key[1])).fetchall()
+    return rows

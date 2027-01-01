@@ -68,7 +68,7 @@ class InstallmentMigrationGuardTest(unittest.TestCase):
         ).fetchone()[0]
         customer_id = self.con.execute(
             "INSERT INTO customers (name,name_norm,mobile,credit_limit) "
-            "VALUES ('عميل اختبار','عميل اختبار','01000000071',0) RETURNING id"
+            "VALUES ('عميل اختبار','عميل اختبار','01000000071',100000000) RETURNING id"
         ).fetchone()[0]
         sale = sales.post_sale(
             self.con, manager, request_key="guard-sale-0001", customer_id=customer_id,

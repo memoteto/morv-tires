@@ -63,6 +63,23 @@ class RfqExcelTest(unittest.TestCase):
         self.assertEqual({ln.request_line_id for ln in imported.lines}, keys)
         self.assertEqual(len({ln.lot_key for ln in imported.lines}), 2)
 
+    def test_item_name_that_looks_like_a_formula_is_exported_as_text(self):
+        name = '=HYPERLINK("http://example.invalid","x")'
+        item = self.con.execute(
+            "INSERT INTO items(kind,code,name,name_norm,price_retail,price_wholesale,price_super) "
+            "VALUES('tire','TF',?,?,100,100,100)", (name, name.lower())).lastrowid
+        supplier = self.con.execute("SELECT id FROM suppliers").fetchone()[0]
+        today = date.today()
+        request = rfq.save_request(
+            self.con, self.admin, request_key="excel-req-0002", issued=today.isoformat(),
+            expires=(today + timedelta(days=9)).isoformat(), lines=(RequestLine("f", item, 1),),
+            supplier_ids=(supplier,))
+        path = self.dir / "formula.xlsx"
+        rfq_excel.export_template(self.con, self.admin, request.request_id, path)
+        cell = load_workbook(path)["عرض السعر"]["B14"]
+        self.assertEqual(cell.value, name)
+        self.assertNotEqual(cell.data_type, "f")
+
     def test_empty_quantity_row_is_skipped_but_price_without_quantity_is_refused(self):
         def one(sheet):
             sheet["E14"], sheet["F14"] = 4, 5

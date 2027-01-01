@@ -73,14 +73,25 @@ _KEYS = {"supplier": "s.id, i.code, i.name", "item": "i.code, i.name",
          "brand": f"coalesce(nullif(trim(i.brand), ''), '{NO_BRAND}')"}
 
 
+def invoice_units_sql(con) -> str:
+    """Both price reports count corrections through the range end, including later reversals."""
+    from morv.infra import quantity_corrections
+    if not quantity_corrections.available(con):
+        return "pl.qty"
+    return ("pl.qty + coalesce((SELECT sum(CASE WHEN (c.kind='correction') = (c.direction='increase') "
+            "THEN c.qty ELSE -c.qty END) FROM quantity_corrections c WHERE c.purchase_line_id=pl.id "
+            "AND c.doc_type='purchase' AND c.posting_date<=:end), 0)")
+
+
 def item_prices(con: sqlite3.Connection, start: str, end: str, group: str) -> dict[tuple, tuple[int, int, int]]:
     """Group key -> (units, payable total, tax-exclusive basis) of purchase lines posted in the range."""
     if group not in _KEYS:
         raise ValueError(group)
     keys = _KEYS[group]
     return {tuple(row[:-3]): tuple(row[-3:]) for row in con.execute(
-        f"SELECT {keys}, sum(pl.qty), sum(pl.net_total + CASE p.prices_tax_inclusive WHEN 0 THEN pl.tax_amount ELSE 0 END), "
+        f"SELECT {keys}, sum({invoice_units_sql(con)}), sum(pl.net_total + CASE p.prices_tax_inclusive WHEN 0 THEN pl.tax_amount ELSE 0 END), "
         f"sum({_BASIS}) FROM purchase_invoices p "
         "JOIN journal_entries e ON e.id = p.journal_entry_id JOIN suppliers s ON s.id = p.supplier_id "
         "JOIN purchase_lines pl ON pl.invoice_id = p.id JOIN items i ON i.id = pl.item_id "
-        f"WHERE e.status = 'posted' AND e.entry_date BETWEEN ? AND ? GROUP BY {keys} ORDER BY {keys}", (start, end))}
+        f"WHERE e.status = 'posted' AND e.entry_date BETWEEN :start AND :end GROUP BY {keys} ORDER BY {keys}",
+        {"start": start, "end": end})}

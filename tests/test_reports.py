@@ -60,6 +60,67 @@ class ReportsTest(unittest.TestCase):
         self.assertEqual(inc.rows[-1][1][2], 15_000 - 3_000)
         self.assertEqual(reports.build(self.con, "suspended", "", "").key, "suspended")
 
+    def test_legacy_nrv_account_display_names_keep_ledger_and_history_unchanged(self):
+        from morv.core.text import account_display_name
+        from morv.infra import income_statement, treasury_view
+
+        legacy = {"1490": "مخصص هبوط قيمة المخزون", "5150": "خسائر هبوط قيمة المخزون"}
+        names = {"1490": "مخصص انخفاض قيمة المخزون", "5150": "خسائر انخفاض قيمة المخزون"}
+        with transaction(self.con):
+            entry = ledger.post_entry(self.con, self.admin, "2026-11-05", "test", 999,
+                                      "هبوط سابق", [("5150", 700, 0), ("1490", 0, 700)])
+
+        def snapshot():
+            return tuple(self.con.execute(f"SELECT * FROM {table} ORDER BY 1").fetchall()
+                         for table in ("accounts", "journal_entries", "journal_lines", "cost_layers",
+                                       "cost_allocations", "stock_movements"))
+
+        before = snapshot()
+        stored = dict(self.con.execute("SELECT code,name FROM accounts WHERE code IN ('1490','5150')"))
+        self.assertEqual(stored, legacy)
+        changes_before = self.con.total_changes
+        start, end = "2026-11-01", "2026-11-30"
+        choices = dict(reports.account_choices(self.con))
+        for code, name in names.items():
+            self.assertEqual(choices[code], f"{code} {name}")
+            self.assertEqual(reports.account_statement(self.con, code, start, end).title, f"كشف حساب {code} {name}")
+            self.assertEqual(account_display_name(code, name), name)
+        self.assertEqual(account_display_name("9999", legacy["1490"]), legacy["1490"])
+        self.assertEqual(account_display_name("1490", "اسم مخصص"), "اسم مخصص")
+        self.assertEqual(treasury_view.account_names(self.con, tuple(names)), names)
+        statement = income_statement.build(self.con, start, end)
+        self.assertEqual(statement.net_result, 4300)
+        self.assertEqual({line.code: line.name for line in statement.cost_of_sales}["5150"], legacy["5150"])
+        for compare in (False, True):
+            income = reports.income(self.con, start, end, compare=compare)
+            row = next(cells for kind, cells in income.rows if kind == "line" and cells[0] == "5150")
+            self.assertEqual(row[:3], ("5150", names["5150"], 700))
+        trial = reports.trial_balance(self.con, end)
+        trial_rows = {cells[0]: cells for kind, cells in trial.rows if kind == "line"}
+        self.assertEqual(trial_rows["5150"], ("5150", names["5150"], 700, 0))
+        self.assertEqual(trial_rows["1490"], ("1490", names["1490"], 0, 700))
+        self.assertEqual(trial.rows[-1][1][2:], (18700, 18700))
+        sheet = reports.balance_sheet(self.con, end)
+        self.assertIn(("line", ("1490", names["1490"], -700, "")), sheet.rows)
+        self.assertIn("متوازنة", sheet.subtitle)
+        journal = reports.journal(self.con, start, end, full=True)
+        for code, name in names.items():
+            self.assertTrue(any(kind == "line" and cells[3] == f"{code} {name}"
+                                for kind, cells in journal.rows))
+        self.assertTrue(any(kind == "head" and cells[2] == "هبوط سابق" for kind, cells in journal.rows))
+        csv_path = Path(self.tmp.name) / "nrv-journal.csv"
+        expected_csv = Path(self.tmp.name) / "nrv-table.csv"
+        reports.journal_csv(self.con, start, end, str(csv_path))
+        reports.to_csv(journal, str(expected_csv))
+        self.assertEqual(csv_path.read_bytes(), expected_csv.read_bytes())
+        self.assertIn(names["5150"], csv_path.read_text(encoding="utf-8-sig"))
+        line_id = self.con.execute("SELECT id FROM journal_lines WHERE entry_id=?", (entry,)).fetchone()[0]
+        view = treasury_view.get_entry(self.con, line_id)
+        self.assertEqual(view.memo, "هبوط سابق")
+        self.assertEqual(view.lines, (("5150", names["5150"], 700, 0), ("1490", names["1490"], 0, 700)))
+        self.assertEqual(snapshot(), before)
+        self.assertEqual(self.con.total_changes, changes_before)
+
     def test_every_table_row_matches_its_columns(self):
         for key in (k for k in reports.KEYS if k not in ("partner", "item_card")):   # these need a chosen partner or item
             t = reports.build(self.con, key, "2026-10-01", "2026-11-30", {"bank_reconciliations": "all", "sales_profit": "item", "purchases": "supplier"}.get(key, "1110"))

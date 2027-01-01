@@ -5,6 +5,7 @@ from PySide6.QtWidgets import QLineEdit
 
 from morv.infra import rfq_awards, rfq_purchase
 from morv.infra.db.connection import DatabaseFailure
+from morv.ui import printing
 from morv.ui.document_table import HistoryDialog, HistoryRecord
 from morv.ui.modal import Modal
 from morv.ui.widgets import field, icon_button, muted
@@ -44,7 +45,7 @@ class OfferAwardsDialog(HistoryDialog):
         self.changed = False
         self.reverse_btn.setToolTip('يلغي جميع الكميات غير المستلمة في الخطة لجميع الموردين')
         self.receive_button = icon_button('تسجيل الاستلام', 'fa6-boxes-stacked')
-        self.documents_button = icon_button('بيان اعتماد المورد', 'fa6-download')
+        self.documents_button = icon_button('مشاركة الاعتماد', 'fa6-share-nodes')
         self.receive_button.clicked.connect(self.receive_selected)
         self.documents_button.clicked.connect(self.documents_selected)
         self.add_footer_widget(self.receive_button)
@@ -100,6 +101,6 @@ class OfferAwardsDialog(HistoryDialog):
         record = self.selected_record()
         if record and not self._loading:
             try:
-                SavedDocumentsDialog(self.session, self, award_id=record.key).exec()
-            except (ValueError, DatabaseFailure) as error:
+                SavedDocumentsDialog(self.session, self, award_id=record.key, source_offer_id=self.offer_id).exec()
+            except (ValueError, DatabaseFailure, OSError, printing.PrintError) as error:
                 self.notice.show_message(str(error))

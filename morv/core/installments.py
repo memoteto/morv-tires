@@ -57,17 +57,17 @@ def markup_of(financed: int, rate_bp: int) -> int:
 
 def plan(cash_price: int, down: int, rate_bp: int, months: int, first_due: str) -> Plan:
     """The contract as the approved screen computes it; the last instalment carries the piaster difference."""
-    for name, value in (("سعر الكاش", cash_price), ("المقدم", down), ("نسبة الفائدة", rate_bp)):
+    for name, value in (("الثمن النقدي", cash_price), ("المقدم", down), ("نسبة عائد التقسيط", rate_bp)):
         if type(value) is not int or value < 0:
             raise InstalmentError(f"{name}: عدد صحيح غير سالب")
     if cash_price <= 0:
-        raise InstalmentError("سعر الكاش يجب أن يكون أكبر من صفر")
+        raise InstalmentError("الثمن النقدي يجب أن يكون أكبر من صفر")
     if down > cash_price:
-        raise InstalmentError("المقدم أكبر من سعر الكاش")
+        raise InstalmentError("المقدم أكبر من الثمن النقدي")
     if down == cash_price:
         raise InstalmentError("المقدم يغطي السعر كاملًا؛ هذا بيع نقدي لا عقد تقسيط")
     if rate_bp > MAX_RATE_BP:
-        raise InstalmentError("نسبة الفائدة بين 0 و100")
+        raise InstalmentError("نسبة عائد التقسيط بين 0 و100")
     if type(months) is not int or not MIN_MONTHS <= months <= MAX_MONTHS:
         raise InstalmentError(f"عدد الأشهر بين {MIN_MONTHS} و{MAX_MONTHS}")
     _check_date(first_due)

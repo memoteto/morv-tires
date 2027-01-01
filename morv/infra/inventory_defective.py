@@ -51,7 +51,7 @@ def reconcile(con: sqlite3.Connection) -> list:
             try:
                 now = sum(defective.replay(r[1], r[2], events(con, r[0]))[r[2] - r[3]:])
             except ValueError:
-                bad.append(f"قطعة معيب {r[0]}: أحداث الهبوط والاسترداد غير صالحة")
+                bad.append(f"قطعة معيب {r[0]}: أحداث الانخفاض والاسترداد غير صالحة")
                 continue
             if now != r[4]:
                 bad.append(f"قطعة معيب {r[0]}: القيمة الدفترية {r[4]} ≠ المعاد حسابها من الأحداث {now}")

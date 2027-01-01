@@ -18,14 +18,16 @@ from morv.ui.modal import info
 from morv.ui.installments_page import InstallmentsPage
 from morv.ui.inventory_page import InventoryPage
 from morv.ui.purchases_page import PurchasesPage
+from morv.ui.reorder_list_dialog import open_reorder_list
 from morv.ui.sales_page import SalesWorkspace
 from morv.ui.session_panel import SessionPanel
 from morv.ui.settings_page import SettingsPage
 from morv.ui.shell_placeholder import placeholder
 from morv.ui.suppliers_page import SuppliersPage
-from morv.ui.backup_runner import BackupRunner
+from morv.infra.backup_job import ClosingBackup as BackupRunner     # The window-closing tests replace this name
 from morv.ui.reports_page import CUSTOM, ReportsPage
 from morv.ui.treasury_page import TreasuryPage
+from morv.ui.widgets import confirm_discard_invoice
 
 SIDE_WIDE = 244     # sidebar width when open
 SIDE_NARROW = 72    # sidebar width when collapsed to icons
@@ -57,7 +59,8 @@ class MainWindow(QMainWindow):
     def __init__(self, session, app: QApplication):
         super().__init__()
         self.session = session
-        con = self.con = session.con
+        self._leave_confirmed = False
+        con = session.con
         self.app = app
         self.dark = settings.get(con, "ui.theme", "light") == "dark"
         screen = QGuiApplication.primaryScreen().availableGeometry()
@@ -116,6 +119,11 @@ class MainWindow(QMainWindow):
         self.alert_feed = feed_for(self.session, self)
         self.alert_feed.changed.connect(self._alert_count_changed)
         self.alert_feed.refresh()
+
+    @property
+    def con(self):
+        """A failed restore swaps the session's connection; a copy kept here would be closed."""
+        return self.session.con
 
     # ---------- Building ----------
     def _logo_pixmap(self) -> QPixmap:
@@ -273,7 +281,8 @@ class MainWindow(QMainWindow):
             self.open_backup()
 
     def _alert_count_changed(self):
-        self.alert_button.set_count(len(self.alert_feed.alerts), bool(self.alert_feed.error))
+        self.alert_button.set_count(len(self.alert_feed.alerts), bool(self.alert_feed.error),
+                                   urgent=any(a.tone == 'bad' for a in self.alert_feed.alerts))
 
     def open_alert_center(self) -> None:
         dlg = AlertCenter(self.session, self)
@@ -344,7 +353,8 @@ class MainWindow(QMainWindow):
         if (not business_alerts.allowed(self.con, self.session.user, alert.kind)
                 or not business_alerts.can_open(self.con, self.session.user, alert.nav_key, kind=alert.kind)):
             return
-        if self.session.readonly and alert.kind in ('interest', 'safe_count', 'cash_close', 'period_lock'):
+        if self.session.readonly and alert.kind in ('interest', 'safe_count', 'cash_close', 'period_lock',
+                                                    'pending_contract', 'bank_review'):
             return
         if alert.kind == 'backup':
             self.open_backup()
@@ -355,6 +365,16 @@ class MainWindow(QMainWindow):
             page.setCurrentWidget(page.list_page)
             page.list_page.open_filter({'late': 'late', 'due_today': 'today',
                                         'whatsapp_reminders': 'reminders'}[alert.kind])
+        elif alert.kind == 'pending_contract':
+            page.setCurrentWidget(page.list_page)
+            page.list_page.open_pending_contracts()
+        elif alert.kind == 'bank_review':
+            from morv.infra import interest_review
+            page.reconcile_banks(review_through=alert.through or interest_review.default_through())
+        elif alert.kind == 'suspended_review':
+            with QSignalBlocker(page.report_combo):
+                page.report_combo.setCurrentIndex(page.report_combo.findData('suspended'))
+            page.open_filter('month')
         elif alert.kind == 'interest':
             page.setCurrentWidget(page.list_page)
             page.list_page.recognise_interest()
@@ -365,13 +385,11 @@ class MainWindow(QMainWindow):
             page.tabs.setCurrentIndex(1 if alert.kind == 'old_dot' else 2)
             if alert.kind == 'low_stock':
                 page.stock_tab.open_filter('low')
+                open_reorder_list(self.session, self)
             else:
-                page.lots_tab.open_filter('stock')
+                page.lots_tab.open_filter('old_dot')
         elif alert.kind in ('supplier_due', 'credit_due'):
-            with QSignalBlocker(page.report_combo):
-                page.report_combo.setCurrentIndex(page.report_combo.findData(
-                    'supplier_aging' if alert.kind == 'supplier_due' else 'credit_aging'))
-            page.open_filter('month')
+            page.open_due_report('supplier_aging' if alert.kind == 'supplier_due' else 'credit_aging')
 
     def open_contract(self, sale_id: int) -> None:
         if self.session.readonly:
@@ -385,16 +403,53 @@ class MainWindow(QMainWindow):
         if page.open_page("backup"):
             page.backup_tab.refresh()
 
+    def confirm_leave(self, *, restore: bool = False) -> bool:
+        """One question for every unposted sale or purchase invoice; refused while one is posting."""
+        sales, purchases = self.pages.get("sales"), self.pages.get("purchases")
+        forms = [page.form_page for page in (sales, purchases)
+                 if isinstance(page, (SalesWorkspace, PurchasesPage)) and page.form_page is not None]
+        dirty = [form for form in forms if form.has_draft()]
+        suspended = []
+
+        def suspend() -> bool:
+            for form in dirty:
+                if form not in suspended and not form.drafts.suspend_for_cancel():
+                    return False                    # forms already suspended stay so; a retry never saves them twice
+                if form not in suspended:
+                    suspended.append(form)
+            return True
+
+        allowed = not restore and bool(dirty) and all(form.drafts.allowed() for form in dirty)
+        left = confirm_discard_invoice(self, dirty=bool(dirty), busy=any(form._busy for form in forms),
+                                       restore=restore, suspend=suspend if allowed else None)
+        if left and not restore:
+            for form in forms:
+                form.drafts.stop()
+                if form not in suspended:
+                    form.drafts.drop(parked=True)
+        return left
+
     def logout(self) -> None:
-        self.session.on_logout()
+        # main.do_logout ignores a vetoed close, so the question must come before the callback.
+        if not self.confirm_leave():
+            return
+        self._leave_confirmed = True
+        try:
+            self.session.on_logout()
+        finally:
+            self._leave_confirmed = False
 
     def closeEvent(self, event) -> None:
+        if not self._leave_confirmed and not self.confirm_leave():
+            event.ignore()
+            return
         if backup.is_encryption_ready(self.con):
             self.backup_led.setToolTip("جارٍ النسخ الاحتياطي…")
-            runner = BackupRunner(self.session.user.username, None, license_gate=self.session.license_gate)
-            runner.start()
-            # Pumping the loop keeps the window painting, so a slow copy never looks like a hang
-            while not runner.wait(50):
+            job = BackupRunner(self.session.user.username, license_gate=self.session.license_gate)
+            self.setEnabled(False)          # The pumped loop below must not run log out, restore or a second close
+            job.start()
+            # Pumping the loop keeps the window painting; the job's own time limit ends the wait
+            while not job.wait(0.05):
                 QApplication.processEvents()
         super().closeEvent(event)
 
@@ -446,6 +501,7 @@ class MainWindow(QMainWindow):
     def _detail_available_size(self) -> QSize:
         # Reserve the natural widths even while the detail host is hidden.
         layout = self._topbar_layout
+        layout.activate()                       # Measure a laid-out bar, never the empty one of a just-shown window
         available = layout.contentsRect().size()
         widgets = (self.title, self.search_button, self.alert_button)
         if self.license_button is not None:
@@ -477,6 +533,7 @@ class MainWindow(QMainWindow):
         if active is not None:
             active.set_header_host(self._detail_layout)
         self._topbar_layout.setStretch(0, 0 if active is not None else 1)
+        self._topbar_layout.activate()
         if restore_focus:
             focus.setFocus()
 
@@ -527,24 +584,24 @@ class MainWindow(QMainWindow):
 
     def apply_theme(self) -> dict:
         family = settings.get(self.con, "ui.font_family", theme.DEFAULT_FONT)
-        size = int(settings.get(self.con, "ui.font_size", str(theme.DEFAULT_SIZE)))
+        size = theme.saved_font_size(settings.get(self.con, "ui.font_size"))
         return theme.apply(self.app, self.dark, family, size)
 
     def set_font(self, family: str, size: int) -> None:
-        settings.put_preference(self.con, "ui.font_family", family)
-        settings.put_preference(self.con, "ui.font_size", str(size))
+        settings.put_preference(self.con, "ui.font_family", family, by=self.session.user)
+        settings.put_preference(self.con, "ui.font_size", str(size), by=self.session.user)
         self.colors = self.apply_theme()
         self._refresh_icons()
 
     def toggle_theme(self) -> None:
         self.dark = not self.dark
         self.colors = self.apply_theme()
-        settings.put_preference(self.con, "ui.theme", "dark" if self.dark else "light")
+        settings.put_preference(self.con, "ui.theme", "dark" if self.dark else "light", by=self.session.user)
         self._refresh_icons()
 
     def toggle_sidebar(self) -> None:
         self.collapsed = not self.collapsed
-        settings.put_preference(self.con, "ui.sidebar_collapsed", "1" if self.collapsed else "0")
+        settings.put_preference(self.con, "ui.sidebar_collapsed", "1" if self.collapsed else "0", by=self.session.user)
         self._apply_collapse()
         self._refresh_icons()
 
@@ -575,7 +632,7 @@ class MainWindow(QMainWindow):
         self.side_toggle.setToolTip("فتح الشريط" if self.collapsed else "طي الشريط")
         self.session_panel.set_icons(self.dark, c)
         self.session_panel.theme_button.setToolTip("الوضع الفاتح (Ctrl+D)" if self.dark else "الوضع الداكن (Ctrl+D)")
-        self.alert_button.setIcon(icons.icon("bell", c["text"], 18))
+        self.alert_button.setIcon(icons.icon("fa6-bell", c["text"], 18))
         self.search_button.setIcon(icons.icon("fa6-magnifying-glass", c["text"], 18))
         if self.license_button is not None:
             self.license_button.setIcon(icons.icon("fa6-lock", c["text"], 18))

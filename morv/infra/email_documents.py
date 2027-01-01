@@ -7,19 +7,18 @@ from pathlib import Path
 
 from morv.core.email_policy import EmailError, render_template
 from morv.core.whatsapp import WhatsAppError
-from morv.core.rfq import decode_line
-import json
-from morv.infra import (email_config, email_contacts, installment_view, purchase_view, reports,
-                        rfq, rfq_documents, rfq_purchase, sale_quotes, sale_view, shop, statement_document,
-                        supplier_offers, users, whatsapp_receipts, whatsapp_returns)
+from morv.infra import (email_config, email_contacts, installment_view, internal_documents, internal_recipients, reports,
+                        rfq, rfq_documents, sale_quotes, sale_view, shop, statement_document,
+                        shared_documents, supplier_offers, users, whatsapp_receipts, whatsapp_returns)
 from morv.infra.db.connection import read_snapshot
 
 
 KINDS = {
+    **internal_documents.KINDS,
     "purchase_request": ("supplier", "purchases.requests.view", "طلب شراء"),
     "sale": ("customer", "sales.post", "فاتورة بيع"),
     "sale_quote": ("customer", "sales.quote.view", "عرض سعر"),
-    "purchase_invoice": ("supplier", "purchases.post", "بيان فاتورة شراء"),
+    "purchase_invoice": shared_documents.KINDS["purchase_invoice"],
     "supplier_rfq": ("supplier", "purchases.rfq.view", "طلب عرض أسعار"),
     "supplier_offer": ("supplier", "purchases.rfq.view", "تأكيد بيانات عرض المورد"),
     "supplier_award": ("supplier", "purchases.rfq.view", "بيان اعتماد مورد"),
@@ -29,9 +28,14 @@ KINDS = {
     "installment_receipt": ("customer", "installments.manage", "إيصال تحصيل قسط"),
     "sale_return": ("customer", "sales.return", "مرتجع بيع"),
     "purchase_return": ("supplier", "purchases.post", "مرتجع شراء"),
-    "installment_schedule": ("customer", "installments.manage", "جدول أقساط"),
+    "installment_schedule": ("customer", "installments.manage", "كشف حالة سداد الأقساط"),
+    "installment_contract": ("customer", "installments.manage", "عقد بيع بالتقسيط"),
+    "installment_original_schedule": ("customer", "installments.manage", "جدول سداد الأقساط الشهرية"),
+    "installment_bundle": ("customer", "installments.manage", "العقد وجدول السداد"),
     "installment_reminder": ("customer", "installments.manage", "تذكير بقسط"),
     "supplier_payment": ("supplier", "treasury.manage", "سند سداد مورد"),
+    "customer_deposit": shared_documents.KINDS["customer_deposit"],
+    **{kind: shared_documents.KINDS[kind] for kind in (*shared_documents.ACCOUNT_MODES, *shared_documents.VOUCHER_KINDS)},
 }
 
 
@@ -44,6 +48,8 @@ class Ref:
     start: str = ""
     end: str = ""
     row_no: int | None = None
+    account_scope: shared_documents.AccountScope | None = None
+    report_scope: internal_documents.ReportScope | None = None
 
 
 @dataclass(frozen=True)
@@ -59,6 +65,7 @@ class Preview:
     shop: shop.Shop
     logo_digest: str
     config: object
+    recipient_version: str = ""
 
     def templates(self):
         values = dict(document=self.label, number=self.number, recipient=self.name, shop=self.shop.name)
@@ -96,75 +103,12 @@ def _table(key, title, subtitle, headers, kinds, rows):
     return reports.Table(key, title, subtitle, tuple(headers), tuple(kinds), tuple(rows))
 
 
-def _purchase(con, identity):
-    inv = purchase_view.get_invoice(con, identity)
-    if inv.returned:
-        raise EmailError("للفاتورة مرتجعات؛ اختر بيان المرتجع أو كشف حساب المورد")
-    # No FIFO, allocated economic cost, deductible VAT or internal notes.
-    payable, = _one(con, "SELECT coalesce(sum(l.credit-l.debit),0) FROM purchase_invoices p "
-                    "JOIN journal_entries e ON e.id=p.journal_entry_id AND e.status='posted' "
-                    "JOIN journal_lines l ON l.entry_id=e.id AND l.account_code='2110' WHERE p.id=?", (identity,))
-    if payable != inv.total or not inv.lines:
-        raise EmailError("قيمة الفاتورة لا تطابق القيد المرحّل")
-    rows = [("line", (ln.item_name, ln.dot or "", str(ln.qty), ln.unit_cost, ln.line_discount))
-            for ln in inv.lines]
-    rows += [("total", ("إجمالي الأصناف قبل الخصم", "", "", None, sum(ln.line_total for ln in inv.lines))),
-             ("total", ("خصم الأصناف", "", "", None, sum(ln.line_discount for ln in inv.lines))),
-             ("total", ("خصم الفاتورة", "", "", None, inv.invoice_discount)),
-             ("total", ("الشحن المثبت", "", "", None, inv.freight_amount)),
-             ("total", ("ضريبة الفاتورة", "", "", None, inv.tax_total)),
-             ("grand", ("إجمالي المستند المرحّل", "", "", None, payable))]
-    table = _table("email_purchase", f"بيان فاتورة شراء {inv.number}",
-                   f"{inv.supplier_name} · مرجع المورد {inv.supplier_invoice_no} · {inv.invoice_date}"
-                   f" · الاستلام {inv.received_date} · "
-                   + ("الأسعار شاملة الضريبة" if inv.prices_tax_inclusive else "الأسعار غير شاملة الضريبة")
-                   + " · ليس فاتورة ضريبية صادرة من المحل",
-                   ("الصنف / البيان", "DOT", "الكمية", "سعر الوحدة", "المبلغ / الخصم"),
-                   (reports.TEXT, reports.CODE, reports.CODE, reports.MONEY, reports.MONEY), rows)
-    return inv.supplier_id, inv.number, table
-
-
 def _offer(con, by, ref):
-    quote = supplier_offers.get_offer(con, by, ref.id)
-    if quote["id"] != ref.revision or quote["state"] != "offered" or quote["expires"] < date.today().isoformat():
-        raise EmailError("العرض غير حالي أو منتهي أو مسحوب")
-    # Deliberate external projection: original quoted fields, not availability or comparison results.
-    rows = [("line", (detail["item"]["name"], line.dot or "", str(line.available_qty),
-                      line.unit_price, line.tax_rate_bp))
-            for line, detail in zip(quote["lines"], quote["line_details"], strict=True)]
-    rows = [("line", (name, dot, qty, price, "" if rate is None else f"{rate // 100}.{rate % 100:02d}%"))
-            for _, (name, dot, qty, price, rate) in rows]
-    number = f"عرض {ref.id} / {quote['revision_no']}"
-    table = _table("email_supplier_offer", f"تأكيد بيانات {number}",
-                   f"{quote['supplier_name']} · مرجع {quote['reference']} · {quote['issued']} حتى {quote['expires']}"
-                   " · للتأكد من بيانات الأصناف والأسعار الأولية فقط؛ ليس قبولًا أو طلب شراء",
-                   ("الصنف", "DOT", "الكمية المعروضة", "سعر الوحدة (ج.م)", "نسبة الضريبة"),
-                   (reports.TEXT, reports.CODE, reports.CODE, reports.MONEY, reports.TEXT), rows)
-    return quote["supplier_id"], number, table
+    return rfq_documents.external_offer(con, by, ref.id, ref.revision)
 
 
-def _award(con, ref):
-    basket = rfq_purchase._basket(con, ref.id, ref.revision)
-    quote = _one(con, "SELECT supplier_reference,revision_no FROM supplier_quote_revisions WHERE id=?",
-                 (ref.revision,))
-    rows = []
-    for snapshot, encoded, qty, payable, received, cancelled in con.execute(
-            "SELECT q.item_snapshot,q.data_json,a.qty,a.payable,"
-            "coalesce((SELECT sum(p.qty) FROM purchase_rfq_links k JOIN purchase_lines p "
-            "ON p.id=k.purchase_line_id WHERE k.award_line_id=a.id),0),"
-            "coalesce((SELECT sum(c.qty) FROM rfq_award_cancellations c WHERE c.award_line_id=a.id),0) "
-            "FROM rfq_award_lines a JOIN supplier_quote_lines q ON q.id=a.quote_line_id "
-            "WHERE a.award_id=? AND q.quote_revision_id=? ORDER BY a.id", (ref.id, ref.revision)):
-        rows.append(("line", (json.loads(snapshot)["name"], decode_line(encoded).dot or "",
-                             str(qty), str(received), str(cancelled), str(qty-received-cancelled), payable)))
-    if not rows or sum(row[1][-1] for row in rows) != basket["price"].payable:
-        raise EmailError("بيان الاعتماد لا يطابق السلة المحفوظة")
-    table = _table("email_award", f"بيان اعتماد مورد {ref.id}",
-                   f"مرجع المورد {quote[0]} · إصدار {quote[1]} · بيان تاريخي للكميات الأصلية وليس مديونية جديدة",
-                   ("الصنف", "DOT", "المعتمد", "المستلم", "الملغى", "المتبقي", "المستحق الأصلي"),
-                   (reports.TEXT, reports.CODE, reports.CODE, reports.CODE, reports.CODE, reports.CODE, reports.MONEY),
-                   rows)
-    return basket["supplier_id"], f"{ref.id}-R{ref.revision}", table
+def _award(con, by, ref):
+    return rfq_documents.external_award(con, by, ref.id, ref.revision)
 
 
 def _schedule(con, identity, row_no=None):
@@ -182,16 +126,6 @@ def _schedule(con, identity, row_no=None):
                    ("القسط", "الاستحقاق", "المبلغ", "المسدد", "المتبقي", "الحالة"),
                    (reports.CODE, reports.DATE, reports.MONEY, reports.MONEY, reports.MONEY, reports.TEXT), rows)
     return cid, view.number if row_no is None else f"{view.number}-{row_no}", table
-
-
-def _payment(con, identity):
-    supplier, name, number, day, amount = _one(con, "SELECT m.supplier_id,s.name,m.number,m.movement_date,m.amount "
-        "FROM treasury_movements m JOIN suppliers s ON s.id=m.supplier_id WHERE m.id=? AND m.kind='supplier_payment' "
-        "AND NOT EXISTS(SELECT 1 FROM treasury_movements r WHERE r.reverses_id=m.id)", (identity,))
-    table = _table("email_supplier_payment", f"سند سداد مورد {number}", f"{name} · التاريخ {day}",
-                   ("البيان", "المبلغ (ج.م)"), (reports.TEXT, reports.MONEY),
-                   (("grand", ("المبلغ المسدد", amount)),))
-    return supplier, number, table
 
 
 def _document(con, by, ref, party_kind):
@@ -225,15 +159,13 @@ def _document(con, by, ref, party_kind):
     if kind == "supplier_offer":
         return _offer(con, by, ref)
     if kind == "supplier_award":
-        return _award(con, ref)
-    if kind == "purchase_invoice":
-        return _purchase(con, identity)
-    if kind in ("installment_schedule", "installment_reminder"):
+        return _award(con, by, ref)
+    if kind == "installment_reminder":
         return _schedule(con, identity, ref.row_no)
-    if kind == "supplier_payment":
-        return _payment(con, identity)
+    if kind in shared_documents.KINDS:
+        return shared_documents.resolve(con, kind, identity, by=by, account_scope=ref.account_scope)
     if kind in ("customer_receipt", "installment_receipt"):
-        doc = whatsapp_receipts._document(con, kind, identity)
+        doc = whatsapp_receipts._document(con, kind, identity, by=by)
         return doc.customer_id, doc.number, doc
     if kind in ("sale_return", "purchase_return"):
         doc = whatsapp_returns._document(con, kind, identity)
@@ -244,10 +176,15 @@ def _document(con, by, ref, party_kind):
     return identity, f"{start}_{end}", table
 
 
-def prepare(con, by, ref):
+def prepare(con, by, ref, *, check_only=False):
     if not isinstance(ref, Ref) or ref.kind not in KINDS:
         raise EmailError("نوع المستند غير مدعوم")
     _id(ref.id)
+    if ref.kind != "installment_schedule" and (
+            (ref.kind in shared_documents.ACCOUNT_MODES) != (ref.account_scope is not None)):
+        raise EmailError("نطاق كشف الحساب غير صالح لهذا المستند")
+    if (ref.kind == "internal_report") != (ref.report_scope is not None):
+        raise EmailError("نطاق التقرير غير صالح")
     if ref.kind in ("sale_quote", "supplier_rfq", "supplier_offer", "supplier_award", "purchase_request"):
         _id(ref.revision)
     elif ref.revision is not None:
@@ -270,14 +207,26 @@ def prepare(con, by, ref):
             config = email_config.load(con)
             if not config.enabled:
                 raise EmailError("البريد الإلكتروني غير مفعّل")
-            cid, number, document = _document(con, by, ref, party_kind)
+            version = ""
+            if ref.kind in internal_documents.KINDS:
+                approved, recipient = internal_recipients.current(con, by, "email")
+                number, document = internal_documents.resolve(con, by, ref.kind, ref.id, ref.report_scope)
+                cid, name, version = 1, approved.name, approved.version
+            elif check_only and ref.kind in shared_documents.ACCOUNT_MODES:
+                cid, number = shared_documents.account_context(con, by, ref.kind, ref.id, ref.account_scope)
+                document = None
+            else:
+                cid, number, document = _document(con, by, ref, party_kind)
             _id(cid)
-            name, recipient = email_contacts.current_recipient(con, by, party_kind, cid)
+            if party_kind != "internal":
+                name, recipient = email_contacts.current_recipient(con, by, party_kind, cid)
             identity = shop.load(con)
             if not identity.name.strip():
                 raise EmailError("أكمل اسم المحل قبل إرسال المستند")
+            if check_only:
+                return None
             return Preview(ref, party_kind, cid, name, recipient, number, label, document, identity,
-                           _logo_digest(identity), config)
+                           _logo_digest(identity), config, version)
     except (LookupError, WhatsAppError, ValueError) as error:
         if isinstance(error, EmailError):
             raise
@@ -288,7 +237,7 @@ def _recent(con, sql, args, kind):
     return [(Ref(kind, rid), f"{KINDS[kind][2]} · {number}") for rid, number in con.execute(sql, args)]
 
 
-def choices(con, by, scope, identity):
+def choices(con, by, scope, identity, *, kinds=None):
     """List one selected record's eligible document identities; no cross-party search."""
     _id(identity)
     today = date.today()
@@ -348,22 +297,29 @@ def choices(con, by, scope, identity):
             if scope == "customer" and users.has_permission(con, by, "receipts.post"):
                 candidates += _recent(con, "SELECT id,number FROM customer_receipts WHERE customer_id=? AND kind='receipt' "
                                       "ORDER BY id DESC LIMIT 100", (identity,), "customer_receipt")
+                candidates += _recent(con, "SELECT id,number FROM customer_deposits WHERE customer_id=? "
+                                      "AND kind IN ('deposit','refund','apply') ORDER BY id DESC LIMIT 100",
+                                      (identity,), "customer_deposit")
             if scope == "supplier" and users.has_permission(con, by, "treasury.manage"):
                 candidates += _recent(con, "SELECT id,number FROM treasury_movements WHERE supplier_id=? "
                                       "AND kind='supplier_payment' ORDER BY id DESC LIMIT 100",
                                       (identity,), "supplier_payment")
         elif scope == "installment_schedule":
             users.require(con, by, "installments.manage", EmailError)
-            candidates.append((Ref(scope, identity), KINDS[scope][2]))
+            candidates.extend((Ref(kind, identity), KINDS[kind][2]) for kind in (
+                "installment_contract", "installment_original_schedule", "installment_bundle", scope))
             view = installment_view.collection_view(con, identity)
             candidates.extend((Ref("installment_reminder", identity, row_no=row.no), f"تذكير بالقسط {row.no}")
                               for row in view.rows if row.remaining > 0)
-            candidates += _recent(con, "SELECT id,number FROM installment_payments WHERE contract_id=? "
+            candidates += _recent(con, "SELECT id,number FROM installment_payments p WHERE contract_id=? "
+                                  "AND NOT EXISTS(SELECT 1 FROM installment_payment_reversals v WHERE v.payment_id=p.id) "
                                   "ORDER BY id DESC LIMIT 100", (identity,), "installment_receipt")
         else:
             raise EmailError("نوع المستند غير مدعوم")
         eligible = []
         for ref, title in candidates:
+            if kinds is not None and ref.kind not in kinds:
+                continue
             try:
                 prepare(con, by, ref)
             except EmailError:

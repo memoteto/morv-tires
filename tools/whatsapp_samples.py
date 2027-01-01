@@ -3,9 +3,10 @@ from PySide6.QtCore import QPoint, QRect
 
 from morv.infra import customers, suppliers, whatsapp_consents
 from morv.ui.customers_page import CustomerDialog
-from morv.ui.pos_page import QuickCustomerDialog
-from morv.ui.purchases_page import _NewSupplierDialog
+from morv.ui.party_search import QuickCustomerDialog
+from morv.ui.party_search import _NewSupplierDialog
 from morv.ui.suppliers_page import SupplierDialog
+from tools.record_action_checks import check_compact_footer, record_actions, record_buttons
 
 
 def _party(session, kind, name, phone, alternate):
@@ -149,9 +150,128 @@ def _capture_sale(win, session, app, out, tag, report, screen_h, capture, settle
 
 def _capture_statements(win, session, app, out, tag, report, screen_h, capture, settle):
     from dataclasses import replace
+    from unittest.mock import patch
 
     from morv.infra import whatsapp
+    from morv.ui.party_account_dialog import PartyAccountDialog, PartyStatementDialog
     from morv.ui.whatsapp_documents import StatementWhatsAppPreview
+    from tools.record_action_checks import invoke_record_action
+
+    def capture_party(kind, party, listing):
+        actions = record_actions(listing)
+        account_label = "حساب العميل" if kind == "customer" else "حساب المورد"
+        labels = ("سجل التواصل", account_label)
+        if (any(label not in actions or not actions[label].isEnabled() for label in labels)
+                or "كشف حساب واتساب" in actions):
+            raise RuntimeError(f"audit: incorrect party actions {kind} at {tag}")
+        check_compact_footer(listing)
+        capture(win, app, out, f"page_wa_party_actions_{kind}_{tag}", report)
+        completed, errors = [], []
+
+        def observe(callback):
+            # Qt slot exceptions may be logged without failing the caller.
+            def run(dialog):
+                try:
+                    callback(dialog)
+                    completed.append(callback.__name__)
+                except Exception as error:
+                    errors.append(error)
+                return 0
+            return run
+
+        def checked(expected):
+            if errors:
+                raise errors[0]
+            if completed != expected:
+                raise RuntimeError(f"audit: incomplete statement path {kind} at {tag}: {completed}")
+
+        def contained(dialog, button):
+            return (button.isVisibleTo(dialog) and button.isEnabled()
+                    and dialog.footer.rect().contains(QRect(
+                        button.mapTo(dialog.footer, QPoint()), button.size())))
+
+        def inspect_statement(account):
+            account.show()
+            table = account.view
+            mode = "1310" if kind == "customer" else "2110"
+            account.mode_filter.setCurrentIndex(account.mode_filter.findData(mode))
+            account.period_filter.setCurrentIndex(account.period_filter.findData("month"))
+            settle(app)
+            if account.view is not table or account._data is None or account._data.period is None:
+                raise RuntimeError(f"audit: missing inline statement {kind} at {tag}")
+            period = account._period()
+            for button in (account.print_button, account.download_button, account.send_button):
+                if button is None or not contained(account, button) or button.icon().isNull():
+                    raise RuntimeError(f"audit: statement action clipped or unavailable {kind} at {tag}")
+            capture(account, app, out, f"dlg_wa_party_statement_{kind}_{tag}", report,
+                    dialog=True, screen_h=screen_h)
+            expected = account.statement_report_actions().table
+            action = account.send_actions.get("واتساب")
+            if action is None or not action.isEnabled() or not action.isVisible() or action.icon().isNull():
+                raise RuntimeError(f"audit: missing authorized WhatsApp action {kind} at {tag}")
+
+            def inspect_whatsapp(dlg):
+                try:
+                    dlg.show()
+                    dlg.phone.setCurrentIndex(1)
+                    settle(app)
+                    data = dlg.prepared
+                    if (data is None or not dlg.message.toPlainText()
+                            or (data.kind, data.party_id) != (kind, party.id)
+                            or (data.date_from, data.date_to) != period or data.table != expected):
+                        raise RuntimeError(f"audit: incorrect statement handoff {kind} at {tag}")
+                    for control in (dlg.save_button, dlg.open_button):
+                        if not contained(dlg, control):
+                            raise RuntimeError(f"audit: statement action clipped at {tag}")
+                    capture(dlg, app, out, f"dlg_whatsapp_statement_{kind}_{tag}", report,
+                            dialog=True, screen_h=screen_h)
+                    if (dlg.scroll.horizontalScrollBar().maximum()
+                            or not dlg.screen().availableGeometry().contains(dlg.frameGeometry())):
+                        raise RuntimeError(f"audit: statement preview clipped at {tag}")
+                    page = dlg._render_preview(data)
+                    try:
+                        page.show()
+                        settle(app)
+                        capture(page, app, out, f"dlg_whatsapp_statement_pdf_{kind}_{tag}", report,
+                                dialog=True, screen_h=screen_h)
+                    finally:
+                        page.close()
+                        page.deleteLater()
+                finally:
+                    dlg.close()
+                    dlg.deleteLater()
+
+            with patch.object(StatementWhatsAppPreview, "exec", observe(inspect_whatsapp)):
+                invoke_record_action(action)
+            checked(["inspect_whatsapp"])
+            if not account.isVisible():
+                raise RuntimeError(f"audit: sending closed account {kind} at {tag}")
+
+        def inspect_account(account):
+            try:
+                account.show()
+                settle(app)
+                if (account.party, account.party_id) != (kind, party.id):
+                    raise RuntimeError(f"audit: incorrect account identity {kind} at {tag}")
+                if account.selected() is not None or hasattr(account, "preview_button"):
+                    raise RuntimeError(f"audit: unexpected document selection {kind} at {tag}")
+                for button in (account.print_button, account.download_button):
+                    if not contained(account, button) or button.icon().isNull():
+                        raise RuntimeError(f"audit: account statement action clipped or unavailable {kind} at {tag}")
+                capture(account, app, out, f"dlg_wa_party_account_{kind}_{tag}", report,
+                        dialog=True, screen_h=screen_h)
+                with patch.object(PartyStatementDialog, "exec") as obsolete:
+                    observe(inspect_statement)(account)
+                    if obsolete.called:
+                        raise RuntimeError(f"audit: obsolete statement dialog opened {kind} at {tag}")
+                checked(["inspect_whatsapp", "inspect_statement"])
+            finally:
+                account.close()
+
+        with patch.object(PartyAccountDialog, "exec", observe(inspect_account)):
+            invoke_record_action(actions[account_label])
+        checked(["inspect_whatsapp", "inspect_statement", "inspect_account"])
+        print(f"audit: verified central statement path {kind} at {tag}", flush=True)
 
     con, by = session.con, session.user
     original = whatsapp.load(con)
@@ -176,58 +296,16 @@ def _capture_statements(win, session, app, out, tag, report, screen_h, capture, 
                 settle(app)
                 listing.show_preview_id(party.id)
                 settle(app)
-                labels = ("سجل التواصل", "كشف حساب واتساب")
-                groups = [buttons for _, buttons in listing._action_groups
-                          if any(button.text() in labels for button in buttons)]
-                if len(groups) != 1 or tuple(button.text() for button in groups[0]) != labels:
-                    raise RuntimeError(f"audit: ungrouped communication actions {kind} at {tag}")
-                history, statement = groups[0]
-                for button in groups[0]:
-                    if (not button.isVisible() or not button.isEnabled()
-                            or not listing.preview_footer.rect().contains(
-                                QRect(button.mapTo(listing.preview_footer, QPoint()), button.size()))):
-                        raise RuntimeError(f"audit: communication action clipped {kind} at {tag}")
-                available = listing.preview_footer.width()
-                needed = history.sizeHint().width() + statement.sizeHint().width() + 8
-                if needed <= available and (history.y() != statement.y() or history.x() <= statement.x()):
-                    raise RuntimeError(f"audit: communication row not RTL {kind} at {tag}")
-                capture(win, app, out, f"page_wa_party_actions_{kind}_{tag}", report)
+                capture_party(kind, party, listing)
             finally:
                 listing.hide_preview()
                 win.nav.setCurrentRow(previous_nav)
                 settle(app)
-            dlg = StatementWhatsAppPreview(session, kind, party.id, win)
-            try:
-                dlg.show()
-                dlg.phone.setCurrentIndex(1)
-                settle(app)
-                if dlg.prepared is None or not dlg.message.toPlainText():
-                    raise RuntimeError(f"audit: statement preview not prepared for {kind}")
-                for action in (dlg.save_button, dlg.open_button):
-                    if (not action.isEnabled() or not action.isVisibleTo(dlg)
-                            or not dlg.footer.rect().contains(QRect(action.mapTo(dlg.footer, QPoint()), action.size()))):
-                        raise RuntimeError(f"audit: statement action clipped at {tag}")
-                capture(dlg, app, out, f"dlg_whatsapp_statement_{kind}_{tag}", report,
-                        dialog=True, screen_h=screen_h)
-                if (dlg.scroll.horizontalScrollBar().maximum()
-                        or not dlg.screen().availableGeometry().contains(dlg.frameGeometry())):
-                    raise RuntimeError(f"audit: statement preview clipped at {tag}")
-                page = dlg._render_preview(dlg.prepared)
-                try:
-                    page.show()
-                    settle(app)
-                    capture(page, app, out, f"dlg_whatsapp_statement_pdf_{kind}_{tag}", report,
-                            dialog=True, screen_h=screen_h)
-                finally:
-                    page.close()
-                    page.deleteLater()
-            finally:
-                dlg.close()
-                dlg.deleteLater()
     finally:
         whatsapp.save(con, by, original, expected=enabled)
 
-def _audit_contract(con, by, party, prefix, *, reminders):
+
+def _audit_contract(con, by, party, prefix):
     """A real posted contract owned by one audit scenario; repeated themes reuse it."""
     from datetime import date, timedelta
 
@@ -243,13 +321,14 @@ def _audit_contract(con, by, party, prefix, *, reminders):
         return existing[0]
     today = date.today()
     item = con.execute("SELECT id FROM items WHERE code='AUDIT-WA'").fetchone()[0]
+    con.execute("UPDATE customers SET credit_limit=max(credit_limit, 100000) WHERE id=?", (party.id,))
     sale = sales.post_sale(con, by, request_key=f"{prefix}-sale", customer_id=party.id,
                           lines=[SaleLineIn(item, 2, 10000)], payments=[Payment("installment", 20000)],
                           sale_date=today.isoformat())
     return installments.post_contract(
         con, by, request_key=f"{prefix}-contract", sale_id=sale.id, down=5000, rate_bp=1500,
         months=2, first_due=(today + timedelta(days=30)).isoformat(), national_id="29001011201234",
-        down_method="cash", contract_date=today.isoformat(), whatsapp_ok=reminders).id
+        down_method="cash", contract_date=today.isoformat()).id
 
 
 def _audit_receipt_payment(session):
@@ -258,7 +337,7 @@ def _audit_receipt_payment(session):
 
     con, by = session.con, session.user
     party = _party(session, "customer", "عميل تحصيل تجريبي", "01099997780", "01199997780")
-    contract_id = _audit_contract(con, by, party, "audit-wa-receipt-installment", reminders=False)
+    contract_id = _audit_contract(con, by, party, "audit-wa-receipt-installment")
     existing = con.execute("SELECT id,contract_id FROM installment_payments WHERE request_key=?",
                            ("audit-wa-payment",)).fetchone()
     if existing:
@@ -285,7 +364,7 @@ def _capture_reminder(win, session, app, out, tag, report, screen_h, capture, se
         whatsapp_consents.grant(con, by, "customer", party.id, "installment_reminder", party.mobile,
                                 confirmed=True, expected=grant)
     today = date.today()
-    contract_id = _audit_contract(con, by, party, "audit-wa-reminder", reminders=True)
+    contract_id = _audit_contract(con, by, party, "audit-wa-reminder")
     row = installment_view.collection_view(con, contract_id).rows[0]
     print(f"audit: reminder fixture {tag}: contract={contract_id}; first_due={row.due_date}; "
           f"amount={row.amount}; paid={row.paid}; remaining={row.remaining}", flush=True)
@@ -384,31 +463,31 @@ def _capture_reminder(win, session, app, out, tag, report, screen_h, capture, se
         capture(win, app, out, f"page_installments_reminders_{tag}", report)
         listing.show_preview_id(contract_id)
         settle(app)
-        actions = [b for _layout, buttons in listing._action_groups for b in buttons]
-        reminder = next((b for b in actions if b.text() == "تذكير عبر واتساب"), None)
-        if reminder is None or not reminder.isVisible() or not reminder.isEnabled():
+        actions = record_actions(listing)
+        reminder = actions.get("تذكير بالسداد — واتساب")
+        group = actions.get("تذكير بالسداد")
+        if reminder is None and group is not None and group.menu() is not None:
+            reminder = next((entry for entry in group.menu().actions() if entry.text() == "واتساب"), None)
+        if reminder is None or not reminder.isEnabled():
             raise RuntimeError(f"audit: reminder action missing at {tag}")
-        collect = next(b for b in actions if b.text() == "تحصيل قسط")
+        collect, more = record_buttons(listing)
+        if [collect.text(), more.text()] != ["تحصيل قسط", "المزيد"]:
+            raise RuntimeError(f"audit: collect and more are not grouped at {tag}")
+        check_compact_footer(listing)
         available = max(0, listing.preview.width() - 2 * tokens.LAYOUT["preview_padding"])
-        needed = collect.sizeHint().width() + reminder.sizeHint().width() + 8
+        needed = collect.sizeHint().width() + more.sizeHint().width() + 8
         grid = next(grid for grid, buttons in listing._action_groups if collect in buttons)
         print(f"audit: reminder row {tag}: available={available} needed={needed} "
               f"preview={listing.preview.geometry().getRect()} footer={listing.preview_footer.geometry().getRect()} "
               f"group={collect.parentWidget().geometry().getRect()} "
               f"grid={grid.geometry().getRect()} direction={collect.parentWidget().layoutDirection()} "
               f"origin={grid.originCorner()} spacing={grid.spacing()}", flush=True)
-        for action in (collect, reminder):
+        for action in (collect, more):
             print(f"audit: action {action.text()}: rect={action.geometry().getRect()} "
                   f"hint={action.sizeHint().toTuple()} min_hint={action.minimumSizeHint().toTuple()} "
                   f"min={action.minimumSize().toTuple()} max={action.maximumSize().toTuple()} "
                   f"visible={action.isVisible()} slot={grid.getItemPosition(grid.indexOf(action))}", flush=True)
         capture(win, app, out, f"page_installments_reminder_action_diagnostic_{tag}", report)
-        if collect.parentWidget() is not reminder.parentWidget():
-            raise RuntimeError(f"audit: reminder and collect actions are not grouped at {tag}")
-        if available >= needed and (collect.geometry().top() != reminder.geometry().top()
-                                    or collect.height() != reminder.height()
-                                    or collect.geometry().left() <= reminder.geometry().right()):
-            raise RuntimeError(f"audit: reminder and collect actions are not side by side in RTL at {tag}")
         header = listing.view.horizontalHeader()
         print(f"audit: reminder table {tag}: viewport={listing.view.viewport().width()} "
               f"header={header.length()} horizontal_max={listing.view.horizontalScrollBar().maximum()}", flush=True)
@@ -497,13 +576,10 @@ def _capture_receipts(win, session, app, out, tag, report, screen_h, capture, se
         listing = win.pages["installments"].list_page
         listing.show_preview_id(contract_id)
         settle(app)
-        actions = [b for _, buttons in listing._action_groups for b in buttons]
-        action = next((b for b in actions if b.text() == "إيصالات التحصيل"), None)
-        if action is None or not action.isEnabled() or not action.isVisible():
+        action = record_actions(listing).get("كشف حساب العقد")
+        if action is None or not action.isEnabled():
             raise RuntimeError(f"audit: receipt contract entry point missing at {tag}")
-        if not listing.preview_footer.rect().contains(
-                QRect(action.mapTo(listing.preview_footer, QPoint()), action.size())):
-            raise RuntimeError(f"audit: receipt contract entry point clipped at {tag}")
+        check_compact_footer(listing)
         capture(win, app, out, f"page_installments_receipt_action_{tag}", report)
         listing.hide_preview()
         win.nav.setCurrentRow(previous_nav)
@@ -531,6 +607,8 @@ def _capture_receipts(win, session, app, out, tag, report, screen_h, capture, se
                  InstallmentReceiptsDialog(session, contract_id, win))):
             try:
                 history.show()
+                if kind == "installment_receipt":
+                    history.tabs.setCurrentIndex(1)
                 settle(app)
                 index = history.view.model().index(0, 0)
                 point = history.view.visualRect(index).center()
@@ -539,7 +617,7 @@ def _capture_receipts(win, session, app, out, tag, report, screen_h, capture, se
                 QTest.mouseClick(history.view.viewport(), Qt.MouseButton.LeftButton, pos=point)
                 settle(app)
                 selected = history.selected_record() if kind == "customer_receipt" else history.selected()
-                button = history.wa_btn if kind == "customer_receipt" else history.preview_button
+                button = history.document_button if kind == "customer_receipt" else history.print_button
                 actual = selected.key[1] if kind == "customer_receipt" and selected else (
                     selected.id if selected else None)
                 if actual != identity or button is None or not button.isEnabled() or not button.isVisible():

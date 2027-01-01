@@ -153,7 +153,7 @@ def _value_event(con, by, kind: str, request_key, lines: list, disposal_date, re
             planned.append((seg, done, x.amount, sum(now[done:])))
         total = sum(p[2] for p in planned)
         new_id, number = _insert_header(con, by, kind, key, h, day, reason, reference, total, None,
-                                        "هبوط معيب" if kind == "impair" else "استرداد هبوط معيب",
+                                        "انخفاض معيب" if kind == "impair" else "استرداد انخفاض معيب",
                                         _value_entry(kind, total))
         for seg, done, amount, carried in planned:
             con.execute("INSERT INTO defective_disposal_lines (disposal_id, segment_id, unit_from, qty, amount) "
@@ -214,7 +214,7 @@ def reverse(con: sqlite3.Connection, by, *, request_key: str, disposal_id: int, 
         head = con.execute("SELECT kind, disposal_date, reference, reverses_id, ledger_amount, number "
                            "FROM defective_disposals WHERE id=?", (disposal_id,)).fetchone()
         if not head or head[3] is not None or head[0] not in ("classify", "impair", "recover", "scrap_loss", "repair"):
-            raise DefectiveError("يُعكس مستند تصنيف أو هبوط أو استرداد أو شطب أو إصلاح أصلي فقط (ومرتجع المورد بعكسه)")
+            raise DefectiveError("يُعكس مستند تصنيف أو انخفاض أو استرداد أو شطب أو إصلاح أصلي فقط (ومرتجع المورد بعكسه)")
         if con.execute("SELECT 1 FROM defective_disposals WHERE reverses_id=?", (disposal_id,)).fetchone():
             raise DefectiveError("المستند معكوس سابقًا")
         if day < head[1]:

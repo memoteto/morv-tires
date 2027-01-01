@@ -93,7 +93,7 @@ class Defect1AtomicRestore(_Device):
         f = self._backup_file()
         users.create_user(self.con, self.admin, "later", "لاحق", "Later12345", "cashier")
         self.con.close()
-        safety = backup.restore_file(self.db, f, secret=PW)
+        safety = backup.restore_file(self.db, f, secret=PW, by=self.admin)
         self.assertTrue(safety and safety.exists())
         self.con = open_main_db(self.db)
         names = {r[0] for r in self.con.execute("SELECT username FROM users")}

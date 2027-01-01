@@ -90,6 +90,38 @@ class LicenseStateTest(unittest.TestCase):
         with self.assertRaises(LicenseError):
             self.new_store().activate(self.token())
 
+    def test_deleting_activation_file_does_not_reset_clock_floor(self):
+        token = self.token()
+        self.store.activate(token)
+        self.wall = START + 10 * DAY
+        self.assertEqual(self.new_store().check().state, "expired")
+        self.path.unlink()
+        self.wall = START + DAY
+        with self.assertRaises(LicenseError):
+            self.new_store().activate(token)
+        self.assertFalse(self.path.exists())
+
+    def test_deleting_activation_file_with_correct_clock_still_reactivates(self):
+        token = self.token()
+        self.store.activate(token)
+        self.path.unlink()
+        self.wall += 60
+        self.assertEqual(self.new_store().activate(token).state, "active")
+
+    @unittest.skipIf(os.name == "nt", "POSIX permission bits")
+    def test_witness_file_is_owner_only(self):
+        self.store.activate(self.token())
+        witness = self.path.with_name("activation.seen")
+        self.assertTrue(witness.exists())
+        self.assertEqual(witness.stat().st_mode & 0o077, 0)
+
+    def test_corrupt_witness_is_ignored(self):
+        token = self.token()
+        self.store.activate(token)
+        self.path.unlink()
+        self.path.with_name("activation.seen").write_text("garbage", encoding="ascii")
+        self.assertEqual(self.new_store().activate(token).state, "active")
+
     def test_monotonic_elapsed_prevents_frozen_clock_extending_trial(self):
         self.store.activate(self.token(days=1))
         self.wall = START + DAY - 30
@@ -136,7 +168,7 @@ class LicenseStateTest(unittest.TestCase):
             with self.assertRaises(LicenseError):
                 self.store.activate(self.token(permanent=True))
         self.assertEqual(self.path.read_bytes(), before)
-        self.assertEqual(list(self.path.parent.iterdir()), [self.path])
+        self.assertEqual({item.name for item in self.path.parent.iterdir()}, {"activation.json", "activation.seen"})
         self.assertEqual(self.new_store().check().license.kind, "trial")
 
 

@@ -111,10 +111,10 @@ def _eligible_ids(con, config, day, query):
         "JOIN customers cu ON cu.id=c.customer_id "
         "JOIN whatsapp_consents g ON g.customer_id=cu.id AND g.purpose='installment_reminder' "
         "AND g.revoked_at IS NULL "
-        f"WHERE r.due_date IN ({marks}) AND cu.active=1 AND cu.whatsapp_ok=1 AND c.whatsapp_ok=1 "
+        f"WHERE r.due_date IN ({marks}) AND cu.active=1 AND cu.whatsapp_ok=1 "
         "AND (cu.name LIKE ? OR cu.mobile LIKE ? OR c.number LIKE ?) "
         "AND r.amount+r.tax > "
-        "coalesce((SELECT sum(amount) FROM installment_payment_lines WHERE row_id=r.id),0) + "
+        "coalesce((SELECT sum(amount) FROM installment_line_events WHERE row_id=r.id),0) + "
         "coalesce((SELECT sum(amount) FROM installment_return_allocations WHERE row_id=r.id),0) "
         "AND NOT EXISTS (SELECT 1 FROM whatsapp_consents newer WHERE newer.customer_id=g.customer_id "
         "AND newer.phone=g.phone AND newer.purpose=g.purpose AND newer.id>g.id)",

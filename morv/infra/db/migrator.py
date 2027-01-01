@@ -12,7 +12,9 @@ _NAME = re.compile(r"^(\d{4})_([a-z0-9_]+)\.sql$")
 _FK_OFF = {(13, "installment_returns"), (29, "stock_adjustments"),
            (31, "opening_inventory"), (37, "sale_output_vat"),
            (40, "stock_issue_return_journal"), (41, "vat_treasury_movements"),
-           (59, "supplier_offer_identity")}   # rebuild parent tables with live children
+           (59, "supplier_offer_identity"),
+           (77, "item_kind_accessory"),
+           (89, "purchase_layer_increase")}   # rebuild parent tables with live children
 
 _BOOTSTRAP = """CREATE TABLE IF NOT EXISTS schema_migrations (
   version    INTEGER PRIMARY KEY,
@@ -34,6 +36,15 @@ class Migration:
     checksum: str
 
 
+# Known historical checksum -> exact corrected checksum, scoped to its own migration.
+_KNOWN_EDITED = {
+    32: {
+        "4dd9c02873e350f6d160df5b85f7ea4823d05a546a954de3ce1d589762ef10c5":
+        "34913941bbe072ce597ca339c27a444cb298fc99c9e3ef3cfa6124bbb4afb076",
+    },
+}
+
+
 def _checksum(sql: str) -> str:
     return hashlib.sha256(sql.replace("\r\n", "\n").encode("utf-8")).hexdigest()
 
@@ -50,6 +61,11 @@ def load_migrations(folder: Path = MIGRATIONS_DIR) -> list:
         if mig.version != i:
             raise MigrationError(f"ترقيم الترقيات غير متتالٍ عند {mig.version:04d}")
     return found
+
+
+def foreign_key_problems(con: sqlite3.Connection) -> list:
+    """Broken links except old audit rows of an absent user, which stay as written."""
+    return [r for r in con.execute("PRAGMA foreign_key_check") if not (r[0] == "audit_log" and r[2] == "users")]
 
 
 def applied(con: sqlite3.Connection) -> dict:
@@ -71,7 +87,8 @@ def pending(con: sqlite3.Connection, migrations=None) -> list:
     for v, checksum in done.items():
         if v not in by_version:
             raise MigrationError(f"القاعدة فيها ترقية {v:04d} غير موجودة في هذا الإصدار (إصدار أقدم من القاعدة؟)")
-        if by_version[v].checksum != checksum:
+        expected = _KNOWN_EDITED.get(v, {}).get(checksum, checksum)
+        if by_version[v].checksum != expected:
             raise MigrationError(f"ملف الترقية {v:04d} تغيّر بعد تطبيقه — ممنوع تعديل ترقية قديمة")
     return [m for m in migrations if m.version not in done]
 
@@ -104,7 +121,7 @@ def migrate(con: sqlite3.Connection, migrations=None, before_apply=None) -> list
             con.executescript(script)
             # A table rebuild can leave rows pointing at what is gone without SQLite objecting;
             # the check before COMMIT turns that into a rollback instead of corrupt data.
-            broken = con.execute("PRAGMA foreign_key_check").fetchall()
+            broken = foreign_key_problems(con)
             if broken:
                 tables = "، ".join(sorted({r[0] for r in broken}))
                 raise MigrationError(f"الترقية {mig.version:04d}_{mig.name} تترك {len(broken)} ارتباطًا مكسورًا في: {tables}")

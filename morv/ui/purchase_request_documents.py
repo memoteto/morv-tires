@@ -1,12 +1,12 @@
 """Share the same quantity-only purchase request through existing document services."""
 from contextlib import contextmanager
-from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtWidgets import QComboBox, QFileDialog
 
 from morv.core.whatsapp import WhatsAppError
 from morv.infra import purchase_request_communication as communication, purchase_requests as requests, shop
+from morv.infra.db.connection import DatabaseFailure
 from morv.infra.reports import CODE, TEXT, Table
 from morv.infra.whatsapp_attachments import temporary_pdf
 from morv.ui import print_doc, printing, report_export
@@ -34,7 +34,7 @@ def request_table(request):
 
 
 def identity(con):
-    return replace(shop.load(con), paper="a4", show_policy=False)
+    return print_doc.a4_identity(shop.load(con))
 
 
 def _review(session, request, expected_shop):
@@ -47,11 +47,50 @@ class RequestPrintPreview(printing.PrintPreview):
     def __init__(self, session, request, parent=None):
         self.session, self.request = session, request
         super().__init__(parent, identity(session.con), request_document(request))
+        self.add_document_menu("تحميل", "fa6-download", [
+            ("PDF", lambda: self._download("pdf"), True, "fa6-file-pdf"),
+            ("Excel", lambda: self._download("xlsx"), True, "fa6-file-excel"),
+            ("صورة PNG", lambda: self._download("png"), True, "fa6-image"),
+        ])
+        sharing = []
+        if session.can("whatsapp.communicate"):
+            sharing.append(("واتساب", self._whatsapp, True, "fa6-whatsapp"))
+        if session.can("email.communicate"):
+            sharing.append(("البريد", self._email, True, "fa6-envelope"))
+        self.add_document_menu("إرسال", "fa6-share-nodes", sharing)
+
+    def _download(self, kind):
+        try:
+            _review(self.session, self.request, self.shop)
+            download(self, self.session, self.request, kind)
+        except (requests.RequestError, DatabaseFailure, printing.PrintError, WhatsAppError, OSError) as error:
+            self.notice.show_message(str(error))
+
+    def _whatsapp(self):
+        try:
+            _review(self.session, self.request, self.shop)
+        except (requests.RequestError, DatabaseFailure) as error:
+            self.notice.show_message(str(error))
+            return
+        if self.session.can("whatsapp.communicate"):
+            open_whatsapp(self, self.session, self.request)
+
+    def _email(self):
+        from morv.ui.email_documents import open_documents
+
+        try:
+            _review(self.session, self.request, self.shop)
+        except (requests.RequestError, DatabaseFailure) as error:
+            self.notice.show_message(str(error))
+            return
+        if self.session.can("email.communicate"):
+            open_documents(self, self.session, "purchase_request", self.request.id,
+                           revision=self.request.revision_id)
 
     def _print(self):
         try:
             _review(self.session, self.request, self.shop)
-        except requests.RequestError as error:
+        except (requests.RequestError, DatabaseFailure) as error:
             self.notice.show_message(str(error))
             return
         super()._print()
@@ -120,7 +159,7 @@ class RequestShareDialog(_AttachmentWhatsAppPreview):
     def _prepare(self, selected):
         preview = communication.prepare(self.session.con, self.session.user, self.request.id,
                                         self.request.revision_id, self.recipient.supplier_id, selected)
-        if preview.request != self.request or replace(preview.shop, paper="a4", show_policy=False) != self.identity:
+        if preview.request != self.request or print_doc.a4_identity(preview.shop) != self.identity:
             raise WhatsAppError("تغير الطلب أو بيانات المحل؛ أعد فتح المعاينة")
         return preview
 

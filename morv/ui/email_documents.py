@@ -28,6 +28,12 @@ _STATEMENT = ("customer_statement", "supplier_statement")
 
 
 def _render(data):
+    if data.ref.kind in ("supplier_offer", "supplier_award"):
+        from morv.ui.rfq_print_document import document
+        try:
+            return document(data.document)
+        except ValueError as error:
+            raise EmailError(str(error)) from error
     if isinstance(data.document, Table):
         return data.document
     if data.ref.kind == "purchase_request":
@@ -38,6 +44,9 @@ def _render(data):
     if data.ref.kind == "sale_quote":
         from morv.ui.sale_quote_documents import quote_document
         return quote_document(data.document)
+    if data.ref.kind in ("installment_contract", "installment_bundle", "installment_original_schedule",
+                         "installment_schedule", "customer_deposit"):
+        return printing.shared_document(data.ref.kind, data.document)
     if data.ref.kind in ("customer_receipt", "installment_receipt"):
         return printing.receipt_document(data.document)
     if data.ref.kind in ("sale_return", "purchase_return"):
@@ -47,13 +56,14 @@ def _render(data):
 
 
 def _identity(data):
-    return replace(data.shop, paper="a4", show_policy=data.ref.kind == "sale" and data.shop.show_policy)
+    return print_doc.a4_identity(data.shop, show_policy=data.ref.kind == "sale" and data.shop.show_policy)
 
 
-def _make_pdf(data, document):
+def _make_pdf(data, document, *, printed_at=None, on_preview=None):
     identity = _identity(data)
     if isinstance(document, Table):
-        writer = lambda path: report_export.export_pdf(document, path, shop=identity)
+        writer = lambda path: report_export.export_pdf(document, path, shop=identity,
+                                                       printed_at=printed_at, on_preview=on_preview)
     else:
         writer = lambda path: print_doc.write_pdf(identity, document, path, "a4")
     try:
@@ -75,7 +85,7 @@ class EmailComposeDialog(Modal):
         self.pdf = None
         self.busy = False
         self._finished_send = False
-        self.body.addWidget(muted(f"{data.label} · {ltr(data.number)} · {data.name}"))
+        self.body.addWidget(muted(f"{data.label} · {ltr(data.number)} · {data.name}", plain=True))
         self.recipient = ltr_edit()
         self.recipient.setReadOnly(True)
         self.recipient.setText(data.recipient)
@@ -128,15 +138,24 @@ class EmailComposeDialog(Modal):
         self.send_btn.setEnabled(False)
         try:
             self._fresh()
-            document = _render(self.data)
-            pdf = _make_pdf(self.data, document)
-            identity = _identity(self.data)
+            data = self.data
+            document = _render(data)
+            identity = _identity(data)
             if isinstance(document, Table):
-                dlg = printing.ReportPreview(self, document, identity, datetime.now().strftime("%Y-%m-%d %H:%M"))
+                stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
+                prepared = []
+                pdf = printing.render_report(self, document, lambda: _make_pdf(
+                    data, document, printed_at=stamp, on_preview=prepared.append))
+                self._fresh()
+                if len(prepared) != 1:
+                    raise EmailError("لم يكتمل تجهيز معاينة المرفق")
+                dlg = printing.ReportPreview(self, document, identity, stamp, presentation=prepared[0])
             else:
+                pdf = _make_pdf(data, document)
                 dlg = printing.PrintPreview(self, identity, document)
                 dlg.print_btn.hide()
             try:
+                self._fresh()
                 dlg.exec()
             finally:
                 dlg.deleteLater()
@@ -276,11 +295,11 @@ class EmailDocumentPicker(Modal):
         self.accept()
 
 
-def can_open(session, scope, identity):
+def can_open(session, scope, identity, *, kinds=None):
     if session.readonly or session.trial_demo:
         return False
     try:
-        return bool(email_documents.choices(session.con, session.user, scope, identity))
+        return bool(email_documents.choices(session.con, session.user, scope, identity, kinds=kinds))
     except (EmailError, ValueError, LookupError, DatabaseFailure):
         return False
 
@@ -299,11 +318,11 @@ def open_ref(parent, session, ref):
         dlg.deleteLater()
 
 
-def open_documents(parent, session, scope, identity, *, revision=None):
+def open_documents(parent, session, scope, identity, *, revision=None, kinds=None):
     if session.readonly or session.trial_demo:
         return
     try:
-        choices = email_documents.choices(session.con, session.user, scope, identity)
+        choices = email_documents.choices(session.con, session.user, scope, identity, kinds=kinds)
         if revision is not None:
             choices = tuple((ref, label) for ref, label in choices if ref.revision == revision)
         if not choices:

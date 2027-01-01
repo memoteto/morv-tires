@@ -1,4 +1,4 @@
-"""Runs read-only fetches off the UI thread and keeps every thread alive until it finishes."""
+"""Runs read-only fetches and non-database tasks off the UI thread, with shared lifetime management."""
 import atexit
 
 from PySide6.QtCore import QObject, Qt, QThread, Signal, Slot
@@ -26,7 +26,8 @@ class _Worker(QObject):
         # Opened and closed in this thread: sqlite connections must not cross threads.
         reader = None
         try:
-            reader = open_reader(self._path)
+            if self._path is not None:
+                reader = open_reader(self._path)
             self.done.emit(self._fn(reader), "")
         except Exception as e:
             self.done.emit(None, str(e) or type(e).__name__)
@@ -73,6 +74,22 @@ def run_async(fn, on_done, owner: QObject, con) -> None:
             result, err = None, str(e) or type(e).__name__
         on_done(result, err)
         return
+    _launch(fn, on_done, owner, path)
+
+
+def run_task(fn, on_done, owner: QObject) -> None:
+    """Run a task with no database connection and deliver its result on the GUI thread."""
+    if SYNC:
+        try:
+            result, err = fn(), ""
+        except Exception as error:
+            result, err = None, str(error) or type(error).__name__
+        on_done(result, err)
+        return
+    _launch(lambda _reader: fn(), on_done, owner, None)
+
+
+def _launch(fn, on_done, owner, path):
     worker = _Worker(fn, path)
     thread = QThread()
     receiver = _Receiver(owner, on_done)

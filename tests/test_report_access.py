@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import closing
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -102,6 +103,17 @@ class ReportAccessTest(unittest.TestCase):
                     "cash_count_history", "suspended", "vat", "vat_differences"):
             with self.subTest(key=key):
                 self.assertEqual(self.build(self.viewer, key), self.build(self.admin, key))
+
+    def test_centred_columns_follow_their_headings_when_cost_columns_are_hidden(self):
+        table = reports.Table("purchase_returns", "t", "s", ("أ", "الكمية", "ب", "قيمة المخزون", "ج"),
+                              (reports.TEXT,) * 5, (("line", ("1", "2", "3", "4", "5")),), centered=(2, 4))
+        safe = reports.restrict(table, False)
+        self.assertEqual(safe.headers, ("أ", "ب", "ج"))
+        self.assertEqual(tuple(safe.headers[i] for i in safe.centered), ("ب", "ج"))
+        self.assertEqual(reports.restrict(table, True).centered, (2, 4))
+        hidden_centre = replace(table, centered=(1, 2))              # a hidden column is no longer centred
+        self.assertEqual(tuple(reports.restrict(hidden_centre, False).headers[i] for i in
+                               reports.restrict(hidden_centre, False).centered), ("ب",))
 
     def test_permission_revoked_during_build_is_rechecked(self):
         holder = self._cashier("midbuild", ["reports.view", "items.cost_view"])

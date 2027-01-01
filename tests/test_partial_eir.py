@@ -3,6 +3,7 @@ import shutil
 import sqlite3
 import tempfile
 import unittest
+from unittest import mock
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP, localcontext
 from pathlib import Path
@@ -43,6 +44,33 @@ class PartialEirMathTest(unittest.TestCase):
                           result.remaining_claim), (2000, 0, 5775))
         self.assertEqual(result.modified_future, tuple(self.value().modified_future))
         self.assertEqual(len(result.fingerprint), 64)
+
+    def test_malformed_inputs_are_refused_not_guessed(self):
+        cases = [
+            dict(effective_date=20260101),
+            dict(effective_date="2026-1-1"),
+            dict(effective_date="not-a-date"),
+            dict(carrying_before=-1),
+            dict(received=1.5),
+            dict(modified_future="2027-01-01"),
+            dict(modified_future=[("2027-01-01", 1, 1)]),
+            dict(classification="derecognition"),
+            dict(original_annual_rate=Decimal("-0.1")),
+            dict(original_annual_rate=Decimal("NaN")),
+        ]
+        for case in cases:
+            with self.subTest(case=case), self.assertRaises(ModificationError):
+                self.value(**case)
+
+    def test_more_than_24_instalments_are_refused_for_that_reason(self):
+        flows = [(date(2027, 1, 1).replace(day=1 + i % 28, month=1 + i // 28).isoformat(), 1) for i in range(25)]
+        for name in ("original_future", "modified_future"):
+            with self.subTest(name=name), self.assertRaisesRegex(ModificationError, "at most 24"):
+                self.value(**{name: flows})
+
+    def test_an_astronomical_rate_is_refused_cleanly(self):
+        with self.assertRaises(ModificationError):
+            self.value(original_annual_rate=Decimal("1E+400"))
 
     def test_original_contract_rate_matches_the_separate_eir_engine(self):
         reference = calculate(10000, "2026-01-01", self.ORIGINAL)
@@ -152,11 +180,13 @@ class PartialModificationMigrationTest(unittest.TestCase):
                 "VALUES ('service','PART-EIR-SVC','خدمة','خدمه',1200000,1200000,1200000) "
                 "RETURNING id"
             ).fetchone()[0]
-            sale = sales.post_sale(
-                con, manager, request_key="part-eir-sale-test",
-                customer_id=customer_id, lines=[SaleLineIn(service_id, 1, 1200000)],
-                payments=[Payment("installment", 1200000)], sale_date="2025-07-10",
-            )
+            # Schema 14 predates the tables the credit-limit check reads, so the check is skipped here.
+            with mock.patch.object(sales, "_check_customer"):
+                sale = sales.post_sale(
+                    con, manager, request_key="part-eir-sale-test",
+                    customer_id=customer_id, lines=[SaleLineIn(service_id, 1, 1200000)],
+                    payments=[Payment("installment", 1200000)], sale_date="2025-07-10",
+                )
             contract = installments.post_contract(
                 con, manager, request_key="part-eir-contract-test",
                 sale_id=sale.id, down=200000, rate_bp=1500, months=10,
@@ -167,6 +197,14 @@ class PartialModificationMigrationTest(unittest.TestCase):
             con.execute("CREATE VIEW active_interest_recognitions AS SELECT * FROM interest_recognitions")
             # Same for the spread interest tax: current collection code reads installment_rows.tax (0044)
             con.execute("ALTER TABLE installment_rows ADD COLUMN tax INTEGER NOT NULL DEFAULT 0")
+            # And the instalment event views of 0082: before any reversal exists they equal the plain tables
+            con.execute("CREATE VIEW installment_line_events AS SELECT l.row_id AS row_id, l.payment_id AS payment_id, "
+                        "p.contract_id AS contract_id, p.payment_date AS event_date, p.method AS method, "
+                        "l.amount AS amount FROM installment_payment_lines l "
+                        "JOIN installment_payments p ON p.id = l.payment_id")
+            con.execute("CREATE VIEW installment_payment_events AS SELECT p.id AS payment_id, "
+                        "p.contract_id AS contract_id, p.payment_date AS event_date, p.method AS method, "
+                        "p.amount AS amount FROM installment_payments p")
             interest_recognition.recognise_month(
                 con, manager, contract_id=contract.id, period="2025-07",
                 entry_date="2025-08-01",

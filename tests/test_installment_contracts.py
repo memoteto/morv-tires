@@ -27,7 +27,7 @@ class ContractTest(unittest.TestCase):
             "VALUES ('service','SV-1','خدمة','خدمه',1200000,1200000,1200000) RETURNING id").fetchone()[0]
         self.cust = self.con.execute(
             "INSERT INTO customers (name, name_norm, mobile, credit_limit) "
-            "VALUES ('عميل وهمي','عميل وهمي','01000000011',0) RETURNING id").fetchone()[0]
+            "VALUES ('عميل وهمي','عميل وهمي','01000000011',100000000) RETURNING id").fetchone()[0]
         self.n = 0
         self.sale = self.sell(1200000)
 
@@ -131,6 +131,22 @@ class ContractTest(unittest.TestCase):
             with self.assertRaises(ContractError, msg=str(kw)):
                 self.contract(**kw)
         self.assertEqual(self.counts(), before)
+
+    def test_a_schedule_without_a_finite_effective_rate_is_refused_at_signing(self):
+        """100% on two months with the first instalment on the signing day leaves nothing to finance."""
+        before = self.counts()
+        with self.assertRaisesRegex(ContractError, "الفائدة الفعلية"):
+            self.contract(rate_bp=10000, months=2, first_due="2026-11-13")
+        self.assertEqual(self.counts(), before)
+        self.assertEqual(self.con.execute("SELECT count(*) FROM interest_recognitions").fetchone()[0], 0)
+
+    def test_neighbours_of_the_unsupported_schedule_are_still_accepted(self):
+        for kw in ({"rate_bp": 10000, "months": 2, "first_due": "2026-11-14"},
+                   {"rate_bp": 9000, "months": 2, "first_due": "2026-11-13"},
+                   {"rate_bp": 10000, "months": 3, "first_due": "2026-11-13"}):
+            with self.subTest(**kw):
+                sale = self.sell(1200000)
+                self.assertTrue(self.contract(sale_id=sale.id, **kw).number)
 
     def test_down_without_a_method_is_refused(self):
         with self.assertRaises(ContractError):

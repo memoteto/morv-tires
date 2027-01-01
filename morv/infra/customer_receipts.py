@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from morv.core.sales_rules import PAYMENT_ACCOUNT
-from morv.infra import ledger
+from morv.infra import customer_statement, ledger
 from morv.infra.customer_statement import CUSTOMER_ACCOUNT
 from morv.infra.db.connection import transaction
 from morv.infra.users import audit, has_permission
@@ -58,15 +58,103 @@ def customer_balance(con: sqlite3.Connection, customer_id: int) -> int:
     return opening + sold - refunded - received(con, customer_id) - applied_deposits(con, customer_id)
 
 
+def _installment_lines(con: sqlite3.Connection) -> tuple[str, str]:
+    """Posted 1320 lines joined to their source documents, and the SQL naming the customer who owns each."""
+    # Historical fixtures built before the reversal tables have no reversal entries to attribute.
+    reversals = con.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                            "AND name='installment_payment_reversals'").fetchone() is not None
+    reversal_join = ("LEFT JOIN installment_payment_reversals pv ON e.source_type = 'installment_payment_reversal' "
+                     "AND pv.id = e.source_id LEFT JOIN installment_payments pp ON pp.id = pv.payment_id "
+                     if reversals else "")
+    contract = "coalesce(p.contract_id, pp.contract_id)" if reversals else "p.contract_id"
+    source = (
+        "FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id "
+        "LEFT JOIN sales s ON e.source_type = 'sale' AND s.id = e.source_id "
+        "LEFT JOIN installment_contracts c ON e.source_type = 'installment_contract' AND c.id = e.source_id "
+        "LEFT JOIN installment_payments p ON e.source_type = 'installment_payment' AND p.id = e.source_id "
+        + reversal_join +
+        "LEFT JOIN installment_contracts pc ON pc.id = " + contract + " "
+        "LEFT JOIN sale_returns r ON e.source_type = 'sale_return' AND r.id = e.source_id "
+        "LEFT JOIN sales rs ON rs.id = r.sale_id "
+        "WHERE l.account_code = '1320' AND e.status = 'posted' ")
+    return source, "coalesce(s.customer_id, c.customer_id, pc.customer_id, rs.customer_id)"
+
+
+def installment_balance(con: sqlite3.Connection, customer_id: int) -> int:
+    """Instalment receivable the customer owes on 1320, attributed from each ledger line's source document."""
+    source, owner = _installment_lines(con)
+    return con.execute(f"SELECT coalesce(sum(l.debit - l.credit), 0) {source}AND {owner} = ?",
+                       (customer_id,)).fetchone()[0]
+
+
+def unattributed_installment(con: sqlite3.Connection) -> list[tuple]:
+    """(entry, date, debit, credit) of 1320 entries no document owns; never given to a customer."""
+    source, owner = _installment_lines(con)
+    return con.execute(f"SELECT e.id, e.entry_date, sum(l.debit), sum(l.credit) {source}AND {owner} IS NULL "
+                       "GROUP BY e.id ORDER BY e.entry_date, e.id").fetchall()
+
+
+def credit_exposure(con, customer_id: int) -> int:
+    """Existing credit and instalment receivables, each counted once."""
+    return customer_balance(con, customer_id) + installment_balance(con, customer_id)
+
+
+def credit_capacity(con, customer_id: int, limit: int) -> int:
+    """Current approved limit plus deposits still held as security."""
+    return limit + max(0, deposit_balance(con, customer_id))
+
+
 _DEPOSIT_JOIN = "FROM customer_deposits d LEFT JOIN customer_deposits o ON o.id = d.reverses_id WHERE d.customer_id=?"
+_DEPOSIT_EFFECT = ("CASE d.kind WHEN 'deposit' THEN d.amount ELSE CASE WHEN d.kind = 'reversal' "
+                   "THEN CASE o.kind WHEN 'deposit' THEN -d.amount ELSE d.amount END ELSE -d.amount END END")
+
+
+def _minimum_since(events, day: str) -> int:
+    """Smallest end-of-day balance from day onward, including a day with no movement."""
+    balance = 0
+    low = None
+    for event_day, effect in events:
+        if event_day > day and low is None:
+            low = balance
+        balance += effect
+        if event_day >= day:
+            low = balance if low is None else min(low, balance)
+    return balance if low is None else low
+
+
+def historical_debt_room(con, customer_id: int, day: str) -> int:
+    return _minimum_since(customer_statement.daily_debt_movements(con, customer_id), day)
+
+
+def _daily_deposit_movements(con, customer_id: int):
+    return con.execute(
+        f"SELECT d.doc_date, sum({_DEPOSIT_EFFECT}) " + _DEPOSIT_JOIN
+        + " GROUP BY d.doc_date ORDER BY d.doc_date", (customer_id,))
+
+
+def historical_deposit_room(con, customer_id: int, day: str) -> int:
+    return _minimum_since(_daily_deposit_movements(con, customer_id), day)
+
+
+def historical_credit_room(con, customer_id: int, day: str, credit_limit: int) -> int:
+    """Minimum daily headroom using the current configured limit, not an inferred past limit."""
+    debts = dict(customer_statement.daily_debt_movements(con, customer_id))
+    deposits = dict(_daily_deposit_movements(con, customer_id))
+    debt = held = 0
+    room = None
+    for event_day in sorted(debts.keys() | deposits.keys() | {day}):
+        debt += debts.get(event_day, 0)
+        held += deposits.get(event_day, 0)
+        if event_day >= day:
+            available = credit_limit + max(0, held) - debt
+            room = available if room is None else min(room, available)
+    return room
 
 
 def deposit_balance(con: sqlite3.Connection, customer_id: int) -> int:
     """Customer deposit still held: deposits minus refunds and applications, reversals undone."""
     return con.execute(
-        "SELECT coalesce(sum(CASE d.kind WHEN 'deposit' THEN d.amount ELSE CASE WHEN d.kind = 'reversal' "
-        "THEN CASE o.kind WHEN 'deposit' THEN -d.amount ELSE d.amount END ELSE -d.amount END END), 0) "
-        + _DEPOSIT_JOIN, (customer_id,)).fetchone()[0]
+        f"SELECT coalesce(sum({_DEPOSIT_EFFECT}), 0) " + _DEPOSIT_JOIN, (customer_id,)).fetchone()[0]
 
 
 def applied_deposits(con: sqlite3.Connection, customer_id: int) -> int:
@@ -132,6 +220,7 @@ def post_receipt(con: sqlite3.Connection, by, *, request_key: str, customer_id: 
     notes = (notes or "").strip() or None
 
     with transaction(con):
+        _require(con, by)
         h = _digest("receipt", customer_id, day, amount, method, notes)
         old = con.execute("SELECT id, number, amount, payload_hash FROM customer_receipts WHERE request_key=?",
                           (key,)).fetchone()
@@ -141,14 +230,13 @@ def post_receipt(con: sqlite3.Connection, by, *, request_key: str, customer_id: 
             return PostedReceipt(old[0], old[1], old[2], True)
         if not con.execute("SELECT 1 FROM customers WHERE id=?", (customer_id,)).fetchone():
             raise ReceiptError("العميل غير موجود")
-        if day < (con.execute("SELECT min(sale_date) FROM sales WHERE customer_id=?", (customer_id,)).fetchone()[0]
-                  or day):
-            raise ReceiptError("تاريخ القبض قبل أول فاتورة للعميل")
         owed = customer_balance(con, customer_id)
         if owed <= 0:
             raise ReceiptError("لا يوجد دين آجل على هذا العميل")
         if amount > owed:
             raise ReceiptError("مبلغ القبض أكبر من دين العميل")
+        if day < date.today().isoformat() and amount > historical_debt_room(con, customer_id, day):
+            raise ReceiptError("مبلغ القبض أكبر من الدين المتاح في تاريخ القبض أو بعده")
         new_id = con.execute("SELECT coalesce(max(id), 0) + 1 FROM customer_receipts").fetchone()[0]
         number = f"CR-{day[:4]}-{new_id:06d}"
         try:
@@ -172,6 +260,7 @@ def reverse_receipt(con: sqlite3.Connection, by, *, request_key: str, receipt_id
     if not reason:
         raise ReceiptError("سبب العكس مطلوب")
     with transaction(con):
+        _require(con, by)
         h = _digest("reversal", receipt_id, reason)
         old = con.execute("SELECT id, number, amount, payload_hash FROM customer_receipts WHERE request_key=?",
                           (key,)).fetchone()
@@ -205,8 +294,9 @@ def reverse_receipt(con: sqlite3.Connection, by, *, request_key: str, receipt_id
     return PostedReceipt(new_id, number, src[3], False)
 
 
-def history(con: sqlite3.Connection, customer_id: int) -> list[tuple]:
+def history(con: sqlite3.Connection, customer_id: int, *, document_id=None) -> list[tuple]:
     """Receipts and reversals of one customer, newest first, with a flag for receipts already reversed."""
     return con.execute("SELECT r.id, r.number, r.kind, r.receipt_date, r.method, r.amount, r.notes, "
                        "EXISTS (SELECT 1 FROM customer_receipts x WHERE x.reverses_id = r.id) "
-                       "FROM customer_receipts r WHERE r.customer_id=? ORDER BY r.id DESC", (customer_id,)).fetchall()
+                       "FROM customer_receipts r WHERE r.customer_id=? AND (? IS NULL OR r.id=?) ORDER BY r.id DESC",
+                       (customer_id, document_id, document_id)).fetchall()
