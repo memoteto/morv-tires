@@ -1,7 +1,7 @@
 """Small shared UI pieces, so screens stay consistent."""
 import re
 
-from PySide6.QtCore import QDate, QEvent, QLocale, QModelIndex, QRect, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QDate, QEvent, QLocale, QModelIndex, QObject, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap, QPalette, QStandardItem, QStandardItemModel, QTextCharFormat
 from PySide6.QtWidgets import (QApplication, QCalendarWidget, QCompleter, QDateEdit, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout, QLineEdit,
                                QMenu, QPlainTextEdit, QPushButton, QSizePolicy, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableView, QToolButton, QVBoxLayout,
@@ -11,6 +11,21 @@ from morv.core.money import to_latin
 from morv.core.text import ltr
 from morv.ui import icons, tokens
 from morv.ui.tokens import DARK, LIGHT
+
+
+class ScrollSettler(QObject):
+    """Drop the horizontal bar Qt keeps although the columns fit; a real overflow keeps its bar."""
+
+    def __init__(self, table):
+        super().__init__(table)
+        table.horizontalScrollBar().rangeChanged.connect(self.settle)
+        table.horizontalHeader().sectionResized.connect(self.settle)
+
+    def settle(self, *_args) -> None:
+        table = self.parent()
+        bar = table.horizontalScrollBar()
+        if bar.maximum() and table.horizontalHeader().length() <= table.viewport().width():
+            bar.setRange(0, 0)
 
 
 def card(title: str | None = None, *, compact: bool = False) -> tuple[QFrame, QVBoxLayout]:

@@ -221,6 +221,24 @@ class BackupLifecycleReviewTest(test_ui_phase1._Base):
         runner.wait.return_value = True
         self.assertTrue(w.close())
 
+    def test_stalled_work_time_copy_vetoes_logout_before_drafts_and_resumes_timers(self):
+        from morv.ui import shell
+        self.make_admin()
+        w = own_widget(self, shell.MainWindow(self.session(), self.app))
+        w.startup_timer.start(1500)
+        w.session.on_logout = mock.Mock()
+        w._auto_job = mock.Mock(running=True)
+        w._auto_job.wait.return_value = False
+        with mock.patch.object(shell, "info") as warning, mock.patch.object(shell, "AUTO_STOP_LIMIT_SECONDS", 0), \
+                mock.patch.object(w, "confirm_leave") as confirm:
+            w.logout()
+        warning.assert_called_once()
+        w.session.on_logout.assert_not_called()
+        confirm.assert_not_called()
+        w._auto_job.cancel.assert_called_once()
+        self.assertTrue(w.isEnabled() and w.auto_backup_timer.isActive() and w.startup_timer.isActive())
+        self.assertFalse(w._closing)
+
     def test_startup_completion_refreshes_open_table_without_losing_selection(self):
         from morv.ui import shell
         self.make_admin()

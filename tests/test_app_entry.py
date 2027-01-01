@@ -165,8 +165,8 @@ def drive_main(scenario: str) -> None:
     from morv.ui import alert_feed, login, shell
     from morv.ui.backup_runner import BackupRunner
 
-    logouts = {"logout_cancel": 1, "logout_during_backup": 1, "double_logout": 1,
-               "logout_close_fails": 1, "login_build_fails": 1,
+    logouts = {"logout_timeout": 1, "logout_cancel": 1, "logout_during_backup": 1, "double_logout": 1,
+               "logout_close_fails": 1, "logout_worker_fails": 1, "login_build_fails": 1,
                "message_fails_too": 1, "failed_restore": 0, "restore_with_draft": 0}.get(scenario, 2)
 
     def say(kind, **data):
@@ -289,6 +289,16 @@ def drive_main(scenario: str) -> None:
                 slow_closing_backup(found[0])
             elif scenario == "logout_close_fails":
                 failing_closing_backup()
+            elif scenario == "logout_timeout":
+                from morv.ui import widgets
+                widgets.info = lambda *args, **kwargs: say("message", title=str(args[1]))
+                backup_job.CLOSING_LIMIT_SECONDS = 0.1
+                backup_job.run_scheduled_alone = lambda *args, **kwargs: (time.sleep(30), [])[1]
+                give_up(12, "still_running")
+            elif scenario == "logout_worker_fails":
+                def fail_copy(*args, **kwargs):
+                    raise OSError("simulated write error")
+                backup_job.run_scheduled_alone = fail_copy
             say("logout", n=n)
             found[0].session_panel.logout_button.click()
         elif scenario == "failed_restore":
@@ -312,7 +322,7 @@ def drive_main(scenario: str) -> None:
             QTimer.singleShot(300, dialog.close)
         elif scenario == "startup_escape":
             QTimer.singleShot(300, lambda: QTest.keyClick(dialog, Qt.Key.Key_Escape))
-        elif scenario in ("logout_cancel", "double_logout", "logout_close_fails") and n == 2:
+        elif scenario in ("logout_cancel", "double_logout", "logout_close_fails", "logout_worker_fails") and n == 2:
             QTimer.singleShot(300, lambda: (say("shown", n=n, visible=dialog.isVisible()),
                                             dialog.close()))
         else:
@@ -406,7 +416,9 @@ class RealMainFlowTest(unittest.TestCase):
         result = subprocess.run([sys.executable, "-B", "-u", "-X", "faulthandler", "-c", code],
                                 cwd=ROOT, env=env, capture_output=True, encoding="utf-8",
                                 errors="replace", timeout=240)
-        return ChildRun(result)
+        run = ChildRun(result)
+        run.folder = folder
+        return run
 
     def test_closing_or_escaping_the_login_window_at_start_up_ends_the_program(self):
         for how in ("close", "escape"):
@@ -458,18 +470,68 @@ class RealMainFlowTest(unittest.TestCase):
         self.assertTrue(run.event("asked")["restore"], run.report())
         self.assertTrue(run.event("window")["visible"] and run.event("window")["connected"], run.report())
 
+    def test_encrypted_logout_writes_a_restorable_copy_and_exits_cleanly(self):
+        from unittest.mock import patch
+        from morv.infra import backup
+        from morv.infra.db.connection import open_db
+
+        run = self.run_child("logout_cancel", encrypted=True)
+        self.assertEqual(0, run.code, run.report())
+        self.assertEqual(["login#1:accepted", "logout#1", "login#2:shown", "login#2:rejected",
+                          "returned:0"], run.trace, run.report())
+        self.assertNotRegex(run.stderr, r"Traceback|already deleted|Error calling Python override", run.report())
+        with patch.dict(os.environ, {"MORV_DATA_DIR": str(run.folder)}):
+            copies = [item.path for item in backup.list_backups() if item.kind == "daily"]
+            self.assertEqual(1, len(copies), run.report())
+            con = open_db(run.folder / "morv_tires.db")
+            try:
+                result = backup.restore_test(con, copies[0], secret=BACKUP_PASSWORD)
+                self.assertTrue(result.ok, result.detail)
+            finally:
+                con.close()
+
+    def assert_failed_copy(self, run):
+        from morv.infra import backup, settings
+        from morv.infra.db.connection import open_db
+
+        self.assertEqual(0, run.code, run.report())
+        self.assertNotRegex(run.stderr, r"SystemError|already deleted|Error calling Python override|Fatal Python",
+                            run.report())
+        con = open_db(run.folder / "morv_tires.db")
+        try:
+            self.assertTrue(settings.get(con, backup._CLOSING_FAILED_AT, ""), run.report())
+        finally:
+            con.close()
+
+    def test_logout_timeout_does_not_open_a_session_beside_an_unfinished_copy(self):
+        run = self.run_child("logout_timeout", encrypted=True)
+        self.assert_failed_copy(run)
+        self.assertEqual(["login#1:accepted", "logout#1", "message", "returned:0"], run.trace, run.report())
+        self.assertEqual("نسخة احتياطية قيد الكتابة", run.event("message")["title"])
+
+    def test_logout_records_failure_inside_the_backup_thread_and_exits(self):
+        run = self.run_child("logout_worker_fails", encrypted=True)
+        self.assert_failed_copy(run)
+        self.assertEqual(["login#1:accepted", "logout#1", "login#2:shown", "login#2:rejected",
+                          "returned:0"], run.trace, run.report())
+
     def test_a_second_log_out_while_the_first_is_closing_the_window_is_ignored(self):
         run = self.run_child("double_logout", encrypted=True)
+        self.assertEqual(0, run.code, run.report())
         self.assertEqual(["login#1:accepted", "logout#1", "closing_backup", "login#2:shown",
                           "login#2:rejected", "returned:0"], run.trace, run.report())
         self.assertNotRegex(run.stderr, r"Traceback|already deleted|Error calling Python override",
                             run.report())
 
     def test_a_log_out_whose_closing_backup_fails_still_returns_to_the_login_screen(self):
-        run = self.run_child("logout_close_fails", encrypted=True)
-        self.assertEqual(["login#1:accepted", "logout#1", "login#2:shown", "login#2:rejected",
-                          "returned:0"], run.trace, run.report())
-        self.assertIn("disk error", run.stderr, "the failure must stay visible in the log")
+        # The native exit crash this guards against was intermittent, so one process proves little.
+        for attempt in range(5):
+            with self.subTest(attempt=attempt):
+                run = self.run_child("logout_close_fails", encrypted=True)
+                self.assert_failed_copy(run)
+                self.assertEqual(["login#1:accepted", "logout#1", "login#2:shown", "login#2:rejected",
+                                  "returned:0"], run.trace, run.report())
+                self.assertIn("disk error", run.stderr, "the failure must stay visible in the log")
 
     def test_a_window_that_cannot_be_built_after_a_log_out_ends_the_program_with_a_message(self):
         run = self.run_child("login_build_fails")

@@ -384,10 +384,13 @@ def _run(argv, license_gate) -> int:
             return
         state["restoring"] = True
         win.setEnabled(False)                       # No click or close can enter while the copy stops and the swap runs
-        win.auto_backup_timer.stop()
+        startup_remaining = win.startup_timer.remainingTime()
+        win.startup_timer.stop()
         if not win.stop_auto_backup() or not copies_ended(AUTO_COPIES_LIMIT):   # A copy still holds the data
             win.setEnabled(True)
             win.resume_auto_backup()
+            if startup_remaining >= 0:
+                win.startup_timer.start(startup_remaining)
             state["restoring"] = False
             info(win, "الاستعادة", "نسخة احتياطية قيد الكتابة لم تتوقف بعد؛ لم تتم الاستعادة ولم يتغيّر شيء. "
                  "أعد المحاولة بعد لحظات.", error=True)
@@ -417,6 +420,8 @@ def _run(argv, license_gate) -> int:
             win.show()
             win.health_timer.start()
             win.resume_auto_backup()
+            if startup_remaining >= 0:
+                win.startup_timer.start(startup_remaining)
             state["restoring"] = False
             state["eir"].start()
             return
@@ -442,12 +447,16 @@ def _run(argv, license_gate) -> int:
 
     def release_window(window) -> None:
         """Destroy a window after its backup thread ended; Qt aborts on a running child thread."""
+        if window is not None:
+            window.stop_session()
+            if window.closing_copy_pending:
+                state["closing_copy_pending"] = True
         runner = state.get("runner")
         if runner is not None and isValid(runner):
             # Normal closes were gated by closeEvent. A direct app.quit() can bypass it.
             runner.wait()
         state.pop("runner", None)
-        if not backup_job.stop_all_background(30):        # Told to stop; it ends at its next safe point
+        if not state.get("closing_copy_pending") and not backup_job.stop_all_background(30):
             log.warning("النسخة التلقائية ما زالت تعمل عند إغلاق النافذة")
         workers.wait_all()
         dispose(window, app)
@@ -488,7 +497,15 @@ def _run(argv, license_gate) -> int:
 
     def back_to_login(closed_window) -> None:
         try:
+            pending = closed_window.closing_copy_pending
             release_window(closed_window)       # runs outside the slot that asked to log out
+            if pending:
+                # A timed-out writer has no Qt parent and must not overlap the next session.
+                app.setQuitOnLastWindowClosed(True)
+                _startup_error(argv, "نسخة احتياطية قيد الكتابة",
+                               "انتهت مهلة نسخة الإغلاق. سيُغلق البرنامج لتجنب بدء جلسة أثناء الكتابة.")
+                app.exit(0)
+                return
             open_login_when_copies_end(time.monotonic() + AUTO_COPIES_LIMIT)
         except Exception as e:  # noqa: BLE001 - Qt swallows slot errors and the program would hang
             login_failed(e)
@@ -510,9 +527,12 @@ def _run(argv, license_gate) -> int:
         window.showMaximized()
         _mark(log, "window_shown")
         app.setQuitOnLastWindowClosed(True)     # closing this window ends the program again
-        QTimer.singleShot(1500, lambda: _scheduled(window, session))
         eir_cache.enable()
-        QTimer.singleShot(10_000, lambda: state["window"] is window and state["eir"].start())
+        window.startup_timer.timeout.connect(lambda: _scheduled(window, session))
+        window.startup_timer.start(1500)
+        timer = QTimer(window, singleShot=True)
+        timer.timeout.connect(state["eir"].start)
+        timer.start(10_000)
         return True
 
     def _scheduled(window, session) -> None:
@@ -531,9 +551,9 @@ def _run(argv, license_gate) -> int:
             window.refresh_backup_views()
 
     code = app.exec() if show_login() else 0
+    state["eir"].stop()
     release_window(state["window"])
     state["window"] = None
-    state["eir"].stop()
     if state["con"]:
         try:
             state["con"].close()

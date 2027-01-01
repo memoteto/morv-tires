@@ -9,7 +9,7 @@ from morv.infra import backup, vault
 from morv.ui import tokens
 from morv.ui.models import BackupsModel
 from morv.ui.modal import Modal
-from morv.ui.widgets import Notice, PasswordEdit, field, muted
+from morv.ui.widgets import Notice, PasswordEdit, ScrollSettler, field, muted
 
 PICK_FILTER = "نسخة مشفّرة من Morv Tires (*.mtb)"
 
@@ -60,6 +60,7 @@ class DamagedRestoreDialog(Modal):
     def _table(model) -> QTableView:
         v = QTableView()
         v.setModel(model)
+        ScrollSettler(v)
         v.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         v.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         v.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)

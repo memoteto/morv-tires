@@ -725,6 +725,51 @@ class WindowCloseTest(test_ui_phase1._Base):
         self.assertEqual(1, len(after))
         self.assertNotEqual(before, after)
 
+    def test_closing_stops_session_timers_and_detaches_layout_filters_before_backup(self):
+        from PySide6.QtCore import QEvent, QTimer
+        from morv.ui import shell
+        w = self._window()
+        w.health_timer.start()
+        self.assertTrue(w.alert_feed.timer.isActive())
+        active = []
+
+        def observe():
+            self.app.sendEvent(w.side, QEvent(QEvent.Type.FontChange))
+            self.app.sendEvent(w._topbar, QEvent(QEvent.Type.LayoutRequest))
+            active.append([timer for timer in w.findChildren(QTimer) if timer.isActive()])
+
+        with mock.patch.object(shell, "BackupRunner") as runner:
+            runner.return_value.start.side_effect = observe
+            runner.return_value.wait.return_value = True
+            self.assertTrue(w.close())
+        self.assertEqual([[]], active)
+
+    def test_declining_logout_preserves_the_startup_timer_and_the_live_session(self):
+        w = self._window()
+        w.startup_timer.start(1500)
+        w.session.on_logout = mock.Mock()
+        with mock.patch.object(w, "confirm_leave", return_value=False):
+            w.logout()
+        w.session.on_logout.assert_not_called()
+        self.assertTrue(w.startup_timer.isActive() and w.alert_feed.timer.isActive())
+        self.assertFalse(w._closing)
+
+    def test_stalled_startup_copy_vetoes_logout_before_any_draft_is_touched(self):
+        from morv.ui import shell
+        w = self._window()
+        w.startup_backup = mock.Mock()
+        w.startup_backup.wait.return_value = False
+        w.session.on_logout = mock.Mock()
+        with mock.patch.object(shell, "time") as clock, mock.patch.object(shell, "info") as warning, \
+                mock.patch.object(w, "confirm_leave") as confirm:
+            clock.monotonic.side_effect = [0, 31]
+            w.logout()
+        warning.assert_called_once()
+        w.session.on_logout.assert_not_called()
+        confirm.assert_not_called()
+        self.assertTrue(w.isEnabled() and w.alert_feed.timer.isActive())
+        self.assertFalse(w._closing)
+
     def test_nothing_in_the_window_can_act_while_it_waits_for_the_closing_backup(self):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest

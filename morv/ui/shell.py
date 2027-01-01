@@ -66,6 +66,10 @@ class MainWindow(QMainWindow):
     def __init__(self, session, app: QApplication):
         super().__init__()
         self.session = session
+        self._closing = False
+        self.startup_backup = None
+        self.startup_timer = QTimer(self, singleShot=True)
+        self.closing_copy_pending = False
         self._leave_confirmed = False
         con = session.con
         self.app = app
@@ -115,13 +119,11 @@ class MainWindow(QMainWindow):
         self._apply_collapse()
         self._refresh_icons()
         self._shortcuts()
-        self.startup_backup = None
         self._health_request = None
         self._due_request = None
         self._auto_job = None
         self._auto_retry_after = 0.0
         self._auto_failure = ""          # A failure the data could not record; shown on the indicator until a copy works
-        self._closing = False
         self.refresh_health()
         self.health_timer = QTimer(self)
         self.health_timer.timeout.connect(self.refresh_health)
@@ -536,9 +538,46 @@ class MainWindow(QMainWindow):
         if not self._closing:
             self.auto_backup_timer.start(AUTO_BACKUP_TICK_MS)
 
+    def _ready_to_close(self) -> bool:
+        if self._closing:
+            return False
+        # A draft confirmation dialog runs a nested event loop. Do not start a copy inside it.
+        remaining = self.startup_timer.remainingTime()
+        self.startup_timer.stop()
+        auto_active = self.auto_backup_timer.isActive()
+        self._closing = True
+        accepted = False
+        try:
+            self.setEnabled(False)
+            try:
+                if not self.stop_auto_backup():
+                    info(self, "النسخ الاحتياطي", "لا تزال النسخة قيد الكتابة. أعد محاولة الإغلاق بعد اكتمالها.")
+                    return False
+            finally:
+                self.setEnabled(True)
+            if self.startup_backup is not None and self.startup_backup.isRunning():
+                self.setEnabled(False)
+                try:
+                    deadline = time.monotonic() + min(30, AUTO_STOP_LIMIT_SECONDS)
+                    while not self.startup_backup.wait(50):
+                        if time.monotonic() >= deadline:
+                            info(self, "النسخ الاحتياطي", "لا تزال النسخة قيد الكتابة. أعد محاولة الإغلاق بعد اكتمالها.")
+                            return False
+                        QApplication.processEvents()
+                finally:
+                    self.setEnabled(True)
+            accepted = self.confirm_leave()
+            return accepted
+        finally:
+            self._closing = False
+            if not accepted:
+                if remaining >= 0:
+                    self.startup_timer.start(remaining)
+                if auto_active:
+                    self.resume_auto_backup()
+
     def logout(self) -> None:
-        # main.do_logout ignores a vetoed close, so the question must come before the callback.
-        if not self.confirm_leave():
+        if not self._ready_to_close():
             return
         self._leave_confirmed = True
         try:
@@ -546,44 +585,39 @@ class MainWindow(QMainWindow):
         finally:
             self._leave_confirmed = False
 
-    def closeEvent(self, event) -> None:
-        if self._closing:                       # A second close while the first one still waits: ignored, not stacked
-            event.ignore()
-            return
-        if not self._leave_confirmed and not self.confirm_leave():
-            event.ignore()
-            return
+    def stop_session(self) -> None:
+        from morv.ui.item_quick_card import ItemQuickCard
+
         self._closing = True
-        self.setEnabled(False)                  # No click, shortcut or second close may run while the copies end
-        stopped = self.stop_auto_backup()
-        if stopped and self.startup_backup is not None:
-            deadline = time.monotonic() + AUTO_STOP_LIMIT_SECONDS
-            while not self.startup_backup.wait(50):
-                if time.monotonic() >= deadline:
-                    stopped = False
-                    break
-                QApplication.processEvents()
-        if not stopped:
+        self._morv_retired = True
+        self.side.removeEventFilter(self)
+        self._topbar.removeEventFilter(self)
+        for card in self.findChildren(ItemQuickCard):
+            card.detach_filters()
+        for timer in self.findChildren(QTimer):
+            if timer.thread() == self.thread():
+                timer.stop()
+
+    def closeEvent(self, event) -> None:
+        if self._closing or (not self._leave_confirmed and not self._ready_to_close()):
             event.ignore()
-            self._closing = False
-            self.setEnabled(True)
-            self.resume_auto_backup()
-            info(self, "النسخ الاحتياطي", "لا تزال النسخة قيد الكتابة. أعد محاولة الإغلاق بعد اكتمالها.")
             return
-        if backup.is_encryption_ready(self.con):
-            self.backup_led.setToolTip("جارٍ النسخ الاحتياطي…")
-            job = BackupRunner(self.session.user.username, license_gate=self.session.license_gate)
-            self.setEnabled(False)          # The pumped loop below must not run log out, restore or a second close
-            try:
+        self.stop_session()
+        self.setEnabled(False)
+        try:
+            if backup.is_encryption_ready(self.con):
+                self.backup_led.setToolTip("جارٍ النسخ الاحتياطي…")
+                job = BackupRunner(self.session.user.username, license_gate=self.session.license_gate)
                 job.start()
                 while not job.wait(0.05):
                     QApplication.processEvents()
-            except Exception:  # A failed worker launch must not escape the Qt close callback.
-                sys.excepthook(*sys.exc_info())
-                try:
-                    backup.record_closing_failure(self.con, backup.CLOSING_FAILED, self.session.user.username)
-                except Exception:
-                    log.exception("تعذّر تسجيل فشل نسخة الإغلاق")
+                self.closing_copy_pending = getattr(job, "timed_out", False) is True
+        except Exception:  # Never unwind a Python exception through Qt's close callback.
+            sys.excepthook(*sys.exc_info())
+            try:
+                backup.record_closing_failure(self.con, backup.CLOSING_FAILED, self.session.user.username)
+            except Exception:
+                log.exception("تعذّر تسجيل فشل نسخة الإغلاق")
         super().closeEvent(event)
 
     # ---------- Behaviour ----------
