@@ -1,0 +1,5 @@
+source_ref=bugfix/date-rollover-test-fixtures
+source_sha=562917e9810d6fdbccf6e0876be2aa286676b06f
+checkout_sha=bc927b5edb1f498da6e291dfb649794b9cece974
+run_id=53071436198
+run_attempt=2
