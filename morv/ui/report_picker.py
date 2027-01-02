@@ -1,13 +1,11 @@
 """Search a transient report list without changing the combo's navigation model."""
-import sqlite3
-
 from PySide6.QtCore import QEvent, QPoint, QSize, Qt
 from PySide6.QtGui import QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import QComboBox, QFrame, QHeaderView, QLineEdit, QTreeView, QVBoxLayout
 
 from morv.core.text import norm_ar
 from morv.infra import reports, settings
-from morv.infra.db.connection import NestedTransaction
+from morv.infra.db.connection import DatabaseFailure, NestedTransaction
 from morv.ui import icons, theme
 from morv.ui.widgets import Notice
 
@@ -69,14 +67,13 @@ class ReportPicker(QComboBox):
 
     def showPopup(self):
         self.owner_id = self.session.user.id
-        self.popup.setLayoutDirection(self.layoutDirection())
         self.results.setColumnWidth(1, 44)
         self.notice.hide()
         self.query.clear()
         try:
             self.allowed = reports.available_keys(self.session.con, self.session.user)
             self.favorites = self._saved()
-        except sqlite3.Error:
+        except DatabaseFailure:
             self.allowed = set()
             self.notice.show_message("تعذر تحميل قائمة التقارير")
         self._filter()
@@ -103,7 +100,7 @@ class ReportPicker(QComboBox):
                 return
             try:
                 allowed = reports.available_keys(self.session.con, self.session.user)
-            except sqlite3.Error:
+            except DatabaseFailure:
                 allowed = set()
             if allowed != self.allowed:
                 self.allowed = allowed
@@ -159,7 +156,7 @@ class ReportPicker(QComboBox):
             updated = saved - {key} if key in self.favorites else saved | {key}
             settings.put_preference(self.session.con, settings.report_favorites_key(actor),
                                     ",".join(sorted(updated)), by=actor)
-        except (sqlite3.Error, NestedTransaction):
+        except (DatabaseFailure, NestedTransaction):
             self.notice.show_message("تعذر حفظ المفضلة")
             return
         self.notice.hide()

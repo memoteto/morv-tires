@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, 
 from morv.core.money import fmt
 from morv.core.text import ltr, norm_ar
 from morv.infra import income_statement, internal_documents, ledger, reports, shop, users
-from morv.infra.db.connection import ClosedDatabase
+from morv.infra.db.connection import ClosedDatabase, DatabaseFailure
 from morv.infra.reports import CODE, DATE, MONEY, ReportError
 from morv.ui import print_doc, printing, report_export, tokens
 from morv.ui.guidance_dialog import refuse
@@ -179,14 +179,14 @@ class ReportsPage(ListPage):
         kind = reports.NEEDS_PARAM[key]
         if kind == self._filled_for:
             return
-        self._filled_for = kind
-        self.account_combo.blockSignals(True)
-        self.account_combo.clear()
-        for value, label in reports.param_choices(self.session.con, key):
-            self.account_combo.addItem(label, value)
+        choices = reports.param_choices(self.session.con, key)
         default = {"account": "1110", "group": "item", "purchase_group": "supplier", "bank": "all", "days": str(reports.DEFAULT_IDLE_DAYS)}.get(kind)
-        self.account_combo.setCurrentIndex(max(0, self.account_combo.findData(default)))
-        self.account_combo.blockSignals(False)
+        with QSignalBlocker(self.account_combo):
+            self.account_combo.clear()
+            for value, label in choices:
+                self.account_combo.addItem(label, value)
+            self.account_combo.setCurrentIndex(max(0, self.account_combo.findData(default)))
+        self._filled_for = kind
 
     def _clear_params(self):
         self._filled_for = None
@@ -194,16 +194,22 @@ class ReportsPage(ListPage):
             self.account_combo.clear()
         self.account_combo.hide()
 
+    def _sync_params(self, key):
+        if key not in reports.NEEDS_PARAM:
+            self.account_combo.hide()
+            return
+        try:
+            if key in reports.available_keys(self.session.con, self.session.user):
+                self._fill_params(key)
+                self.account_combo.show()
+                return
+        except DatabaseFailure:
+            pass
+        self._clear_params()
+
     def _sync_controls(self) -> None:
         key = self._key()
-        needs_param = key in reports.NEEDS_PARAM
-        if not needs_param:
-            self.account_combo.hide()
-        elif key in reports.available_keys(self.session.con, self.session.user):
-            self._fill_params(key)
-            self.account_combo.show()
-        else:
-            self._clear_params()
+        self._sync_params(key)
         self.compare_box.setVisible(key in COMPARABLE)
         custom = self.filter_key == CUSTOM
         for w in (self.from_edit, self.to_edit, *self.range_labels):
@@ -324,9 +330,8 @@ class ReportsPage(ListPage):
 
     def _check_access(self):
         self.report_combo.refresh_access()
+        self._sync_params(self._key())
         if self.table is not None and not self._covers(self.table):
-            if self.table.key == self._key() and self._key() in reports.NEEDS_PARAM:
-                self._clear_params()
             self._drop_table("لم تعد تملك صلاحية عرض هذا التقرير")
         elif self._loaded_scope is not None:
             self._sync_document_buttons()

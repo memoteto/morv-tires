@@ -129,6 +129,49 @@ class ReportsPageTest(unittest.TestCase):
         self.assertEqual(settings.get(self.con, key), "income,ledger")
         picker.hidePopup()
 
+    def test_report_group_survives_cost_permission_revocation(self):
+        from morv.infra import users
+
+        actor = self.cashier_session.user
+        for permission in ("reports.view", "items.cost_view"):
+            users.set_permission(self.con, self.session.user, actor.id, permission, True)
+        page = self.page(self.cashier_session)
+        page.report_combo.setCurrentIndex(page.report_combo.findData("sales_profit"))
+        page.account_combo.setCurrentIndex(page.account_combo.findData("brand"))
+        self.assertEqual(page.table.key, "sales_profit")
+        users.set_permission(self.con, self.session.user, actor.id, "items.cost_view", False)
+        page._check_access()
+        self.assertEqual(page.account_combo.currentData(), "brand")
+        self.assertFalse(page.account_combo.isHidden())
+        page.reload()
+        self.assertEqual(page.table.key, "sales_profit")
+        self.assertNotIn("التكلفة", page.table.headers)
+        self.assertEqual(page._loaded_scope.account, "brand")
+
+    def test_report_parameters_follow_permissions_even_without_loaded_table(self):
+        from morv.infra import users
+        from morv.ui.reports_page import CUSTOM
+
+        actor = self.cashier_session.user
+        for permission in ("reports.view", "items.cost_view"):
+            users.set_permission(self.con, self.session.user, actor.id, permission, True)
+        page = self.page(self.cashier_session)
+        page.report_combo.setCurrentIndex(page.report_combo.findData("ledger"))
+        page.from_edit.setText("2026-12-31")
+        page.to_edit.setText("2026-12-01")
+        page.open_filter(CUSTOM)
+        page.reload()
+        self.assertIsNone(page.table)
+        self.assertGreater(page.account_combo.count(), 0)
+        users.set_permission(self.con, self.session.user, actor.id, "items.cost_view", False)
+        page._check_access()
+        self.assertEqual(page.account_combo.count(), 0)
+        self.assertTrue(page.account_combo.isHidden())
+        users.set_permission(self.con, self.session.user, actor.id, "items.cost_view", True)
+        page._check_access()
+        self.assertGreater(page.account_combo.count(), 0)
+        self.assertFalse(page.account_combo.isHidden())
+
     def test_report_search_matches_the_text_the_screen_shows(self):
         page = self.page()
         page.report_combo.setCurrentIndex(page.report_combo.findData("journal"))
