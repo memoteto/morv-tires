@@ -738,9 +738,41 @@ class PublicationOrderTest(AutoBase):
         newer = [fake_auto(now - timedelta(hours=2) + timedelta(minutes=i), 100 + i) for i in range(3)]
         for path in newer:
             backup._remember_order(path)
-        backup.prune()
-        backup.prune_auto()
+        backup.prune_auto()                    # alone: the daily prune must not be what hides a wrong order here
         self.assertEqual(set(autos()), set(stale[3:]) | set(newer))
+        backup.prune()
+        self.assertEqual(set(autos()), set(stale[3:]) | set(newer))
+
+    def test_an_unreadable_list_neither_deletes_a_copy_nor_rewrites_the_list(self):
+        now = datetime.now().replace(microsecond=0)
+        made = [fake_auto(now - timedelta(minutes=20 - i), i) for i in range(10)]
+        for path in made:
+            backup._remember_order(path)
+        listed = backup._auto_order(made[0].parent)
+        self.operate(10)
+        real = Path.read_text
+
+        def held(path, *args, **kwargs):
+            if path.name == backup._AUTO_ORDER:
+                raise PermissionError("held")
+            return real(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "read_text", held):
+            lines = self.run_at(5)
+            self.assertEqual(backup.prune_auto(), [])
+            backup.prune()
+        self.assertIn("لا توجد صلاحية", lines[0])
+        self.assertEqual(set(autos()), set(made))
+        self.assertEqual(backup._auto_order(made[0].parent), listed)
+
+    def test_the_status_judges_the_last_published_copy_not_the_latest_stamp(self):
+        self.operate(10)
+        self.run_at(5)
+        (last,) = autos()
+        junk = fake_auto(datetime.now(), 999999)           # not a real copy, with the later name
+        order = backup.paths.backups_dir() / backup._AUTO_ORDER
+        order.write_text(f'["{junk.name}", "{last.name}"]', encoding="utf-8")
+        self.assertEqual(backup.auto_state(self.con), ("ok", ""))
 
     def test_a_real_copy_is_entered_last_in_the_order(self):
         self.operate(10)

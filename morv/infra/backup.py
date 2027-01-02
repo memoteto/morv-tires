@@ -568,9 +568,10 @@ def failure_reason(e: BaseException) -> str:
 
 
 def _auto_order(folder: Path) -> list[str]:
+    """Raises when the list exists but cannot be read now: rewriting or pruning from nothing loses copies."""
     try:
         names = json.loads((folder / _AUTO_ORDER).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (FileNotFoundError, ValueError):
         return []
     return [n for n in names if isinstance(n, str)] if isinstance(names, list) else []
 
@@ -584,15 +585,24 @@ def _remember_order(path: Path) -> None:
 
 
 def _published_after(name: str, other: str) -> bool:
-    order = _auto_order(paths.backups_dir())
+    try:
+        order = _auto_order(paths.backups_dir())
+    except OSError:
+        order = []
     if name in order and other in order:
         return order.index(name) > order.index(other)
     return name > other
 
 
-def _autos_newest_first(copies: list[BackupInfo], folder: Path) -> list[BackupInfo]:
+def _autos_newest_first(copies: list[BackupInfo], folder: Path, *, strict: bool = False) -> list[BackupInfo]:
     """Work-time copies by publication order, which a wrong device clock cannot reorder."""
-    place = {name: i for i, name in enumerate(_auto_order(folder))}
+    try:
+        order = _auto_order(folder)
+    except OSError:
+        if strict:                  # Whoever deletes by this order must not guess it
+            raise
+        order = []
+    place = {name: i for i, name in enumerate(order)}
     autos = [b for b in copies if b.kind == AUTO]               # Already newest first by the time in the name
     return sorted(autos, key=lambda b: place.get(b.path.name, -1), reverse=True)
 
@@ -700,7 +710,12 @@ def prune_auto(dest_dir=None) -> list[Path]:
     """Removes work-time copies beyond the newest KEEP_AUTO; other kinds, manual ones included, stay."""
     removed = []
     folder = Path(dest_dir) if dest_dir else paths.backups_dir()
-    for b in _autos_newest_first(_not_future(list_backups(dest_dir)), folder)[KEEP_AUTO:]:
+    try:
+        ordered = _autos_newest_first(_not_future(list_backups(dest_dir)), folder, strict=True)
+    except OSError:
+        log.warning("تعذرت قراءة ترتيب النسخ التلقائية؛ لم يُحذف منها شيء", exc_info=True)
+        return removed
+    for b in ordered[KEEP_AUTO:]:
         try:
             b.path.unlink(missing_ok=True)
         except OSError:                   # Held open on Windows: the next run tries again
@@ -868,7 +883,10 @@ def prune(dest_dir=None, dek: bytes | None = None) -> list[Path]:
         keep.add(months[key].path)
     keep.update(_safety_to_keep(backups, dek))
     folder = Path(dest_dir) if dest_dir else paths.backups_dir()
-    keep.update([b.path for b in _autos_newest_first(backups, folder)][:KEEP_AUTO])
+    try:
+        keep.update(b.path for b in _autos_newest_first(backups, folder, strict=True)[:KEEP_AUTO])
+    except OSError:                       # Unknown order: every work-time copy stays until it can be read
+        keep.update(b.path for b in backups if b.kind == AUTO)
     for kind in KINDS:
         if kind not in ("daily", "safety"):
             keep.update([b.path for b in backups if b.kind == kind][:KEEP_OTHER])
