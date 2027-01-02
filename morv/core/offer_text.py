@@ -215,7 +215,8 @@ _CHAT_STAMP = re.compile(
     r"^\[?\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}[،,]?\s+\d{1,2}:\d{2}(?::\d{2})?\s*(?:[AaPp][Mm]|ص|م)?\]?"
     r"\s*(?:[-–]\s*)?(?:[^:\d]{1,40}:\s*)?")
 _BOLD = re.compile(r"(?<!\d)[*_]+|[*_]+(?!\d)")     # Tildes stay: WhatsApp strikes a price with them
-_STRUCK = re.compile("~[^~]+~|[❌❎✖✘🚫⛔]")
+_STRIKE_PAIR = re.compile("~[^~]+~")
+_STRUCK = re.compile("~[^~]+~|[❌❎✖✘✕✗☓╳🚫⛔]")
 STRUCK_LINE = "السطر معلّم بأنه مشطوب أو غير متاح؛ راجعه"
 _MARKING_LABEL = re.compile(r"^(?:ال)?مقاس(?:ات)?\s*[:=-]?\s*(?=\d)")
 _SPACED_SIZE = re.compile(r"(?<![\d.,/-])([1-3]\d5) ([2-9][05]) (1[2-9]|2[0-4])(?![\d.,/-])")
@@ -228,6 +229,8 @@ def _normal_source(text):
     text = "".join(" " if unicodedata.category(c) == "So" else c for c in text if unicodedata.category(c) != "Cf"
                    and c != "\ufe0f")
     text = _BOLD.sub(" ", _CHAT_STAMP.sub("", text.strip())).strip()
+    if not _STRIKE_PAIR.search(text):
+        text = text.replace("~", " ").strip()       # A lone tilde strikes nothing
     text = _MARKING_LABEL.sub("", text)
     return _SPACED_SIZE.sub(r"\1-\2-\3", text)      # The order of a spaced size is marked as assumed
 
@@ -775,6 +778,7 @@ def _price_below(line_no, source, rows):
 
 def _parse_sources(sources, foreign_before=0, local=None, identities=None):
     result, declarations, context, foreign_context = [], [], None, False
+    struck_heading = False
     for line_no, source in enumerate(sources, 1):
         if not (foreign_context or line_no < foreign_before) and (found := _price_below(line_no, source, result)):
             result[found[1]] = found[0]
@@ -782,7 +786,12 @@ def _parse_sources(sources, foreign_before=0, local=None, identities=None):
             continue
         parsed, context = _parse_line(line_no, source, context, foreign_context or line_no < foreign_before, local,
                                       identities)
-        if parsed.status == "item" and _STRUCK.search(source):
+        struck = bool(_STRUCK.search(source))
+        if parsed.status == "context":
+            struck_heading = struck
+        elif struck and parsed.status != "item" and (_SIZE.search(source) or _BATTERY.search(source)):
+            struck_heading = True       # A crossed-out heading taints the lines it was meant to head
+        if parsed.status == "item" and (struck or struck_heading):
             parsed = replace(parsed, issues=(*parsed.issues, STRUCK_LINE))
         if parsed.status == "condition":
             line = _BULLET.sub("", _normal_source(source))

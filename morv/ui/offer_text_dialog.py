@@ -79,7 +79,7 @@ def card_conflicts(parsed, item):
     identity = identity_difference(parsed, item)
     marking = marking_difference(parsed, item)
     # The matcher's own rules (brand, qualifier, PR, load index, model) bind a hand-picked card too
-    spec = '' if marking else spec_mismatch(parsed, item, brand=bool(parsed.brand),
+    spec = '' if marking else spec_mismatch(parsed, item, brand=bool(parsed.brand or parsed.variants),
                                             identity=bool(parsed.code or parsed.barcode) and not identity)
     if spec.startswith('الموديل') and not parsed.model:
         spec = ''       # Unread words, not a stated model: already a parser doubt on the line
