@@ -128,6 +128,30 @@ def _foreign(db, user, action):
     return result
 
 
+def _entry(folder, user):
+    from unittest.mock import patch
+    from morv.app import main
+    from morv.infra import paths
+
+    folder.mkdir()
+    db = folder / paths.DB_FILE
+    _seed(db, "WAL", foreign=True)
+    before = _state(folder, user)
+    with patch.object(main, "_startup_error", return_value=1) as error:
+        exit_code = main.main(["morv"])
+        error.assert_called_once()
+        message = error.call_args.args[-1]
+    after = {p.name: _info(p, user) for p in (folder, db)}
+    result = dict(exit_code=exit_code, rejected="هذه ليست قاعدة" in message,
+                  file_bytes_same=before[db.name]["sha"] == after[db.name]["sha"],
+                  owner_same=before[db.name]["owner"] == after[db.name]["owner"],
+                  db_acl_same=before[db.name]["acl"] == after[db.name]["acl"],
+                  folder_acl_same=before[folder.name]["acl"] == after[folder.name]["acl"],
+                  created=sorted(p.name for p in folder.glob(db.name + "-*")))
+    emit("foreign_entry", **result)
+    return result
+
+
 def _exercise(db, action):
     if action == "damage":
         from morv.infra.backup import database_damage
@@ -136,9 +160,13 @@ def _exercise(db, action):
         assert connection.read_app_id(db) == APP_ID
     elif action == "empty":
         assert not connection._is_empty(db)
-    elif action == "reader":
+    elif action in ("reader", "reader_after_crash"):
         with closing(connection.open_reader(db)) as con:
-            assert con.execute("SELECT sum(n) FROM ledger_probe").fetchone() == (1,)
+            expected = 3 if action == "reader_after_crash" else 1
+            assert con.execute("SELECT sum(n) FROM ledger_probe").fetchone() == (expected,)
+    elif action == "eir":
+        from morv.infra import eir_worker
+        assert eir_worker.run(once=True, db=db) == 0
     elif action == "crash":
         con = connection.open_db(db)
         con.execute("PRAGMA wal_autocheckpoint=0")
@@ -166,8 +194,17 @@ def _child(folder, request, action):
     identity = {"user": hashlib.sha256(user.encode()).hexdigest()[:12], "elevated": elevated,
                 "initial": "user" if initial == user else initial,
                 "effective": "user" if effective == user else effective}
+    if action == "entry":
+        return _entry(folder, user)
     if action.startswith("foreign_"):
         return _foreign(db, user, action)
+    if action == "seed_eir":
+        from morv.infra import private_files
+        from morv.infra.db.bootstrap import open_main_db
+        private_files.directory(folder)
+        with closing(open_main_db(db)) as con:
+            con.execute("CREATE TABLE ledger_probe(n INTEGER)")
+            con.execute("INSERT INTO ledger_probe VALUES(1)")
     if action == "seed":
         from morv.infra import private_files
         private_files.directory(folder)
@@ -182,14 +219,16 @@ def _child(folder, request, action):
                 pass
         elif action == "inspect":
             win.prepare_database(db)
-        elif action not in ("seed", "observe"):
+        elif action not in ("seed", "seed_eir", "observe"):
             total = _exercise(db, action)
     except PermissionError as error:
         failure = [frame.name for frame in traceback.extract_tb(error.__traceback__)]
         emit("denial", trace=failure, message=str(error))
     after = _state(folder, user)
     acl_same = all(after.get(k, {}).get("acl") == v["acl"] for k, v in before.items())
-    outcome = dict(identity=identity, action=action, request=request, failed=failure,
+    changed = {k: sorted(f for f in before[k] if before[k][f] != after[k].get(f))
+               for k in before.keys() & after.keys() if before[k] != after[k]}
+    outcome = dict(identity=identity, action=action, request=request, failed=failure, changed=changed,
                    unchanged=after == before, acl_same=acl_same, total=total, files=_summary(after))
     emit("result", before=_summary(before), **outcome)
     return outcome
@@ -213,6 +252,30 @@ class WindowsOwnerDiagnostic(unittest.TestCase):
         if action == "crash":
             return None
         return json.loads(child.stdout.split("RESULT_JSON ")[-1])
+
+    def test_foreign_application_entry(self):
+        self.fresh()
+        result = self.step("default", "entry")
+        self.assertEqual(result["exit_code"], 1)
+        self.assertTrue(result["rejected"] and result["file_bytes_same"] and result["owner_same"])
+        with self.subTest(check="file ACL"):
+            self.assertTrue(result["db_acl_same"], result)
+        with self.subTest(check="sidecar files"):
+            self.assertEqual(result["created"], [], result)
+
+    def test_crash_read_boundaries(self):
+        for probe in ("observe", "damage", "app_id", "reader_after_crash"):
+            with self.subTest(probe=probe):
+                self.fresh()
+                self.step("user", "seed")
+                self.step("group", "crash")
+                result = self.step("user", probe)
+                emit("post_crash", probe=probe, changed=result["changed"], files=result["files"])
+                self.assertFalse(result["failed"])
+                self.assertNotIn("synthetic.db", result["changed"])
+                self.assertNotIn("synthetic.db-wal", result["changed"])
+                self.assertTrue(result["acl_same"])
+                self.assertEqual(self.step("group", "reopen")["total"], 3)
 
     def test_foreign_database_remains_untouched(self):
         for action in ("foreign_delete", "foreign_wal", "foreign_start"):
@@ -246,10 +309,10 @@ class WindowsOwnerDiagnostic(unittest.TestCase):
                 self.assertTrue(checked["unchanged"])
 
     def test_same_account_across_processes(self):
-        for action in ("clean", "damage", "app_id", "empty", "reader", "crash"):
+        for action in ("clean", "damage", "app_id", "empty", "reader", "eir", "crash"):
             with self.subTest(action=action):
                 self.fresh()
-                seed = self.step("user", "seed")
+                seed = self.step("user", "seed_eir" if action == "eir" else "seed")
                 self.step("group", action)
                 measured = self.step("group", "observe")
                 self.assertEqual(seed["identity"]["user"], measured["identity"]["user"])
@@ -257,7 +320,7 @@ class WindowsOwnerDiagnostic(unittest.TestCase):
                 self.assertEqual(measured["files"]["synthetic.db"][0], "user")
                 reopened = self.step("user", "reopen")
                 emit("transition", trigger=action, files=measured["files"],
-                     refused=bool(reopened["failed"]), unchanged=reopened["unchanged"])
+                     refused=bool(reopened["failed"]), unchanged=reopened["unchanged"], changed=reopened["changed"])
                 if action == "clean":
                     self.assertEqual(reopened["total"], 1)
                     continue
