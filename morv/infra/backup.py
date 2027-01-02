@@ -11,7 +11,7 @@ import stat
 import tempfile
 import threading
 import time
-from contextlib import closing
+from contextlib import closing, suppress
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -541,6 +541,51 @@ def split_mark(mark: str) -> tuple[int, int, str] | None:
 LOW_SPACE = "مساحة القرص لا تكفي لنسخة احتياطية آمنة؛ أفرغ مساحة أو انقل النسخ إلى قرص آخر"
 AUTO_BUSY = "نسخة أخرى تعمل الآن"
 
+_AUTO_ORDER = "auto-order.json"     # Publication order of work-time copies, kept beside them so a restore keeps it
+
+
+def failure_reason(e: BaseException) -> str:
+    """Why a copy failed in the user's words; exception text and paths belong to the log only."""
+    if _disk_full(e):
+        return LOW_SPACE
+    if isinstance(e, (BackupError, vault.VaultError)):
+        return str(e)
+    if isinstance(e, PermissionError):
+        return "لا توجد صلاحية للكتابة في مجلد النسخ الاحتياطية"
+    if isinstance(e, sqlite3.Error):
+        return "تعذّرت قراءة قاعدة البيانات"
+    if isinstance(e, OSError):
+        return "تعذّر الوصول إلى ملفات البرنامج أو مجلد النسخ الاحتياطية"
+    return "خطأ غير متوقع؛ التفاصيل في سجل البرنامج"
+
+
+def _auto_order(folder: Path) -> list[str]:
+    try:
+        names = json.loads((folder / _AUTO_ORDER).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [n for n in names if isinstance(n, str)] if isinstance(names, list) else []
+
+
+def _remember_order(path: Path) -> None:
+    log_file = path.parent / _AUTO_ORDER
+    names = [n for n in _auto_order(path.parent) if n != path.name and (path.parent / n).is_file()]
+    try:
+        tmp = log_file.with_suffix(".tmp")
+        tmp.write_text(json.dumps([*names, path.name]), encoding="utf-8")
+        tmp.replace(log_file)
+    except OSError:
+        log.warning("تعذر حفظ ترتيب النسخ التلقائية", exc_info=True)
+        with suppress(OSError):             # A stale order would rank the newest copy oldest: fall back to the names
+            log_file.unlink(missing_ok=True)
+
+
+def _autos_newest_first(copies: list[BackupInfo], folder: Path) -> list[BackupInfo]:
+    """Work-time copies by publication order, which a wrong device clock cannot reorder."""
+    place = {name: i for i, name in enumerate(_auto_order(folder))}
+    autos = [b for b in copies if b.kind == AUTO]               # Already newest first by the time in the name
+    return sorted(autos, key=lambda b: place.get(b.path.name, -1), reverse=True)
+
 
 def create_auto_backup(con: sqlite3.Connection, username: str | None = None, cancel=None) -> BackupResult:
     """One encrypted copy by SQLite's online backup; never beside another copy, never on a full disk.
@@ -560,7 +605,8 @@ def create_auto_backup(con: sqlite3.Connection, username: str | None = None, can
         if shutil.disk_usage(dest).free < size * 3 + (16 << 20):     # the snapshot, the sealed copy, and some room
             raise BackupError(LOW_SPACE)
     except OSError as e:
-        raise BackupError(f"تعذّر فحص مساحة القرص: {e}") from e
+        log.warning("تعذر فحص مساحة القرص", exc_info=True)
+        raise BackupError(failure_reason(e)) from e
     if not _run_lock.acquire(blocking=False):
         raise BackupError(AUTO_BUSY)
     try:
@@ -569,7 +615,10 @@ def create_auto_backup(con: sqlite3.Connection, username: str | None = None, can
     except BackupCancelled:
         raise
     except (sqlite3.Error, OSError, BackupError, vault.VaultError) as e:
-        raise BackupError(LOW_SPACE if _disk_full(e) else f"فشلت النسخة التلقائية: {e}") from e
+        log.warning("تعذرت النسخة التلقائية", exc_info=True)
+        raise BackupError(failure_reason(e)) from e
+    else:
+        _remember_order(result.path)
     finally:
         _run_lock.release()
     record = {"file": result.path.name, "size": result.size_bytes, "sha256": result.sha256, "at": _now_s(),
@@ -616,7 +665,7 @@ def auto_state(con) -> tuple[str, str]:
         copies, _ = _scan(strict=True)
     except OSError:
         return "danger", "تعذّر فحص مجلد النسخ الاحتياطية؛ راجع الاتصال بالقرص وصلاحيات المجلد"
-    newest = next((b for b in _not_future(copies) if b.kind == AUTO), None)
+    newest = next(iter(_autos_newest_first(_not_future(copies), paths.backups_dir())), None)
     if last is None and newest is None:
         return "none", ""
     if last is not None and not (paths.backups_dir() / last["file"]).is_file():
@@ -642,7 +691,8 @@ def auto_state(con) -> tuple[str, str]:
 def prune_auto(dest_dir=None) -> list[Path]:
     """Removes work-time copies beyond the newest KEEP_AUTO; other kinds, manual ones included, stay."""
     removed = []
-    for b in [b for b in _not_future(list_backups(dest_dir)) if b.kind == AUTO][KEEP_AUTO:]:
+    folder = Path(dest_dir) if dest_dir else paths.backups_dir()
+    for b in _autos_newest_first(_not_future(list_backups(dest_dir)), folder)[KEEP_AUTO:]:
         try:
             b.path.unlink(missing_ok=True)
         except OSError:                   # Held open on Windows: the next run tries again
@@ -809,7 +859,8 @@ def prune(dest_dir=None, dek: bytes | None = None) -> list[Path]:
     for key in sorted(months, reverse=True)[:KEEP_MONTHLY]:
         keep.add(months[key].path)
     keep.update(_safety_to_keep(backups, dek))
-    keep.update([b.path for b in backups if b.kind == AUTO][:KEEP_AUTO])
+    folder = Path(dest_dir) if dest_dir else paths.backups_dir()
+    keep.update([b.path for b in _autos_newest_first(backups, folder)][:KEEP_AUTO])
     for kind in KINDS:
         if kind not in ("daily", "safety"):
             keep.update([b.path for b in backups if b.kind == kind][:KEEP_OTHER])

@@ -347,7 +347,8 @@ class LastCopyRecordTest(AutoBase):
         lines = backup.auto_summary(self.con)
         self.assertEqual(len(lines), 2)
         self.assertIn("آخر محاولة فاشلة", lines[1])
-        self.assertIn("broken", lines[1])
+        self.assertIn(backup.failure_reason(OSError()), lines[1])
+        self.assertNotIn("broken", lines[1])
         self.assertEqual(backup.health(self.con)[0], "danger")
         self.run_at(500)                                                  # the next try works
         self.assertEqual(settings.get(self.con, backup.AUTO_ERROR, ""), "")
@@ -490,7 +491,7 @@ class CancelAndRestoreTest(AutoBase):
             job = AutoBackup("admin")
             job.start()
             self.assertTrue(job.wait(20))
-        self.assertIn("unable to open", job.error)
+        self.assertEqual(job.error, backup.failure_reason(sqlite3.OperationalError()))
         self.assertIn("تعذّرت النسخة التلقائية", job.lines[0])
         self.assertFalse(job.cancelled)
 
@@ -698,3 +699,75 @@ class BackupReviewTest(AutoBase):
         self.assertFalse(settings.get(self.con, backup.AUTO_ERROR))
         self.assertFalse(settings.get(self.con, backup.AUTO_ERROR_AT))
         self.assertEqual(self.run_at(3600), [])
+
+
+def fake_auto(at: datetime, tag: int) -> Path:
+    path = backup.paths.backups_dir() / f"morv_tires_{at:%Y%m%d_%H%M%S}_{tag:06d}_auto.mtb"
+    path.write_bytes(b"x")
+    return path
+
+
+class FailureTextTest(AutoBase):
+    def test_the_stored_and_shown_reason_has_no_exception_text_or_path(self):
+        self.operate(10)
+        error = PermissionError(13, "Permission denied", r"C:\Users\Fake\AppData\backups\x.part")
+        with mock.patch.object(backup, "_write_backup", side_effect=error):
+            lines = self.run_at(5)
+        shown = " ".join([*lines, backup.health(self.con)[1], *backup.auto_summary(self.con)])
+        for raw in ("Errno", "Permission denied", "Users", ".part"):
+            self.assertNotIn(raw, shown)
+        self.assertIn("لا توجد صلاحية", settings.get(self.con, backup.AUTO_ERROR, ""))
+        self.assertNotIn("فشلت النسخة التلقائية: فشلت", shown)
+        self.assertEqual(shown.count("فشلت النسخة التلقائية"), 1)               # only the log line carries the prefix
+
+    def test_each_kind_of_failure_has_a_plain_arabic_reason(self):
+        for error in (PermissionError("p"), OSError("o"), sqlite3.OperationalError("locked"), ValueError("v")):
+            with self.subTest(type(error).__name__):
+                self.assertNotRegex(backup.failure_reason(error), "[A-Za-z]")
+        self.assertEqual(backup.failure_reason(OSError(28, "full")), backup.LOW_SPACE)
+        self.assertEqual(backup.failure_reason(backup.BackupError("سبب")), "سبب")
+
+
+class PublicationOrderTest(AutoBase):
+    def test_copies_stamped_by_a_clock_that_ran_ahead_go_before_newer_ones(self):
+        now = datetime.now().replace(microsecond=0)
+        # Eight copies stamped by a fast clock (their time has since passed), then three after it was corrected
+        stale = [fake_auto(now - timedelta(minutes=10 - i), i) for i in range(8)]
+        for path in stale:
+            backup._remember_order(path)
+        newer = [fake_auto(now - timedelta(hours=2) + timedelta(minutes=i), 100 + i) for i in range(3)]
+        for path in newer:
+            backup._remember_order(path)
+        backup.prune()
+        backup.prune_auto()
+        self.assertEqual(set(autos()), set(stale[3:]) | set(newer))
+
+    def test_a_real_copy_is_entered_last_in_the_order(self):
+        self.operate(10)
+        self.run_at(5)
+        self.assertEqual(backup._auto_order(backup.paths.backups_dir())[-1], autos()[0].name)
+
+    def test_an_order_that_cannot_be_written_is_dropped_so_it_never_ranks_the_newest_copy_oldest(self):
+        now = datetime.now().replace(microsecond=0)
+        first, second = fake_auto(now - timedelta(minutes=2), 1), fake_auto(now - timedelta(minutes=1), 2)
+        backup._remember_order(first)
+        with mock.patch.object(Path, "replace", side_effect=OSError("held")):
+            backup._remember_order(second)
+        self.assertEqual(backup._auto_order(first.parent), [])
+
+
+class GuardTest(AutoBase):
+    def test_a_read_only_license_takes_no_automatic_copy(self):
+        with mock.patch.object(backup, "license_readonly", return_value=True):
+            with self.assertRaisesRegex(backup.BackupError, "القراءة فقط"):
+                backup.create_auto_backup(self.con)
+        self.assertEqual(autos(), [])
+
+    def test_the_automatic_run_itself_keeps_eight_work_time_copies(self):
+        now = datetime.now().replace(microsecond=0)
+        for i in range(8):
+            fake_auto(now - timedelta(hours=8 - i), i)
+        self.operate(10)
+        lines = self.run_at(5)
+        self.assertEqual(len(autos()), 8)
+        self.assertIn("حُذفت", " ".join(lines))

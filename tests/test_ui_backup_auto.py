@@ -112,7 +112,7 @@ class WindowAutoBackupTest(test_ui_phase1._Base):
             self.assertTrue(w._auto_job.wait(30))
             w._poll_auto_backup()
         self.assertEqual(len(tab.model.items), before)
-        self.assertIn("cannot open", tab.health.text())
+        self.assertIn(backup.failure_reason(OSError()), tab.health.text())
         w.auto_backup_timer.stop()
 
     def test_a_read_only_window_never_starts_one(self):
@@ -133,12 +133,13 @@ class WindowAutoBackupTest(test_ui_phase1._Base):
             w.auto_backup_tick()
             self.assertTrue(w._auto_job.wait(30))
             w._poll_auto_backup()
-        self.assertIn("cannot open", settings.get(self.con, backup.AUTO_ERROR, ""))   # in the data, not only in memory
+        self.assertEqual(settings.get(self.con, backup.AUTO_ERROR, ""), backup.failure_reason(OSError()))
         self.assertEqual(w._auto_failure, "")
         tip = w.backup_led.toolTip()
         self.assertTrue(tip.splitlines()[0].endswith("يوجد خلل"))                  # the first line agrees with the LED
-        self.assertEqual(sum("cannot open" in line for line in tip.splitlines()), 1)   # and the reason is told once
-        self.assertIn("cannot open", tip)
+        reason = backup.failure_reason(OSError())
+        self.assertEqual(sum(reason in line for line in tip.splitlines()), 1)          # and the reason is told once
+        self.assertNotIn("cannot open", tip)                                          # the raw text stays in the log
         w._poll_auto_backup()
         self.assertEqual(w.backup_led.toolTip(), tip)                # nothing is stacked or repeated
         w._auto_retry_after = 0.0                                     # (after its wait) the connection works again
@@ -147,7 +148,7 @@ class WindowAutoBackupTest(test_ui_phase1._Base):
         self.assertTrue(w._auto_job.wait(30))
         w._poll_auto_backup()
         self.assertEqual(w._auto_failure, "")
-        self.assertNotIn("cannot open", w.backup_led.toolTip())
+        self.assertNotIn(backup.failure_reason(OSError()), w.backup_led.toolTip())
         w.auto_backup_timer.stop()
 
     def test_closing_and_a_second_close_are_not_stacked_and_the_copy_is_stopped_first(self):

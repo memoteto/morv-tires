@@ -65,7 +65,7 @@ class AutoBackup:
             self.lines = run_auto_alone(self._username, license_gate=self._license_gate, cancel=self._cancel)
         except Exception as e:              # noqa: BLE001 - a worker must never take the program down
             log.warning("النسخة التلقائية تعثرت خارج سجل النسخ", exc_info=True)
-            self.error = str(e) or type(e).__name__
+            self.error = backup.failure_reason(e)
             self.lines = [f"تعذّرت النسخة التلقائية: {self.error}"]
         finally:
             self.cancelled = self._cancel.is_set()
