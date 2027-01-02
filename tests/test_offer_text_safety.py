@@ -137,6 +137,38 @@ class ExplicitPriceTest(unittest.TestCase):
         self.assertIsNone(under_size("لاسا 01012345678").price)
 
 
+class MessyMessageTest(unittest.TestCase):
+    def test_decorated_and_chat_stamped_headings_set_the_size(self):
+        for heading in ("🔥 مقاس 205/70R15 🔥", "*مقاس 205/70R15*", "[02/01/2027, 10:15 ص] المورد: مقاس 205/70R15",
+                        "المقاس: 205/70R15"):
+            with self.subTest(heading=heading):
+                row = parse_offer_text(f"02/01/2027\n{heading}\nلاسا 3500")[-1]
+                self.assertEqual((row.status, row.size, row.price), ("item", "205/70R15", 350000))
+
+    def test_date_and_section_lines_need_no_review_and_a_section_ends_the_size(self):
+        rows = parse_offer_text("02/01/2027\n195R14C\n🔋 البطاريات 🔋\nلاسا 3500")
+        self.assertEqual([r.status for r in rows], ["title", "context", "title", "unparsed"])
+
+    def test_a_spaced_size_and_a_short_amp_unit_are_read(self):
+        row = parse_offer_text("235 65 16 لاسا 5700")[0]
+        self.assertEqual((row.size, row.price), ("235/65R16", 570000))
+        self.assertTrue(row.issues)
+        self.assertEqual(parse_offer_text("أطلس 70A Korean 3200")[0].ah, 70)
+
+    def test_a_labelled_price_on_the_next_line_joins_the_product_for_review(self):
+        rows = parse_offer_text("195R14C\nلاسا\nالسعر 4600")
+        self.assertEqual([(r.status, r.price) for r in rows[1:]], [("item", 460000), ("title", None)])
+        self.assertTrue(rows[1].issues)
+        self.assertIsNone(parse_offer_text("195R14C\nلاسا\n4600")[1].price)
+
+    def test_a_load_index_is_checked_against_the_card(self):
+        cards = [card(1, "لاسا 91H", li="91", si="H")]
+        cards[0].brand = "لاسا"
+        self.assertEqual(match_candidates(under_size("لاسا 91H 3500"), cards), (1,))
+        self.assertEqual(match_candidates(under_size("لاسا 99T 3500"), cards), ())
+        self.assertTrue(under_size("لاسا 91H 3500").issues)
+
+
 class DiagnoseToolTest(unittest.TestCase):
     def test_the_old_program_database_is_refused(self):
         import importlib.util

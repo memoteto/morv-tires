@@ -1,5 +1,5 @@
 """Parse pasted supplier offers without assigning unsupported meanings or changing catalogue data."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import re
 import unicodedata
 
@@ -18,7 +18,7 @@ _SIZE = re.compile(
     r"\d{1,3}(?:\.\d{2})?\s*[R-]\s*\d{2}(?:\.5)?(?:\s?C|\s?LT)?)(?![\w/])", re.I)
 _NUMBER = re.compile(r"(?<![\w.,+−–—-])(?:[-+−–—]\s*)?\d[\d,.]*(?![\w.,])")
 _NUMERIC_SPEC = r"[+−–—-]?\s*\d[\d,.]*(?:\s*(?:[-−–—/]|إلى|الى|أو|او|و)\s*[+−–—-]?\s*\d[\d,.]*)?"
-_BATTERY = re.compile(rf"(?<![\w.,/+−–—-])(?<!\d[:×·∙⋅*÷])({_NUMERIC_SPEC})\s*(?:AH|أمبير|امبير|امپر)(?!\w)", re.I)
+_BATTERY = re.compile(rf"(?<![\w.,/+−–—-])(?<!\d[:×·∙⋅*÷])({_NUMERIC_SPEC})\s*(?:AH|(?<=\d)A|أمبير|امبير|امپر)(?!\w)", re.I)      # «70A» only attached
 _QTY_UNIT = r"(?:قطع(?:ة|ه)?|وحد[ةه]|pcs|pieces?)"
 _QTY_LABEL = r"(?:ال)?كمي[ةه]|عدد|qty"
 _QTY = re.compile(
@@ -138,6 +138,7 @@ _TOKEN = re.compile(r"(?<![^\s:=#،,])[^\s:=#،,]{3,31}(?![^\s:=#،,])")
 YEARS = range(1990, 2036)          # A bare number here reads as a production year, not a price
 MIN_BARE_PRICE = 100               # Pounds: below it a bare number is a size, a count or an index
 MAX_BARE_DIGITS = 7
+_LOAD_INDEX = re.compile(r"(?<![\w./])(\d{2,3}(?:/\d{2,3})?)\s?([HTVWYRSQ])(?![\w./])", re.I)
 _BULLET = re.compile(r"^[\s*•●◼▪➖:|]+|[\s*•●◼▪➖:|]+$")
 
 
@@ -193,6 +194,11 @@ def _known_identity(line, identities):
     return line.strip(), code, barcode, kinds
 
 
+def _load_index(text):
+    match = _LOAD_INDEX.search(text or "")
+    return (match[1] + match[2]).upper() if match else ""
+
+
 def _bare_price_doubt(token):
     digits = token.replace(",", "").replace(".", "")
     if len(digits) > MAX_BARE_DIGITS:
@@ -202,8 +208,24 @@ def _bare_price_doubt(token):
     return ""
 
 
+# What chat apps and decorated lists add around a line; none of it describes a product
+_CHAT_STAMP = re.compile(
+    r"^\[?\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}[،,]?\s+\d{1,2}:\d{2}(?::\d{2})?\s*(?:[AaPp][Mm]|ص|م)?\]?"
+    r"\s*(?:[-–]\s*)?(?:[^:\d]{1,40}:\s*)?")
+_BOLD = re.compile(r"(?<!\d)[*_~]+|[*_~]+(?!\d)")
+_MARKING_LABEL = re.compile(r"^(?:ال)?مقاس(?:ات)?\s*[:=-]?\s*(?=\d)")
+_SPACED_SIZE = re.compile(r"(?<![\d.,/-])([1-3]\d5) ([2-9][05]) (1[2-9]|2[0-4])(?![\d.,/-])")
+_DATE_LINE = re.compile(r"^(?:(?:ال)?تاريخ\s*[:=]?\s*)?\d{1,2}([/.-])\d{1,2}\1(?:20)?\d{2}$")
+_KIND_HEADING = re.compile(r"^(?:ال)(?:بطاريات|اطارات|إطارات|كفرات|كاوتش)\s*:?$")
+
+
 def _normal_source(text):
-    return to_latin(strip_marks(unicodedata.normalize("NFKC", text))).strip()
+    text = to_latin(strip_marks(unicodedata.normalize("NFKC", text))).strip()
+    text = "".join(" " if unicodedata.category(c) == "So" else c for c in text if unicodedata.category(c) != "Cf"
+                   and c != "\ufe0f")
+    text = _BOLD.sub(" ", _CHAT_STAMP.sub("", text.strip())).strip()
+    text = _MARKING_LABEL.sub("", text)
+    return _SPACED_SIZE.sub(r"\1-\2-\3", text)      # The order of a spaced size is marked as assumed
 
 
 def _size(text):
@@ -431,6 +453,10 @@ def _parse_line(line_no, source, context, foreign_context=False, local_brands=No
         line = line[bullet.end():]
     if not line:
         return ParsedLine(line_no, source, "blank"), context
+    if _DATE_LINE.match(line):
+        return ParsedLine(line_no, source, "title"), context
+    if _KIND_HEADING.match(line):
+        return ParsedLine(line_no, source, "title"), None
     foreign, local = _currency_flags(line)
     commercial = _commercial(line)
     normalized = norm_ar(line)
@@ -650,8 +676,13 @@ def _parse_line(line_no, source, context, foreign_context=False, local_brands=No
     remaining = _BULLET.sub("", remaining)
     # Preserve extra wording without assigning a technical meaning.
     described = _GRADE.intersection(leading.split())
-    unresolved = bool(described or remaining and remaining != "خط")
-    model = remaining if remaining and unresolved and not conditional and price is not None else None
+    # A tyre's load and speed index is a known fact, checked against the card, not an unexplained description
+    index = _LOAD_INDEX.search(remaining) if kind == "tire" else None
+    extra = " ".join(_LOAD_INDEX.sub(" ", remaining, count=1).split()) if index else remaining
+    unresolved = bool(described or extra and extra != "خط")
+    if index:
+        issues.append(f"راجع مؤشر الحمل والسرعة «{index.group().upper()}»")
+    model = extra if extra and unresolved and not conditional and price is not None else None
     if leading or remaining:
         issues.append("راجع الوصف الإضافي")
     if variants:
@@ -710,9 +741,39 @@ def parse_offer_text(text: str, *, brands=None, identities=None) -> tuple[Parsed
     return tuple(result)
 
 
+_PRICE_ALONE = re.compile(
+    rf"^(?:(?:ال)?سعر\s*[:=]?\s*(?P<a>\d[\d,]*)(?:\s*(?:{_CURRENCY.pattern}))?|"
+    rf"(?P<b>\d[\d,]*)\s*(?:{_CURRENCY.pattern}))$", re.I)
+
+
+def _price_below(line_no, source, rows):
+    """(the product row above given this line's labelled price, its index), or None."""
+    match = _PRICE_ALONE.match(_normal_source(source))
+    index = len(rows) - 1
+    while index >= 0 and rows[index].status == "blank":
+        index -= 1
+    if not match or index < 0:
+        return None
+    row = rows[index]
+    if row.status != "item" or row.price is not None or row.issues.count("السعر غير محدد") != 1:
+        return None
+    try:
+        price = parse_money((match["a"] or match["b"]).replace(",", ""))
+    except MoneyError:
+        return None
+    if price <= 0:
+        return None
+    issues = tuple(issue for issue in row.issues if issue != "السعر غير محدد")
+    return replace(row, price=price, issues=(*issues, "السعر مأخوذ من السطر التالي؛ راجعه")), index
+
+
 def _parse_sources(sources, foreign_before=0, local=None, identities=None):
     result, declarations, context, foreign_context = [], [], None, False
     for line_no, source in enumerate(sources, 1):
+        if not (foreign_context or line_no < foreign_before) and (found := _price_below(line_no, source, result)):
+            result[found[1]] = found[0]
+            result.append(ParsedLine(line_no, source, "title"))
+            continue
         parsed, context = _parse_line(line_no, source, context, foreign_context or line_no < foreign_before, local,
                                       identities)
         if parsed.status == "condition":
@@ -802,6 +863,10 @@ def spec_mismatch(line: ParsedLine, item, *, identity: bool = False, brand: bool
     if brand and "خط" in detail.split() and (not identity or line.notes) and "خط" not in line.notes.split():
         return f"وصف الماركة في البطاقة {detail} يحتاج مراجعة"
     attrs = item.attrs
+    offered = _load_index(line.notes) if line.kind == "tire" else ""
+    stored = _load_index(f"{attrs.get('li') or ''}{attrs.get('si') or ''}") or _load_index(getattr(item, "name", ""))
+    if offered and stored and offered != stored:
+        return f"مؤشر الحمل والسرعة في البطاقة {stored} والعرض {offered}"
     if line.size:
         try:
             if validate.tire_size(attrs.get("size", ""))["size"] != line.size:
