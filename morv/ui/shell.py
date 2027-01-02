@@ -10,9 +10,9 @@ from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QListWidget,
 
 from morv import APP_NAME, VERSION
 from morv.core import security
-from morv.infra import backup, backup_status, business_alerts, dashboard_view, global_search, settings
+from morv.infra import backup, backup_auto, backup_status, business_alerts, dashboard_view, global_search, settings
 from morv.infra.logs import log
-from morv.ui import icons, theme
+from morv.ui import icons, theme, workers
 from morv.ui.alert_center import AlertCenter, NotificationBell
 from morv.ui.alert_feed import feed_for
 from morv.ui.customers_page import CustomersPage
@@ -28,11 +28,14 @@ from morv.ui.session_panel import SessionPanel
 from morv.ui.settings_page import SettingsPage
 from morv.ui.shell_placeholder import placeholder
 from morv.ui.suppliers_page import SuppliersPage
+from morv.infra.backup_job import AUTO_STOP_LIMIT_SECONDS, AutoBackup
 from morv.infra.backup_job import ClosingBackup as BackupRunner     # The window-closing tests replace this name
 from morv.ui.reports_page import CUSTOM, ReportsPage
 from morv.ui.treasury_page import TreasuryPage
 from morv.ui.widgets import confirm_discard_invoice
 
+AUTO_ERROR_WAIT_SECONDS = 300     # A copy that ended in an error is tried again only after this long
+AUTO_BACKUP_TICK_MS = 30_000     # How often the window asks whether a work-time backup is due
 SIDE_WIDE = 244     # sidebar width when open
 SIDE_NARROW = 72    # sidebar width when collapsed to icons
 # Keep the approved logo height; POS is now owned by the sales workspace.
@@ -116,10 +119,18 @@ class MainWindow(QMainWindow):
         self._apply_collapse()
         self._refresh_icons()
         self._shortcuts()
+        self._health_request = None
+        self._due_request = None
+        self._auto_job = None
+        self._auto_retry_after = 0.0
+        self._auto_failure = ""          # A failure the data could not record; shown on the indicator until a copy works
         self.refresh_health()
         self.health_timer = QTimer(self)
         self.health_timer.timeout.connect(self.refresh_health)
         self.health_timer.start(60_000)
+        self.auto_backup_timer = QTimer(self)
+        self.auto_backup_timer.timeout.connect(self.auto_backup_tick)
+        self.auto_backup_timer.start(AUTO_BACKUP_TICK_MS)
         if session.license_gate is not None:
             self._license_timer = QTimer(self)
             self._license_timer.timeout.connect(self._sync_license_mode)
@@ -274,8 +285,23 @@ class MainWindow(QMainWindow):
 
     def refresh_health(self) -> None:
         self._sync_license_mode()
-        status = backup_status.snapshot(self.con)
+        request = self._health_request = object()
+
+        def ready(status, error):
+            if self._closing or self._health_request is not request:
+                return
+            if error:
+                status = backup_status.BackupStatus(None, (backup_status.UNKNOWN_TEXT,))
+            self._show_backup_status(status)
+
+        workers.run_async(backup_status.snapshot, ready, self, self.con)
+
+    def _show_backup_status(self, status) -> None:
         lines = status.lines
+        if self._auto_failure:                  # Shown on the indicator only: no dialog, so the cashier is not nagged
+            head = f"حالة النسخ الاحتياطي: {backup_status.LEVEL_TEXT['danger']}"
+            lines = (head, *lines[1:], f"آخر محاولة نسخ تلقائي فشلت: {self._auto_failure}")
+            status = backup_status.BackupStatus("danger", lines)
         if not business_alerts.allowed(self.con, self.session.user, "backup"):
             lines = tuple(line for line in lines if not line.startswith("الإجراء المطلوب"))
         self.backup_led.set_state(status.level, lines, self.colors)
@@ -407,9 +433,7 @@ class MainWindow(QMainWindow):
 
     def open_backup(self) -> None:
         self.go_key("settings")
-        page = self.pages["settings"]
-        if page.open_page("backup"):
-            page.backup_tab.refresh()
+        self.pages["settings"].open_page("backup")
 
     def confirm_leave(self, *, restore: bool = False) -> bool:
         """One question for every unposted sale or purchase invoice; refused while one is posting."""
@@ -437,19 +461,104 @@ class MainWindow(QMainWindow):
                     form.drafts.drop(parked=True)
         return left
 
+    def auto_backup_tick(self) -> None:
+        """The due check can verify an entire file, so it too runs on a reader thread."""
+        job = self._auto_job
+        if job is not None and job.running:
+            return
+        if self._closing or self.session.readonly:
+            return
+        if time.monotonic() < self._auto_retry_after:       # A job that ended in an error is not restarted at once
+            return
+        if self._due_request is not None:
+            return
+        request = self._due_request = object()
+
+        def ready(reason, error):
+            if self._due_request is not request:
+                return
+            self._due_request = None
+            if error:
+                log.warning("تعذّر فحص موعد النسخة التلقائية: %s", error)
+                return
+            if not reason or self._closing or self.session.readonly:
+                return
+            self._auto_job = AutoBackup(self.session.user.username, license_gate=self.session.license_gate)
+            self._auto_job.start()
+            QTimer.singleShot(1000, self._poll_auto_backup)
+
+        workers.run_async(backup_auto.due, ready, self, self.con)
+
+    def _poll_auto_backup(self) -> None:
+        """Waits for the copy without blocking: the indicator is refreshed once, when it ends."""
+        job = self._auto_job
+        if job is None or self._closing or not self.auto_backup_timer.isActive():
+            return                              # Stopped for a restore or closing: the connection may be gone
+        if job.running:
+            QTimer.singleShot(1000, self._poll_auto_backup)
+            return
+        if job.cancelled:
+            return
+        self._auto_failure = job.error or ""
+        if job.error:
+            self._auto_retry_after = time.monotonic() + AUTO_ERROR_WAIT_SECONDS
+            try:                                # In the data too, so the settings card and a restart show it as well
+                backup_auto.record_failure(self.con, job.error)
+                self._auto_failure = ""
+            except Exception:                   # noqa: BLE001 - the indicator still shows it from memory
+                log.warning("تعذّر تسجيل فشل النسخة التلقائية في البيانات", exc_info=True)
+        self.refresh_backup_views()
+
+    def refresh_backup_views(self) -> None:
+        self.refresh_health()
+        page = self.pages.get("settings")
+        if isinstance(page, SettingsPage) and page.destinations.get("backup") is not None:
+            page.backup_tab.refresh()
+
+    def stop_auto_backup(self, limit: float | None = None) -> bool:
+        """Before a restore, logout or closing: no more ticks, and a running copy is stopped and waited for.
+
+        False means the copy is still running after the limit: the caller must not swap, restore or close the data.
+        The window keeps painting while it waits (the caller has disabled it, so nothing can re-enter).
+        """
+        self.auto_backup_timer.stop()
+        self._due_request = self._health_request = None
+        job = self._auto_job
+        if job is None or not job.running:
+            return True
+        job.cancel()
+        deadline = time.monotonic() + (AUTO_STOP_LIMIT_SECONDS if limit is None else limit)
+        while not job.wait(0.05):
+            if time.monotonic() >= deadline:
+                return False
+            QApplication.processEvents()
+        return True
+
+    def resume_auto_backup(self) -> None:
+        if not self._closing:
+            self.auto_backup_timer.start(AUTO_BACKUP_TICK_MS)
+
     def _ready_to_close(self) -> bool:
         if self._closing:
             return False
         # A draft confirmation dialog runs a nested event loop. Do not start a copy inside it.
         remaining = self.startup_timer.remainingTime()
         self.startup_timer.stop()
+        auto_active = self.auto_backup_timer.isActive()
         self._closing = True
         accepted = False
         try:
+            self.setEnabled(False)
+            try:
+                if not self.stop_auto_backup():
+                    info(self, "النسخ الاحتياطي", "لا تزال النسخة قيد الكتابة. أعد محاولة الإغلاق بعد اكتمالها.")
+                    return False
+            finally:
+                self.setEnabled(True)
             if self.startup_backup is not None and self.startup_backup.isRunning():
                 self.setEnabled(False)
                 try:
-                    deadline = time.monotonic() + 30
+                    deadline = time.monotonic() + min(30, AUTO_STOP_LIMIT_SECONDS)
                     while not self.startup_backup.wait(50):
                         if time.monotonic() >= deadline:
                             info(self, "النسخ الاحتياطي", "لا تزال النسخة قيد الكتابة. أعد محاولة الإغلاق بعد اكتمالها.")
@@ -461,8 +570,11 @@ class MainWindow(QMainWindow):
             return accepted
         finally:
             self._closing = False
-            if not accepted and remaining >= 0:
-                self.startup_timer.start(remaining)
+            if not accepted:
+                if remaining >= 0:
+                    self.startup_timer.start(remaining)
+                if auto_active:
+                    self.resume_auto_backup()
 
     def logout(self) -> None:
         if not self._ready_to_close():
