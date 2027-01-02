@@ -747,13 +747,47 @@ class PublicationOrderTest(AutoBase):
         self.run_at(5)
         self.assertEqual(backup._auto_order(backup.paths.backups_dir())[-1], autos()[0].name)
 
-    def test_an_order_that_cannot_be_written_is_dropped_so_it_never_ranks_the_newest_copy_oldest(self):
+    def test_a_copy_is_listed_before_it_appears_so_no_prune_or_crash_meets_it_unlisted(self):
+        folder, real, seen = backup.paths.backups_dir(), Path.replace, []
+
+        def spy(source, target):
+            if str(target).endswith("_auto.mtb"):
+                seen.append(Path(target).name in backup._auto_order(folder))
+            return real(source, target)
+
+        self.operate(10)
+        with mock.patch.object(Path, "replace", spy):
+            self.run_at(5)
+        self.assertEqual(seen, [True])
+
+    def test_a_copy_that_cannot_be_listed_is_not_published_and_nothing_is_removed(self):
+        old = fake_auto(datetime.now().replace(microsecond=0) - timedelta(minutes=2), 1)
+        backup._remember_order(old)
+        self.operate(10)
+        with mock.patch.object(backup, "_remember_order", side_effect=PermissionError("held")):
+            lines = self.run_at(5)
+        self.assertEqual(autos(), [old])
+        self.assertIn("لا توجد صلاحية", lines[0])
+
+    def test_deleting_the_last_copy_is_reported_even_beside_an_older_one_with_a_later_stamp(self):
         now = datetime.now().replace(microsecond=0)
-        first, second = fake_auto(now - timedelta(minutes=2), 1), fake_auto(now - timedelta(minutes=1), 2)
-        backup._remember_order(first)
-        with mock.patch.object(Path, "replace", side_effect=OSError("held")):
-            backup._remember_order(second)
-        self.assertEqual(backup._auto_order(first.parent), [])
+        backup._remember_order(fake_auto(now - timedelta(seconds=1), 1))      # stamped by a fast clock
+        self.operate(10)
+        self.run_at(5)
+        last = backup.paths.backups_dir() / backup.auto_last(self.con)["file"]
+        stale = next(p for p in autos() if p != last)
+        stale.rename(stale.with_name(f"morv_tires_{datetime.now():%Y%m%d_%H%M%S}_999999_auto.mtb"))
+        order = backup.paths.backups_dir() / backup._AUTO_ORDER
+        order.write_text(order.read_text().replace(stale.name, next(p.name for p in autos() if p != last)))
+        last.unlink()
+        self.assertEqual(backup.auto_state(self.con)[0], "danger")
+
+    def test_a_snapshot_that_fails_its_check_shows_no_database_wording(self):
+        self.operate(10)
+        with mock.patch.object(backup, "verify_db_file", return_value=(False, "file is not a database")):
+            lines = self.run_at(5)
+        self.assertNotIn("database", lines[0])
+        self.assertIn("فحص السلامة", lines[0])
 
 
 class GuardTest(AutoBase):

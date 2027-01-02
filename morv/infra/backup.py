@@ -11,7 +11,7 @@ import stat
 import tempfile
 import threading
 import time
-from contextlib import closing, suppress
+from contextlib import closing
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -88,6 +88,10 @@ _TS = "%Y-%m-%d %H:%M:%S"
 
 class BackupError(RuntimeError):
     """Making, checking or restoring a backup failed."""
+
+
+class UnsoundSnapshot(BackupError):
+    """The copied database failed its integrity check."""
 
 
 class BackupCancelled(BackupError):
@@ -425,7 +429,7 @@ def _write_backup(con, kind, dest, key_material, cancel=None) -> BackupResult:
         _snapshot(con, tmp)
         ok, detail = verify_db_file(tmp)
         if not ok:
-            raise BackupError(detail)
+            raise UnsoundSnapshot(detail)
         _check_cancel(cancel)
         if encrypted:
             dek, ring = key_material()
@@ -433,6 +437,8 @@ def _write_backup(con, kind, dest, key_material, cancel=None) -> BackupResult:
             if not vault.opens_with(part, dek):     # Only a copy that reads back whole is ever published
                 raise BackupError("تعذّر التحقق من النسخة المشفّرة بعد كتابتها")
             _check_cancel(cancel)                   # The last point to stop: past it the copy is published whole
+            if kind == AUTO:
+                _remember_order(final)              # First: no prune or crash may meet an unlisted copy
             part.replace(final)
             _fsync_dir(dest)
             detail += " · مشفّرة"
@@ -548,6 +554,8 @@ def failure_reason(e: BaseException) -> str:
     """Why a copy failed in the user's words; exception text and paths belong to the log only."""
     if _disk_full(e):
         return LOW_SPACE
+    if isinstance(e, UnsoundSnapshot):           # Its detail can carry SQLite's own words
+        return "النسخة لم تجتز فحص السلامة؛ التفاصيل في سجل البرنامج"
     if isinstance(e, (BackupError, vault.VaultError)):
         return str(e)
     if isinstance(e, PermissionError):
@@ -568,16 +576,18 @@ def _auto_order(folder: Path) -> list[str]:
 
 
 def _remember_order(path: Path) -> None:
-    log_file = path.parent / _AUTO_ORDER
+    """Entered before the copy is published; raises, so a copy that cannot be ordered is not published."""
     names = [n for n in _auto_order(path.parent) if n != path.name and (path.parent / n).is_file()]
-    try:
-        tmp = log_file.with_suffix(".tmp")
-        tmp.write_text(json.dumps([*names, path.name]), encoding="utf-8")
-        tmp.replace(log_file)
-    except OSError:
-        log.warning("تعذر حفظ ترتيب النسخ التلقائية", exc_info=True)
-        with suppress(OSError):             # A stale order would rank the newest copy oldest: fall back to the names
-            log_file.unlink(missing_ok=True)
+    tmp = path.parent / f"{_AUTO_ORDER}.tmp"
+    tmp.write_text(json.dumps([*names, path.name]), encoding="utf-8")
+    tmp.replace(path.parent / _AUTO_ORDER)
+
+
+def _published_after(name: str, other: str) -> bool:
+    order = _auto_order(paths.backups_dir())
+    if name in order and other in order:
+        return order.index(name) > order.index(other)
+    return name > other
 
 
 def _autos_newest_first(copies: list[BackupInfo], folder: Path) -> list[BackupInfo]:
@@ -617,8 +627,6 @@ def create_auto_backup(con: sqlite3.Connection, username: str | None = None, can
     except (sqlite3.Error, OSError, BackupError, vault.VaultError) as e:
         log.warning("تعذرت النسخة التلقائية", exc_info=True)
         raise BackupError(failure_reason(e)) from e
-    else:
-        _remember_order(result.path)
     finally:
         _run_lock.release()
     record = {"file": result.path.name, "size": result.size_bytes, "sha256": result.sha256, "at": _now_s(),
@@ -670,7 +678,7 @@ def auto_state(con) -> tuple[str, str]:
         return "none", ""
     if last is not None and not (paths.backups_dir() / last["file"]).is_file():
         # Pruned by retention is fine only when a newer one stands in its place
-        if newest is None or newest.path.name <= last["file"]:
+        if newest is None or not _published_after(newest.path.name, last["file"]):
             return "danger", f"النسخة التلقائية الأخيرة {last['file']} مفقودة"
     if newest is not None:
         recorded = last is not None and newest.path.name == last["file"]
