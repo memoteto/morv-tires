@@ -214,7 +214,9 @@ def _bare_price_doubt(token):
 _CHAT_STAMP = re.compile(
     r"^\[?\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}[،,]?\s+\d{1,2}:\d{2}(?::\d{2})?\s*(?:[AaPp][Mm]|ص|م)?\]?"
     r"\s*(?:[-–]\s*)?(?:[^:\d]{1,40}:\s*)?")
-_BOLD = re.compile(r"(?<!\d)[*_~]+|[*_~]+(?!\d)")
+_BOLD = re.compile(r"(?<!\d)[*_]+|[*_]+(?!\d)")     # Tildes stay: WhatsApp strikes a price with them
+_STRUCK = re.compile("~[^~]+~|[❌❎✖✘🚫⛔]")
+STRUCK_LINE = "السطر معلّم بأنه مشطوب أو غير متاح؛ راجعه"
 _MARKING_LABEL = re.compile(r"^(?:ال)?مقاس(?:ات)?\s*[:=-]?\s*(?=\d)")
 _SPACED_SIZE = re.compile(r"(?<![\d.,/-])([1-3]\d5) ([2-9][05]) (1[2-9]|2[0-4])(?![\d.,/-])")
 _DATE_LINE = re.compile(r"^(?:(?:ال)?تاريخ\s*[:=]?\s*)?\d{1,2}([/.-])\d{1,2}\1(?:20)?\d{2}$")
@@ -780,6 +782,8 @@ def _parse_sources(sources, foreign_before=0, local=None, identities=None):
             continue
         parsed, context = _parse_line(line_no, source, context, foreign_context or line_no < foreign_before, local,
                                       identities)
+        if parsed.status == "item" and _STRUCK.search(source):
+            parsed = replace(parsed, issues=(*parsed.issues, STRUCK_LINE))
         if parsed.status == "condition":
             line = _BULLET.sub("", _normal_source(source))
             declaration = _price_currency(line, norm_ar(line), *_currency_flags(line))

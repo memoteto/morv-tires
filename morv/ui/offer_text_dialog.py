@@ -3,9 +3,9 @@ from dataclasses import dataclass, replace
 import re
 from uuid import uuid4
 
-from PySide6.QtCore import QEvent, QModelIndex, QPersistentModelIndex, Qt
+from PySide6.QtCore import QEvent, QItemSelectionModel, QModelIndex, QPersistentModelIndex, Qt
 from PySide6.QtGui import QBrush, QColor, QKeySequence, QShortcut, QTextCursor
-from PySide6.QtWidgets import QAbstractItemView, QApplication, QDialog, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QAbstractItemView, QApplication, QComboBox, QDialog, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from morv.core import countries, item_kinds, validate
 from morv.core.money import fmt, parse_money, to_latin
@@ -76,14 +76,24 @@ def marking_difference(parsed, item):
 
 def card_conflicts(parsed, item):
     """Facts of the line the card contradicts: confirming such a card is always asked about."""
-    return tuple(filter(None, (identity_difference(parsed, item), marking_difference(parsed, item))))
+    identity = identity_difference(parsed, item)
+    marking = marking_difference(parsed, item)
+    # The matcher's own rules (brand, qualifier, PR, load index, model) bind a hand-picked card too
+    spec = '' if marking else spec_mismatch(parsed, item, brand=bool(parsed.brand),
+                                            identity=bool(parsed.code or parsed.barcode) and not identity)
+    if spec.startswith('الموديل') and not parsed.model:
+        spec = ''       # Unread words, not a stated model: already a parser doubt on the line
+    return tuple(filter(None, (identity, marking, spec)))
 
 
 def review_reasons(row):
     """Why this line may only be confirmed on its own; bulk and automatic confirmation both obey it."""
     if row.item is None:
         return ()
-    typed = row.price != ('' if row.parsed.price is None else fmt(row.parsed.price))
+    try:
+        typed = bool(row.price.strip()) and parse_money(row.price) != row.parsed.price
+    except ValueError:
+        typed = False
     # A price the user typed answers the parser's doubts about the price, and nothing else
     issues = [issue for issue in row.parsed.issues if not (typed and 'سعر' in issue)]
     return tuple(dict.fromkeys(filter(None, (*card_conflicts(row.parsed, row.item), row.picked_difference,
@@ -476,7 +486,8 @@ class OfferTextDialog(DocumentTableDialog):
         if len(rows) > 8:
             available = self.screen().availableGeometry()
             self.set_table_content_size(available.width(), available.height())
-        self.table.setCurrentIndex(self.model.index(0, 0))
+        # Current without selected, so a first Ctrl+click does not drag the first row into a bulk action
+        self.table.selectionModel().setCurrentIndex(self.model.index(0, 0), QItemSelectionModel.SelectionFlag.NoUpdate)
         self.update_summary()
         self.notice.show_message('')
 
@@ -571,10 +582,12 @@ class OfferTextDialog(DocumentTableDialog):
                 self.notice.show_message('نوع الصنف المختار لا يطابق السطر (إطار أو بطارية)')
                 return
             row.item = item
-            reason = spec_mismatch(row.parsed, item) if row.parsed.brand else ''
             conflicts = card_conflicts(row.parsed, item)
-            row.picked_difference = '، '.join(conflicts) or (reason if reason.startswith(('الماركة', 'وصف')) else '')
-            row.suggestion, row.near = '، '.join(conflicts), ()     # Shown, and asked at confirmation
+            row.picked_difference = '، '.join(conflicts)
+            row.near = ()
+            # Shown in the status; every conflict is asked at confirmation
+            row.suggestion = '، '.join(filter(None, (identity_difference(row.parsed, item),
+                                                    marking_difference(row.parsed, item))))
             self.notice.show_message('')
             row.confirmed = row.excluded = row.duplicate_confirmed = False
             self.refresh_row(row)
@@ -634,10 +647,15 @@ class OfferTextDialog(DocumentTableDialog):
         card = ItemDialog(self.session, None, parent=self)
         if parsed.kind:
             card.set_kind(parsed.kind)
-        for key, value in (('size', parsed.size), ('ah', parsed.ah), ('brand', parsed.brand),
-                           ('origin', parsed.origin)):
-            if value and key in card.widgets:
-                card.widgets[key].setText(str(value))
+        for key, value in (('size', parsed.size), ('ah', parsed.ah), ('brand', parsed.brand), ('pr', parsed.pr),
+                           ('origin', parsed.origin), ('code', parsed.code), ('barcode', parsed.barcode)):
+            widget = card.widgets.get(key)
+            if value and widget is not None:
+                if isinstance(widget, QComboBox):
+                    widget.setCurrentText(next((widget.itemText(n) for n in range(widget.count())
+                                                if widget.itemText(n).upper().startswith(str(value).upper())), ''))
+                else:
+                    widget.setText(str(value))
         return card
 
     def confirm_row(self, row=None):

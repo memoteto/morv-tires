@@ -184,6 +184,15 @@ class OwnerScreenTest(unittest.TestCase):
                 self.assertTrue(row.issues)
 
 
+class StruckLineTest(unittest.TestCase):
+    def test_a_struck_or_crossed_line_is_never_clean(self):
+        for source in ("205/55R16 ميشلان ~4500~", "~205/55R16 ميشلان 4500~", "❌ 205/55R16 ميشلان 4500",
+                       "205/55R16 ميشلان 4500 ❌"):
+            with self.subTest(source=source):
+                row = parse_offer_text(source)[0]
+                self.assertTrue(row.price is None or row.issues)
+
+
 class DiagnoseToolTest(unittest.TestCase):
     def test_the_old_program_database_is_refused(self):
         import importlib.util

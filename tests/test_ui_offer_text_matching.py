@@ -255,6 +255,27 @@ class PasteDialogRealCardsTest(unittest.TestCase):
         dlg.exclude_selected()
         self.assertTrue(all(r.excluded for r in rows))
 
+    def test_a_hand_picked_card_with_another_ply_rating_is_asked_about(self):
+        self.make()
+        dlg, rows = self.paste("205/70R15\nأطلس تايلندي 16PR 3500")
+        row = rows[0]
+        atlas = next(i for i in items.with_marking(self.session.con, "tire", size="205/70R15") if "أطلس" in i.name)
+        dlg.pick_item(atlas.id, atlas.kind, atlas.name, row=row)
+        dlg.table.selectAll()
+        dlg.confirm_selected()
+        self.assertFalse(row.confirmed)
+        with mock.patch("morv.ui.offer_text_dialog.ask", return_value=False) as asked:
+            dlg.confirm_row(row)
+        self.assertIn("PR", asked.call_args.args[2])
+        card = own_widget(self, dlg.item_card(row.parsed))
+        pr = card.widgets["pr"]
+        self.assertIn("16", pr.currentText() if hasattr(pr, "currentText") else pr.text())
+
+    def test_the_first_row_is_not_selected_for_bulk_actions_after_analysis(self):
+        self.make()
+        dlg, _rows = self.paste("205/70R15\nأطلس تايلندي 3500")
+        self.assertEqual(dlg.selected_rows(), [])
+
     def test_bulk_confirm_leaves_lines_that_need_their_own_review(self):
         self.make()
         dlg, rows = self.paste("205/70R15\nأطلس تايلندي 3500\nلاسا تركيا\nالسعر 4600")
