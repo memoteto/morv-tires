@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QAbstractItemView, QApplication, QHBoxLayout, QLab
 
 from morv.core import countries, item_kinds, validate
 from morv.core.money import fmt, parse_money, to_latin
-from morv.core.offer_text import ORIGIN_MISSING, match_candidates, near_matches, parse_offer_text
+from morv.core.offer_text import ORIGIN_MISSING, match_candidates, near_matches, parse_offer_text, spec_mismatch
 from morv.core.rfq import QuoteLine, QuoteTerms, RfqError, offer_content_key
 from morv.core.text import ltr, norm_ar
 from morv.infra import items
@@ -75,6 +75,7 @@ class ReviewRow:
     duplicate_confirmed: bool = False
     suggestion: str = ''          # why a preselected item still needs the user's confirmation
     near: tuple = ()              # (item, reason) the card cannot confirm: shown for review, never chosen silently
+    picked_difference: str = ''   # how a card the user picked contradicts the line
     pool: tuple = ()              # items with the line's marking (near ones first): what the picker lists
 
     def is_heading(self):
@@ -433,6 +434,7 @@ class OfferTextDialog(DocumentTableDialog):
         self.editor.finish()
         if self.model.rows and not ask(self, 'إعادة تحليل النص', 'ستُمسح تصحيحات المراجعة الحالية فقط. هل تريد تعديل النص؟'):
             return
+        self.notice.show_message('')
         self.model.reset_rows([])
         self.review.hide()
         self.source.show()
@@ -514,6 +516,9 @@ class OfferTextDialog(DocumentTableDialog):
                 self.notice.show_message('نوع الصنف المختار لا يطابق السطر (إطار أو بطارية)')
                 return
             row.item = item
+            reason = spec_mismatch(row.parsed, item) if row.parsed.brand else ''
+            row.picked_difference = marking_difference(row.parsed, item) or (
+                reason if reason.startswith(('الماركة', 'وصف')) else '')
             row.suggestion, row.near = marking_difference(row.parsed, item), ()     # Shown, and asked at confirmation
             self.notice.show_message('')
             row.confirmed = row.excluded = row.duplicate_confirmed = False
@@ -527,7 +532,7 @@ class OfferTextDialog(DocumentTableDialog):
             except ValueError as error:
                 self.notice.show_message(str(error))
                 return
-            difference = marking_difference(row.parsed, row.item)
+            difference = row.picked_difference or marking_difference(row.parsed, row.item)
             if difference and not ask(self, 'صنف بمواصفة مختلفة', f'{difference}. هل تعتمد هذا الصنف بدلًا منه؟'):
                 return
             row.confirmed, row.excluded = True, False
@@ -538,6 +543,7 @@ class OfferTextDialog(DocumentTableDialog):
     def exclude_row(self, row=None):
         row = self.current() if row is None else row
         if row and row.editable() and self.session.can('purchases.rfq.quotes'):
+            self.notice.show_message('')
             row.confirmed, row.excluded = False, True
             row.duplicate_confirmed = False
             self.refresh_row()
@@ -584,7 +590,7 @@ class OfferTextDialog(DocumentTableDialog):
                 return
             conditions = tuple(dict.fromkeys(conditions))
             if len(joined_conditions(self.existing_conditions, conditions)) > CONDITIONS_LIMIT:
-                raise RfqError('شروط العرض أطول من الحد المسموح؛ استبعد بعض الأسطر أو قسّم عرض المورد')
+                raise RfqError('شروط العرض أطول من الحد المسموح؛ اختصر نصها بزر «تعديل النص» أو اختصر حقل الشروط')
             self.result_items = tuple(accepted)
             self.result_conditions = conditions
         except ValueError as error:

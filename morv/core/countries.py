@@ -5,8 +5,8 @@ from morv.core.text import norm_ar
 # manufacturing country are different facts: this module only says whether two texts name the same country.
 _ALIASES = {
     "الصين": ("صين", "صيني", "صينية", "china", "chinese", "prc"),
-    "تايلاند": ("تايلند", "تايلندا", "تايلاندا", "تايلاندي", "تايلندي", "تايلاندية", "تايلندية", "thailand", "thai"),
-    "تركيا": ("تركي", "تركية", "turkey", "turkiye", "turkish"),
+    "تايلاند": ("تيلاند", "تايلند", "تايلندا", "تايلاندا", "تايلاندي", "تايلندي", "تايلاندية", "تايلندية", "thailand", "thai"),
+    "تركيا": ("türkiye", "turkiye", "تركي", "تركية", "turkey", "turkiye", "turkish"),
     "مصر": ("مصري", "مصرية", "egypt", "egyptian"),
     "اليابان": ("ياباني", "يابانية", "japan", "japanese"),
     # In the shop's supplier offers, unqualified Korea means South Korea by owner decision.
@@ -18,7 +18,7 @@ _ALIASES = {
     "فيتنام": ("فيتنامي", "فيتنامية", "vietnam", "viet nam", "vietnamese"),
     "الهند": ("هندي", "هندية", "india", "indian"),
     "ألمانيا": ("المانيا", "الماني", "المانية", "germany", "german"),
-    "فرنسا": ("فرنسي", "فرنسية", "france", "french"),
+    "فرنسا": ("فرنساوي", "فرنسي", "فرنسية", "france", "french"),
     "إيطاليا": ("ايطاليا", "ايطالي", "ايطالية", "italy", "italian"),
     "إسبانيا": ("اسبانيا", "اسباني", "اسبانية", "spain", "spanish"),
     "الولايات المتحدة": ("امريكا", "امريكي", "امريكاني", "امريكية", "اميركا", "الولايات المتحدة الامريكية", "usa", "us", "america",
@@ -28,7 +28,7 @@ _ALIASES = {
     "المجر": ("مجري", "هنغاريا", "هنجاريا", "hungary", "hungarian"),
     "بولندا": ("بولندي", "poland", "polish"),
     "رومانيا": ("روماني", "romania", "romanian"),
-    "المملكة المتحدة": ("بريطانيا", "بريطاني", "انجلترا", "uk", "united kingdom", "britain", "british"),
+    "المملكة المتحدة": ("england", "بريطانيا", "بريطاني", "انجلترا", "uk", "united kingdom", "britain", "british"),
     "السعودية": ("سعودي", "المملكة العربية السعودية", "saudi arabia", "saudi"),
     "الإمارات": ("الامارات", "اماراتي", "الامارات العربية المتحدة", "uae", "emirates"),
     "المكسيك": ("مكسيكي", "mexico", "mexican"),

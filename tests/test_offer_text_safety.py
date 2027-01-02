@@ -85,6 +85,48 @@ class IdentityTest(unittest.TestCase):
                 self.assertIn(fact.lower(), near.text(row.origin).lower())
 
 
+class ReviewFindingsTest(unittest.TestCase):
+    identities = {"TR-0000001": ("code", "tire"), "BT-1": ("code", "battery")}
+
+    def test_an_unreadable_heading_ends_the_previous_size(self):
+        for heading in ("750x16", "7.50x16", "R13", "ملاكي"):
+            with self.subTest(heading=heading):
+                self.assertNotEqual(parse_offer_text(f"195R14C\n{heading}\nلاسا 3500")[-1].status, "item")
+
+    def test_account_words_with_a_country_are_not_items(self):
+        for line in ("عربون مصري 5000", "مندوب مصر 5000", "المطلوب مصري 25000"):
+            with self.subTest(line=line):
+                self.assertNotEqual(under_size(line).status, "item")
+
+    def test_a_wrapped_or_labelled_card_code_is_read_without_false_extra_words(self):
+        cards = [card(1, "لاسا", code="TR-0000001")]
+        for line in ("(TR-0000001) 3500", "TR-0000001. 3500", "TR-0000001 - 3500", "الكود: TR-0000001 3500",
+                     "TR-0000001، 3500"):
+            with self.subTest(line=line):
+                row = under_size(line, identities=self.identities)
+                self.assertEqual((row.code, row.price), ("TR-0000001", 350000))
+                self.assertEqual(match_candidates(row, cards), (1,))
+
+    def test_a_card_code_never_changes_the_kind_of_the_lines_below(self):
+        rows = parse_offer_text("195R14C\nBT-1 1800\nلاسا 3500", identities=self.identities)
+        self.assertEqual((rows[-1].kind, rows[-1].size), ("tire", "195R14C"))
+
+    def test_a_grade_word_before_the_brand_blocks_automatic_choice(self):
+        for word in ("سوبر", "مستعمل", "كسر الزيرو"):
+            with self.subTest(word=word):
+                self.assertEqual(match_candidates(under_size(f"{word} لاسا 3500"), [card(1, "لاسا")]), ())
+
+    def test_phone_numbers_years_and_dotted_countries(self):
+        self.assertIsNone(under_size("لاسا +201012345678").barcode)
+        self.assertIsNone(under_size("لاسا 2014").price)
+        self.assertEqual(under_size("لاسا U.S.A 3500").origin, "الولايات المتحدة")
+        self.assertEqual(under_size("لاسا انتاج مصري 3000").price, 300000)
+
+    def test_an_unreadable_row_keeps_its_size_for_the_picker_checks(self):
+        row = parse_offer_text("195R14C 4 قطع DOT 2324")[0]
+        self.assertEqual((row.kind, row.size), ("tire", "195R14C"))
+
+
 class DiagnoseToolTest(unittest.TestCase):
     def test_the_old_program_database_is_refused(self):
         import importlib.util
