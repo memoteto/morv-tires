@@ -66,16 +66,16 @@ def _labeler(con: sqlite3.Connection, group: str):
 
 
 def collect(con: sqlite3.Connection, start: str, end: str, group: str) -> dict[tuple | int | None, Figures]:
-    """Figures by stable customer ID or group label, with returns in their own period."""
-    by_customer = group == "customer"
-    key_sale = "s.customer_id" if by_customer else "sl.item_id"
-    key_issue = "s.customer_id" if by_customer else "si.item_id"
-    label = None if by_customer else _labeler(con, group)
+    """Figures by stable customer ID, invoice ID or group label, with returns in their own period."""
+    by_id = group in ("customer", "invoice")
+    key_sale = {"customer": "s.customer_id", "invoice": "s.id"}.get(group, "sl.item_id")
+    key_issue = {"customer": "s.customer_id", "invoice": "s.id"}.get(group, "si.item_id")
+    label = None if by_id else _labeler(con, group)
     out: dict = {}
 
     def slot(raw) -> Figures:
         # Customers are keyed by id because names are not unique; other groups merge by label.
-        return out.setdefault(raw if by_customer else label(raw), Figures())
+        return out.setdefault(raw if by_id else label(raw), Figures())
 
     # Discounts come only from the sold lines: the invoice discount is already split into each line's share.
     for raw, qty, net, discount in con.execute(

@@ -167,7 +167,8 @@ def drive_main(scenario: str) -> None:
 
     logouts = {"logout_timeout": 1, "logout_cancel": 1, "logout_during_backup": 1, "double_logout": 1,
                "logout_close_fails": 1, "logout_worker_fails": 1, "login_build_fails": 1,
-               "message_fails_too": 1, "failed_restore": 0, "restore_with_draft": 0}.get(scenario, 2)
+               "message_fails_too": 1, "failed_restore": 0, "restore_with_draft": 0,
+               "restore_beside_copy": 0, "logout_beside_copy": 1}.get(scenario, 2)
 
     def say(kind, **data):
         print("EV " + json.dumps({"kind": kind, **data}), flush=True)
@@ -247,6 +248,23 @@ def drive_main(scenario: str) -> None:
         give_up(10, "still_running")
         window.close()
 
+    def copy_never_ends():
+        """A copy that outlives every wait: the window and the login gate must both hold back."""
+        from morv.infra import backup
+        from morv.ui import widgets
+
+        backup.background_running = lambda: True
+        backup_job.stop_all_background = lambda limit: False
+        backup.restore_file = lambda *args, **kwargs: say("swapped")
+        widgets.info = lambda *args, **kwargs: say("message", title=str(args[1]))
+
+    def restore_beside_copy(window):
+        copy_never_ends()
+        window.session.on_restore("unused.mtb", BACKUP_PASSWORD)
+        say("window", visible=window.isVisible())
+        give_up(10, "still_running")
+        os._exit(0)
+
     def slow_closing_backup(window):
         waits = []
 
@@ -299,12 +317,17 @@ def drive_main(scenario: str) -> None:
                 def fail_copy(*args, **kwargs):
                     raise OSError("simulated write error")
                 backup_job.run_scheduled_alone = fail_copy
+            if scenario == "logout_beside_copy":
+                copy_never_ends()
+                give_up(20, "still_running")
             say("logout", n=n)
             found[0].session_panel.logout_button.click()
         elif scenario == "failed_restore":
             failed_restore(found[0])
         elif scenario == "restore_with_draft":
             restore_with_draft(found[0])
+        elif scenario == "restore_beside_copy":
+            restore_beside_copy(found[0])
         else:
             feeds = live(alert_feed.AlertFeed)
             say("settled", windows=len(live(shell.MainWindow)), feeds=len(feeds),
@@ -359,6 +382,9 @@ def drive_main(scenario: str) -> None:
         widgets.info = info
 
     login.LoginDialog.exec = scripted_exec
+    if scenario == "logout_beside_copy":
+        from morv.app import main as app_main
+        app_main.AUTO_COPIES_LIMIT = 0.5
     if scenario in ("login_build_fails", "message_fails_too"):
         break_second_window()
     eir_worker.Preparer.start = lambda self: None       # no helper process in a test
@@ -506,6 +532,16 @@ class RealMainFlowTest(unittest.TestCase):
     def test_logout_timeout_does_not_open_a_session_beside_an_unfinished_copy(self):
         run = self.run_child("logout_timeout", encrypted=True)
         self.assert_failed_copy(run)
+        self.assertEqual(["login#1:accepted", "logout#1", "message", "returned:0"], run.trace, run.report())
+        self.assertEqual("نسخة احتياطية قيد الكتابة", run.event("message")["title"])
+
+    def test_a_restore_swaps_nothing_while_a_copy_will_not_stop(self):
+        run = self.run_child("restore_beside_copy", encrypted=True)
+        self.assertEqual(["login#1:accepted", "message", "window"], run.trace, run.report())
+        self.assertTrue(run.event("window")["visible"], run.report())
+
+    def test_no_new_session_opens_beside_a_copy_that_will_not_stop(self):
+        run = self.run_child("logout_beside_copy", encrypted=True)
         self.assertEqual(["login#1:accepted", "logout#1", "message", "returned:0"], run.trace, run.report())
         self.assertEqual("نسخة احتياطية قيد الكتابة", run.event("message")["title"])
 

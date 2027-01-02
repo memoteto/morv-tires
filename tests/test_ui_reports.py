@@ -794,6 +794,7 @@ class ReportsPageTest(unittest.TestCase):
                 export.assert_called_once_with(name + (".xlsx" if method == "export_xlsx_to" else ".csv"))
 
     def test_report_header_tracks_the_loaded_report(self):
+        from morv.infra import reports
         page = self.page()
         for key in ("vat", "income", "trial"):
             with self.subTest(key=key):
@@ -801,7 +802,7 @@ class ReportsPageTest(unittest.TestCase):
                 self.assertEqual(page.table.key, key)
                 self.assertEqual(page.count_label.text(), page.total())
                 self.assertIn(page.table.title, page.count_label.text())
-                self.assertIn(page.table.subtitle, page.count_label.text())
+                self.assertIn(reports.headline(page.table), page.count_label.text())
 
     def test_switching_reports_closes_old_preview_even_with_matching_row_ids(self):
         page = self.page()

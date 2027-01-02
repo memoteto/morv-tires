@@ -2,7 +2,7 @@
 import sqlite3
 from unittest import mock
 
-from morv.infra import inventory, ledger, period_lock, reports, stock_adjustments as sa
+from morv.infra import profit_report, inventory, ledger, period_lock, reports, stock_adjustments as sa
 from morv.infra import inventory_writedowns as nw
 from morv.infra.inventory_writedowns import LineIn
 from tests.nrv_helpers import NrvBase
@@ -162,6 +162,8 @@ class RestoreTest(NrvBase):
         table = reports.sales_profit(self.con, "2026-11-01", "2026-11-30")
         line_cells = [cells for kind, cells in table.rows if kind == "line"][0]
         self.assertEqual(line_cells[5], 0)                                  # net cost is zero after a full return
+        by_invoice = profit_report.collect(self.con, "2026-11-01", "2026-11-30", "invoice")
+        self.assertEqual(by_invoice[sale.id].net_cost, 0)
 
     def test_reconcile_flags_a_restore_that_disagrees_with_the_entry(self):
         self.writedown([self.layers[0]], 95000)

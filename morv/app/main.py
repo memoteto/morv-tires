@@ -38,6 +38,9 @@ def _selfcheck(argv, con, paths) -> int:
     return 0 if ok else 1
 
 
+AUTO_COPIES_LIMIT = 60      # Seconds a restore or a new session waits for a running copy to reach a safe point
+
+
 def _startup_error(argv, title, message) -> int:
     """Style startup failures before shop settings or the normal Qt bootstrap are available."""
     from PySide6.QtWidgets import QApplication
@@ -298,7 +301,7 @@ def _run(argv, license_gate) -> int:
     from shiboken6 import isValid
 
     from morv import APP_NAME
-    from morv.infra import backup, eir_cache, eir_worker, keystore, setup, users, vault
+    from morv.infra import backup, backup_job, eir_cache, eir_worker, keystore, setup, users, vault
     from morv.ui import theme, workers
     from morv.ui.login import LoginDialog
     from morv.ui.session import Session
@@ -354,6 +357,13 @@ def _run(argv, license_gate) -> int:
 
     state = {"con": con, "window": None, "code": 0, "eir": eir_worker.Preparer()}
 
+    def copies_ended(limit: float) -> bool:
+        """True once every background copy (work-time and start-up) has ended, so none holds the data."""
+        if not backup_job.stop_all_background(limit):
+            return False
+        runner = state.get("runner")
+        return runner is None or not isValid(runner) or not runner.isRunning() or runner.wait(int(limit * 1000))
+
     def do_restore(path: str, secret: str | None) -> None:
         from morv.ui.widgets import info
 
@@ -368,12 +378,28 @@ def _run(argv, license_gate) -> int:
             info(state["window"], "الاستعادة", "مفتاح الجهاز مفقود؛ أعد ربط الجهاز أولًا من تبويب النسخ الاحتياطي", error=True)
             return
         win = state["window"]
+        if state.get("restoring"):                  # A second request while the first still runs: ignored
+            return
         if not win.confirm_leave(restore=True):     # The restart that follows would drop any unposted invoice
+            return
+        state["restoring"] = True
+        win.setEnabled(False)                       # No click or close can enter while the copy stops and the swap runs
+        startup_remaining = win.startup_timer.remainingTime()
+        win.startup_timer.stop()
+        if not win.stop_auto_backup() or not copies_ended(AUTO_COPIES_LIMIT):   # A copy still holds the data
+            win.setEnabled(True)
+            win.resume_auto_backup()
+            if startup_remaining >= 0:
+                win.startup_timer.start(startup_remaining)
+            state["restoring"] = False
+            info(win, "الاستعادة", "نسخة احتياطية قيد الكتابة لم تتوقف بعد؛ لم تتم الاستعادة ولم يتغيّر شيء. "
+                 "أعد المحاولة بعد لحظات.", error=True)
             return
         restoring_user = win.session.user
         win.health_timer.stop()
         win.hide()
         state["eir"].stop()
+        workers.wait_all()
         state["con"].close()
         try:
             backup.restore_file(paths.db_path(), path, secret=secret, dek=dek, license_gate=license_gate,
@@ -382,7 +408,7 @@ def _run(argv, license_gate) -> int:
         except backup.RestoreRecordError as e:
             log.warning("%s", e)
             from morv.ui.widgets import info
-            info(None, "الاستعادة", str(e), error=True)
+            info(None, "الاستعادة", str(e), error=True)   # The swap happened: the program restarts below
         except Exception as e:   # noqa: BLE001 - any failure here must reach the user
             # restore_file is atomic: a failure lands before the swap, so the database stands
             log.exception("فشلت الاستعادة")
@@ -390,8 +416,13 @@ def _run(argv, license_gate) -> int:
             win.session.con = state["con"]
             from morv.ui.widgets import info
             info(None, "الاستعادة", f"لم تتم الاستعادة، والبيانات الحالية كما هي: {e}", error=True)
+            win.setEnabled(True)
             win.show()
             win.health_timer.start()
+            win.resume_auto_backup()
+            if startup_remaining >= 0:
+                win.startup_timer.start(startup_remaining)
+            state["restoring"] = False
             state["eir"].start()
             return
         _relaunch()
@@ -418,11 +449,51 @@ def _run(argv, license_gate) -> int:
         """Destroy a window after its backup thread ended; Qt aborts on a running child thread."""
         if window is not None:
             window.stop_session()
-        runner = state.pop("runner", None)
+            if window.closing_copy_pending:
+                state["closing_copy_pending"] = True
+        runner = state.get("runner")
         if runner is not None and isValid(runner):
+            # Normal closes were gated by closeEvent. A direct app.quit() can bypass it.
             runner.wait()
+        state.pop("runner", None)
+        if not state.get("closing_copy_pending") and not backup_job.stop_all_background(30):
+            log.warning("النسخة التلقائية ما زالت تعمل عند إغلاق النافذة")
         workers.wait_all()
         dispose(window, app)
+
+    def open_login_when_copies_end(deadline: float) -> None:
+        """No new session, restore or swap of the data beside a copy that still runs; the wait is bounded.
+
+        The copy is told to stop at its next safe point (nothing half-written is ever published). If it still
+        runs at the deadline the program ends instead: a copy cut off then leaves only temporary files, which
+        the next start sweeps, and the data and every published copy stay whole.
+        """
+        try:
+            if backup.background_running() and not copies_ended(0.2):
+                if time.monotonic() < deadline:
+                    QTimer.singleShot(500, lambda: open_login_when_copies_end(deadline))
+                    return
+                log.warning("نسخة احتياطية ما زالت تُكتب بعد المهلة؛ يُغلق البرنامج بدل فتح جلسة جديدة")
+                app.setQuitOnLastWindowClosed(True)
+                _startup_error(argv, "نسخة احتياطية قيد الكتابة",
+                               "ما زالت نسخة احتياطية تُكتب ولا يمكن بدء جلسة جديدة بجانبها. لم يتغيّر شيء في "
+                               "بياناتك ولا في نسخك. شغّل البرنامج من جديد بعد لحظات.")
+                app.exit(0)
+                return
+            show_login()
+        except Exception as e:  # noqa: BLE001 - Qt swallows slot errors and the program would hang
+            login_failed(e)
+
+    def login_failed(e: Exception) -> None:
+        log.exception("تعذّرت العودة إلى شاشة الدخول بعد تسجيل الخروج")
+        app.setQuitOnLastWindowClosed(True)
+        try:
+            _startup_error(argv, "تعذّر فتح البرنامج",
+                           f"{e}\n\nتعذّر فتح شاشة الدخول بعد تسجيل الخروج، وسيُغلق البرنامج. "
+                           "لم يتغيّر شيء في بياناتك. شغّل البرنامج من جديد، "
+                           "وإن تكرر ذلك فأبلغ الدعم الفني.")
+        finally:        # the program must end even when the message cannot be shown
+            app.exit(1)
 
     def back_to_login(closed_window) -> None:
         try:
@@ -435,17 +506,9 @@ def _run(argv, license_gate) -> int:
                                "انتهت مهلة نسخة الإغلاق. سيُغلق البرنامج لتجنب بدء جلسة أثناء الكتابة.")
                 app.exit(0)
                 return
-            show_login()
+            open_login_when_copies_end(time.monotonic() + AUTO_COPIES_LIMIT)
         except Exception as e:  # noqa: BLE001 - Qt swallows slot errors and the program would hang
-            log.exception("تعذّرت العودة إلى شاشة الدخول بعد تسجيل الخروج")
-            app.setQuitOnLastWindowClosed(True)
-            try:
-                _startup_error(argv, "تعذّر فتح البرنامج",
-                               f"{e}\n\nتعذّر فتح شاشة الدخول بعد تسجيل الخروج، وسيُغلق البرنامج. "
-                               "لم يتغيّر شيء في بياناتك. شغّل البرنامج من جديد، "
-                               "وإن تكرر ذلك فأبلغ الدعم الفني.")
-            finally:        # the program must end even when the message cannot be shown
-                app.exit(1)
+            login_failed(e)
 
     def show_login() -> bool:
         """False when the login was cancelled; start-up then skips the event loop."""
@@ -473,7 +536,7 @@ def _run(argv, license_gate) -> int:
         return True
 
     def _scheduled(window, session) -> None:
-        if state["window"] is not window or window._closing:
+        if state["window"] is not window or window._closing or state.get("restoring"):
             return
         from morv.ui.backup_runner import BackupRunner
         runner = BackupRunner(session.user.username, window, license_gate=license_gate)
@@ -484,8 +547,8 @@ def _run(argv, license_gate) -> int:
     def _scheduled_done(window, lines) -> None:
         for line in lines:
             log.info("نسخ مجدول: %s", line)
-        if state["window"] is window and not window._closing:
-            window.refresh_health()
+        if state["window"] is window and not window._closing and not state.get("restoring"):
+            window.refresh_backup_views()
 
     code = app.exec() if show_login() else 0
     state["eir"].stop()

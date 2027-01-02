@@ -9,8 +9,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
 from morv.core import security
 from morv.core.money import MoneyError, fmt, parse_money
 from morv.core.text import ltr
-from morv.infra import backup, settings, users, vault
-from morv.ui import theme, tokens
+from morv.infra import backup, backup_auto, settings, users, vault
+from morv.ui import theme, tokens, workers
 from morv.ui.adaptive_layout import AdaptiveCards, AdaptiveFields, AdaptiveTableColumns, PageFrame
 from morv.ui.table_model import TupleModel
 from morv.ui.modal import Modal
@@ -243,6 +243,8 @@ class SettingsPage(PageFrame):
             self.destinations[key] = widget
             if key in ("shop", "printing") and self.shop_tab is not None and self.printing_tab is not None:
                 self.shop_tab.changed.connect(self.printing_tab.refresh_preview)
+        elif key == "backup":
+            self.destinations[key].refresh()
         self.current_key = key
         self.header.show()
         self.set_header(self.title_for(key), "", back=True)
@@ -875,18 +877,42 @@ class BackupTab(QWidget):
         con = self.session.con
         last_ok = settings.get(con, "backup.last_ok_at", "")
         self.stat_local[1].setText(ltr(last_ok[:16]) if last_ok else "لا نسخة بعد")
+        selected = self.view.currentIndex()
+        rows = self.view.selectionModel().selectedRows()
+        if rows:
+            selected = rows[0]
+        path = self.model.items[selected.row()].path if selected.isValid() else None
         self.model.reload()
+        if path is not None:
+            # A new copy can reorder the list or prune the selected copy; never select a different file by row.
+            for row, item in enumerate(self.model.items):
+                if item.path == path:
+                    self.view.setCurrentIndex(self.model.index(row, 0))
+                    break
         n = len(self.model.items)
-        self.stat_local[2].setText(f"{n} نسخة محفوظة · الاحتفاظ: 14 يومية + 12 شهرية")
+        last_auto = backup.auto_last(con)
+        self.stat_local[2].setText(f"عدد النسخ: {n} · بعد {backup_auto.OPS_LIMIT} قيود أو "
+                                   f"{backup_auto.INTERVAL_SECONDS // 60} دقائق"
+                                   + (f" · آخر تلقائية {ltr(str(last_auto.get('at', ''))[11:16])}" if last_auto else ""))
         usb = backup.usb_dir(con)
-        last_usb = settings.get(con, "backup.last_usb_at", "")
-        self.stat_usb[1].setText(ltr(last_usb[:16]) if last_usb else ("لم تُنسخ بعد" if usb else "غير محددة"))
+        transferred = settings.get(con, "backup.last_usb_at", "")
+        source = backup.usb_content_time(con)
+        self.stat_usb[1].setText(ltr(source.strftime("%Y-%m-%d %H:%M")) if source else
+                                ("تاريخ غير معروف" if transferred else "لم تُنسخ بعد") if usb else "غير محددة")
+        self.stat_usb[1].setToolTip(f"وقت النقل: {ltr(transferred[:16])}" if transferred else "")
         self.stat_usb[2].setText("الفلاشة موصولة" if backup.usb_available(con) else "الفلاشة غير موصولة" if usb else "")
         last_test = settings.get(con, "backup.last_test_at", "")
         self.stat_test[1].setText(ltr(last_test[:16]) if last_test else "لم يُجرَ بعد")
         self.stat_test[2].setText("يُجرى تلقائيًا كل 7 أيام")
-        level, text = backup.health(con)
-        self.health.show_message(text, {"ok": "success", "warn": "warn", "danger": "error"}[level])
+        request = self._health_request = object()
+
+        def ready(result, error):
+            if request is not self._health_request:
+                return
+            level, text = ("warn", "تعذّر فحص حالة النسخ الاحتياطي") if error else result
+            self.health.show_message(text, {"ok": "success", "warn": "warn", "danger": "error"}[level])
+
+        workers.run_async(backup.health, ready, self, con)
         self.relink_btn.setVisible(not self.session.readonly and backup.device_dek(con) is None)
         self.columns.schedule()
 
@@ -924,7 +950,9 @@ class BackupTab(QWidget):
     def copy_usb(self) -> None:
         try:
             r = backup.copy_to_usb(self.session.con, username=self.session.user.username)
-            self.notice.show_message(f"نُسخت إلى الفلاشة: {r.path.name}", "success")
+            level, text = backup.off_device_state(self.session.con)
+            self.notice.show_message(r.detail if level == "ok" else f"{r.detail} · {text}",
+                                     {"ok": "success", "warn": "warn", "danger": "error"}[level])
         except backup.BackupError as e:
             self.notice.show_message(str(e))
         self.refresh()

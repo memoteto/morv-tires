@@ -10,6 +10,7 @@ import sqlite3
 import stat
 import tempfile
 import threading
+import time
 from contextlib import closing
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
@@ -30,7 +31,10 @@ from morv.infra.logs import log
 from morv.infra.users import User, audit
 
 KINDS = ("manual", "daily", "pre_migration", "safety")
-KIND_LABELS = {"manual": "يدوية", "daily": "يومية", "pre_migration": "قبل تحديث البرنامج", "safety": "أمان قبل الاستعادة"}
+AUTO = "auto"            # Taken while the shop works; a file kind only, so it needs no row in backup_runs
+KIND_LABELS = {"manual": "يدوية", "daily": "يومية", "pre_migration": "قبل تحديث البرنامج", "safety": "أمان قبل الاستعادة",
+               AUTO: "تلقائية أثناء العمل"}
+KEEP_AUTO = 8
 KEEP_DAILY = 14
 KEEP_MONTHLY = 12
 KEEP_OTHER = 5
@@ -67,10 +71,16 @@ CLOSING_DISK_FULL = "لا توجد مساحة كافية لنسخة الإغلا
 CLOSING_LATE = "تأخّرت نسخة الإغلاق ولم تكتمل؛ النسخة السابقة باقية سليمة"
 _USB_FAILED = "فشل آخر نسخ إلى الفلاشة؛ تأكد من الفلاشة ومن المساحة"
 _CLOSING_FAILED_AT = "backup.closing_failed_at"     # Set while a closing copy awaits its retry; empty once one worked
+AUTO_MARK = "backup.auto_mark"             # Ledger/audit position the newest copy of any kind already holds
+AUTO_ATTEMPT = "backup.auto_attempt_at"    # Last try by the work-time backup; a failed one is retried after the interval
+AUTO_ERROR = "backup.auto_error"           # Why the last work-time copy failed; empty once one worked
+AUTO_ERROR_AT = "backup.auto_error_at"     # When that failure happened; kept apart from the last success
+AUTO_LAST = "backup.auto_last"             # JSON of the last work-time copy that was written and read back whole
 _STATUS_KEYS = ("backup.last_ok_at", "backup.last_daily_at", "backup.last_usb_at", "backup.last_test_at",
-                _CLOSING_FAILED_AT)
+                _CLOSING_FAILED_AT, AUTO_MARK, AUTO_ATTEMPT, AUTO_ERROR, AUTO_ERROR_AT, AUTO_LAST)
 _RESTORE_TEST_FILES = frozenset(
     {"test.db", "test.db.part", "test.db-wal", "test.db-shm", "test.db-journal"})
+_run_lock = threading.RLock()      # One backup at a time in this process; a work-time copy never queues behind another
 _in_flight: set[Path] = set()      # Claimed temp paths; one process holds the data folder, so the rest are dead
 _usb_copying = threading.Event()   # Set while this process copies to the flash: a cut-off then leaves it unfinished
 _TS = "%Y-%m-%d %H:%M:%S"
@@ -78,6 +88,14 @@ _TS = "%Y-%m-%d %H:%M:%S"
 
 class BackupError(RuntimeError):
     """Making, checking or restoring a backup failed."""
+
+
+class UnsoundSnapshot(BackupError):
+    """The copied database failed its integrity check."""
+
+
+class BackupCancelled(BackupError):
+    """The work-time copy was told to stop (restore, logout or closing); nothing was published."""
 
 
 class RestoreRecordError(BackupError):
@@ -112,6 +130,75 @@ def _sha256(path: Path) -> str:
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+# ---------- Background copies: one registry, so nothing is swapped or restored beside a live one ----------
+
+COPY_RUNNING = "نسخة احتياطية ما زالت تُكتب؛ انتظر انتهاءها ثم أعد المحاولة"
+_background: list[threading.Thread] = []
+_background_lock = threading.Lock()
+
+
+def register_background(thread: threading.Thread) -> None:
+    """A thread that holds a connection to the data or a half-written copy, until it ends."""
+    with _background_lock:
+        _background[:] = [t for t in _background if t.is_alive()]
+        _background.append(thread)
+
+
+def background_running() -> bool:
+    """True while a registered background copy still lives and so holds the data or a part file."""
+    with _background_lock:
+        _background[:] = [t for t in _background if t.is_alive()]
+        return bool(_background)
+
+
+def wait_background(seconds: float) -> bool:
+    """Waits up to `seconds` for every registered copy to end; False when one still runs."""
+    deadline = time.monotonic() + seconds
+    with _background_lock:
+        threads = list(_background)
+    for t in threads:
+        t.join(max(0.0, deadline - time.monotonic()))
+    return not background_running()
+
+
+# What a work-time copy was last proven to be: (path, size, mtime) -> (checked at, whole). It spares the window
+# a full read on every refresh; a copy is read again after RECHECK_SECONDS or when the file changes.
+RECHECK_SECONDS = 1800
+_proven: dict[tuple, tuple[float, bool]] = {}
+
+
+def _stamp(path: Path) -> tuple:
+    st = path.stat()
+    return str(path), st.st_size, st.st_mtime_ns
+
+
+def _remember_whole(path: Path, whole: bool) -> None:
+    try:
+        key = _stamp(path)
+    except OSError:
+        return
+    if len(_proven) > 64:
+        _proven.clear()
+    _proven[key] = (time.monotonic(), whole)
+
+
+def _proven_whole(path: Path, check) -> bool:
+    """The cached verdict for this exact file state, else `check()` once and keep it."""
+    try:
+        key = _stamp(path)
+    except OSError:
+        return False
+    hit = _proven.get(key)
+    if hit is not None and time.monotonic() - hit[0] < RECHECK_SECONDS:
+        return hit[1]
+    try:
+        whole = bool(check())
+    except (OSError, vault.VaultError):
+        return False                       # Unreadable just now (a lock, a scan): not remembered, looked at again
+    _remember_whole(path, whole)
+    return whole
 
 
 def verify_db_file(path) -> tuple:
@@ -318,7 +405,12 @@ def _snapshot(con, dest: Path) -> None:
         target.close()
 
 
-def _write_backup(con, kind, dest, key_material) -> BackupResult:
+def _check_cancel(cancel) -> None:
+    if cancel is not None and cancel.is_set():
+        raise BackupCancelled("أُوقفت النسخة التلقائية قبل اكتمالها؛ لم يُنشر منها شيء")
+
+
+def _write_backup(con, kind, dest, key_material, cancel=None) -> BackupResult:
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     encrypted = key_material is not None
     final = dest / f"morv_tires_{stamp}_{kind}{vault.EXT if encrypted else '.db'}"
@@ -333,15 +425,20 @@ def _write_backup(con, kind, dest, key_material) -> BackupResult:
     mine = {tmp.resolve(), part.resolve(), vault.part_path(part).resolve(), *(f.resolve() for f in _sidecars(tmp))}
     _in_flight.update(mine)
     try:
+        _check_cancel(cancel)
         _snapshot(con, tmp)
         ok, detail = verify_db_file(tmp)
         if not ok:
-            raise BackupError(detail)
+            raise UnsoundSnapshot(detail)
+        _check_cancel(cancel)
         if encrypted:
             dek, ring = key_material()
             vault.seal(tmp, part, dek, ring, {"kind": kind, "db_detail": detail})
             if not vault.opens_with(part, dek):     # Only a copy that reads back whole is ever published
                 raise BackupError("تعذّر التحقق من النسخة المشفّرة بعد كتابتها")
+            _check_cancel(cancel)                   # The last point to stop: past it the copy is published whole
+            if kind == AUTO:
+                _remember_order(final)              # First: no prune or crash may meet an unlisted copy
             part.replace(final)
             _fsync_dir(dest)
             detail += " · مشفّرة"
@@ -386,8 +483,10 @@ def create_backup(con: sqlite3.Connection, kind: str = "manual", dest_dir=None, 
     def keys():
         return _checked_device_dek(con), _keyring(con)
 
+    mark = change_mark(con)               # Read before the copy starts: later changes still count as unsaved
     try:
-        result = _write_backup(con, kind, dest, keys if encrypted else None)
+        with _run_lock:
+            result = _write_backup(con, kind, dest, keys if encrypted else None)
     except (sqlite3.Error, OSError, BackupError, vault.VaultError) as e:
         if closing:                      # At closing the user is told in plain words; the cause goes to the log
             log.warning("نسخة الإغلاق لم تكتمل: %s", e)
@@ -403,7 +502,227 @@ def create_backup(con: sqlite3.Connection, kind: str = "manual", dest_dir=None, 
     _record(con, "backup", kind, started, result, username)
     if kind != "safety":
         _put_backup_status(con, "backup.last_ok_at", _now_s())
+        if encrypted:                    # A plain copy is no baseline: the position is kept only by a sealed one
+            _record_verified_position(con, mark)
     return result
+
+
+def _record_verified_position(con, mark: str) -> None:
+    _put_backup_status(con, AUTO_MARK, mark)
+    _put_backup_status(con, AUTO_ERROR, "")
+    _put_backup_status(con, AUTO_ERROR_AT, "")
+
+
+def _work_state(con) -> str:
+    """Saved work that leaves no entry or audit row: drafts (count, edits, newest) and warranty records."""
+    parts = []
+    for sql in ("SELECT count(*), coalesce(sum(version), 0), coalesce(max(id), 0) FROM document_drafts",
+                "SELECT count(*), 0, coalesce(max(id), 0) FROM battery_warranties"):
+        try:
+            parts.append("/".join(str(v) for v in con.execute(sql).fetchone()))
+        except sqlite3.Error:                  # A database older than the table has nothing of that kind
+            parts.append("0/0/0")
+    return ",".join(parts)
+
+
+def change_mark(con) -> str:
+    """Where the work stands as 'entry:audit:work': newest entry, newest audited change, saved drafts."""
+    try:
+        entry = con.execute("SELECT coalesce(max(id), 0) FROM journal_entries").fetchone()[0]
+        audited = con.execute("SELECT coalesce(max(id), 0) FROM audit_log WHERE action NOT LIKE 'login%'").fetchone()[0]
+    except sqlite3.Error:
+        return "0:0:"
+    return f"{entry}:{audited}:{_work_state(con)}"
+
+
+def split_mark(mark: str) -> tuple[int, int, str] | None:
+    """(entry, audit, work) of a stored mark; an old two-part mark counts as changed."""
+    try:
+        entry, audited, *rest = mark.split(":")
+        return int(entry), int(audited), rest[0] if rest else "?"
+    except ValueError:
+        return None
+
+
+LOW_SPACE = "مساحة القرص لا تكفي لنسخة احتياطية آمنة؛ أفرغ مساحة أو انقل النسخ إلى قرص آخر"
+AUTO_BUSY = "نسخة أخرى تعمل الآن"
+
+_AUTO_ORDER = "auto-order.json"     # Publication order of work-time copies, kept beside them so a restore keeps it
+
+
+def failure_reason(e: BaseException) -> str:
+    """Why a copy failed in the user's words; exception text and paths belong to the log only."""
+    if _disk_full(e):
+        return LOW_SPACE
+    if isinstance(e, UnsoundSnapshot):           # Its detail can carry SQLite's own words
+        return "النسخة لم تجتز فحص السلامة؛ التفاصيل في سجل البرنامج"
+    if isinstance(e, (BackupError, vault.VaultError)):
+        return str(e)
+    if isinstance(e, PermissionError):
+        return "لا توجد صلاحية للكتابة في مجلد النسخ الاحتياطية"
+    if isinstance(e, sqlite3.Error):
+        return "تعذّرت قراءة قاعدة البيانات"
+    if isinstance(e, OSError):
+        return "تعذّر الوصول إلى ملفات البرنامج أو مجلد النسخ الاحتياطية"
+    return "خطأ غير متوقع؛ التفاصيل في سجل البرنامج"
+
+
+def _auto_order(folder: Path) -> list[str]:
+    """Raises when the list exists but cannot be read now: rewriting or pruning from nothing loses copies."""
+    try:
+        names = json.loads((folder / _AUTO_ORDER).read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        return []
+    return [n for n in names if isinstance(n, str)] if isinstance(names, list) else []
+
+
+def _remember_order(path: Path) -> None:
+    """Entered before the copy is published; raises, so a copy that cannot be ordered is not published."""
+    names = [n for n in _auto_order(path.parent) if n != path.name and (path.parent / n).is_file()]
+    tmp = path.parent / f"{_AUTO_ORDER}.tmp"
+    tmp.write_text(json.dumps([*names, path.name]), encoding="utf-8")
+    tmp.replace(path.parent / _AUTO_ORDER)
+
+
+def _published_after(name: str, other: str) -> bool:
+    try:
+        order = _auto_order(paths.backups_dir())
+    except OSError:
+        order = []
+    if name in order and other in order:
+        return order.index(name) > order.index(other)
+    return name > other
+
+
+def _autos_newest_first(copies: list[BackupInfo], folder: Path, *, strict: bool = False) -> list[BackupInfo]:
+    """Work-time copies by publication order, which a wrong device clock cannot reorder."""
+    try:
+        order = _auto_order(folder)
+    except OSError:
+        if strict:                  # Whoever deletes by this order must not guess it
+            raise
+        order = []
+    place = {name: i for i, name in enumerate(order)}
+    autos = [b for b in copies if b.kind == AUTO]               # Already newest first by the time in the name
+    return sorted(autos, key=lambda b: place.get(b.path.name, -1), reverse=True)
+
+
+def create_auto_backup(con: sqlite3.Connection, username: str | None = None, cancel=None) -> BackupResult:
+    """One encrypted copy by SQLite's online backup; never beside another copy, never on a full disk.
+
+    `cancel` is an Event the caller sets to stop it before anything is published (restore, logout, closing).
+    """
+    del username                       # Kept for symmetry with the other kinds; the copy is not tied to a person
+    if not is_encryption_ready(con):
+        raise BackupError("التشفير غير مُعدّ؛ لا نسخ تلقائي")
+    if license_readonly(con):
+        raise BackupError("وضع القراءة فقط؛ لا نسخ تلقائي")
+    dest = paths.backups_dir()
+    dest.mkdir(parents=True, exist_ok=True)
+    source = db_path(con)
+    size = sum(f.stat().st_size for f in [Path(source), *_sidecars(Path(source))] if f.exists()) if source else 0
+    try:
+        if shutil.disk_usage(dest).free < size * 3 + (16 << 20):     # the snapshot, the sealed copy, and some room
+            raise BackupError(LOW_SPACE)
+    except OSError as e:
+        log.warning("تعذر فحص مساحة القرص", exc_info=True)
+        raise BackupError(failure_reason(e)) from e
+    if not _run_lock.acquire(blocking=False):
+        raise BackupError(AUTO_BUSY)
+    try:
+        mark = change_mark(con)
+        result = _write_backup(con, AUTO, dest, lambda: (_checked_device_dek(con), _keyring(con)), cancel)
+    except BackupCancelled:
+        raise
+    except (sqlite3.Error, OSError, BackupError, vault.VaultError) as e:
+        log.warning("تعذرت النسخة التلقائية", exc_info=True)
+        raise BackupError(failure_reason(e)) from e
+    finally:
+        _run_lock.release()
+    record = {"file": result.path.name, "size": result.size_bytes, "sha256": result.sha256, "at": _now_s(),
+              "detail": result.detail, "verified": True}      # _write_backup read the sealed copy back before publishing
+    _remember_whole(result.path, True)                  # Just sealed and read back: the window need not read it again
+    _put_backup_status(con, AUTO_LAST, json.dumps(record, ensure_ascii=False))
+    _put_backup_status(con, "backup.last_ok_at", record["at"])
+    _record_verified_position(con, mark)
+    return result
+
+
+def auto_last(con) -> dict | None:
+    """The record of the last work-time copy that succeeded; None when there is none or it is unreadable."""
+    try:
+        record = json.loads(settings.get(con, AUTO_LAST, "") or "null")
+    except ValueError:
+        return None
+    return record if isinstance(record, dict) and record.get("file") else None
+
+
+def auto_summary(con) -> list[str]:
+    """Lines for the status card: the last good work-time copy and, apart from it, the last failed try."""
+    lines = []
+    last = auto_last(con)
+    if last:
+        word = "ناجحة" if auto_state(con)[0] != "danger" else "مسجّلة"
+        lines.append(f"آخر نسخة تلقائية {word}: {ltr(str(last.get('at', ''))[:16])}")
+    error = settings.get(con, AUTO_ERROR, "")
+    if error:
+        at = settings.get(con, AUTO_ERROR_AT, "")
+        lines.append(f"آخر محاولة فاشلة: {ltr(at[:16]) if at else 'غير مسجّلة'} · {error}")
+    return lines
+
+
+def auto_state(con) -> tuple[str, str]:
+    """('ok'|'none'|'danger', text): whether the newest work-time copy on disk is whole and as recorded.
+
+    The recorded SHA-256 is compared with the file, so a damaged body is found even when its size and header
+    are intact. The comparison (or, for a copy that is not the recorded one, the full read with the key) is
+    made once per file state and kept, never on every refresh of the window.
+    """
+    last = auto_last(con)
+    try:
+        copies, _ = _scan(strict=True)
+    except OSError:
+        return "danger", "تعذّر فحص مجلد النسخ الاحتياطية؛ راجع الاتصال بالقرص وصلاحيات المجلد"
+    newest = next(iter(_autos_newest_first(_not_future(copies), paths.backups_dir())), None)
+    if last is None and newest is None:
+        return "none", ""
+    if last is not None and not (paths.backups_dir() / last["file"]).is_file():
+        # Pruned by retention is fine only when a newer one stands in its place
+        if newest is None or not _published_after(newest.path.name, last["file"]):
+            return "danger", f"النسخة التلقائية الأخيرة {last['file']} مفقودة"
+    if newest is not None:
+        recorded = last is not None and newest.path.name == last["file"]
+        if recorded and newest.size_bytes != last["size"]:
+            return "danger", f"حجم النسخة التلقائية {last['file']} لا يطابق المسجّل"
+        if recorded and last.get("sha256"):
+            whole = _proven_whole(newest.path, lambda: _sha256(newest.path) == last["sha256"])
+        else:
+            dek = device_dek(con)
+            if dek is None:
+                return "danger", f"تعذّر فحص النسخة التلقائية دون مفتاح الجهاز. {_RELINK_HINT}"
+            whole = _proven_whole(newest.path, lambda: _intact(newest, dek))
+        if not whole:
+            return "danger", f"أحدث نسخة تلقائية {newest.path.name} غير صالحة أو تالفة"
+    return "ok", ""
+
+
+def prune_auto(dest_dir=None) -> list[Path]:
+    """Removes work-time copies beyond the newest KEEP_AUTO; other kinds, manual ones included, stay."""
+    removed = []
+    folder = Path(dest_dir) if dest_dir else paths.backups_dir()
+    try:
+        ordered = _autos_newest_first(_not_future(list_backups(dest_dir)), folder, strict=True)
+    except OSError:
+        log.warning("تعذرت قراءة ترتيب النسخ التلقائية؛ لم يُحذف منها شيء", exc_info=True)
+        return removed
+    for b in ordered[KEEP_AUTO:]:
+        try:
+            b.path.unlink(missing_ok=True)
+        except OSError:                   # Held open on Windows: the next run tries again
+            log.warning("تعذر حذف نسخة تلقائية قديمة: %s", b.path.name)
+            continue
+        removed.append(b.path)
+    return removed
 
 
 def _record_closing_failure(con, kind, started, result: BackupResult, username=None) -> None:
@@ -436,6 +755,7 @@ def export_encrypted_readonly(source, dest_dir, secret: str) -> BackupResult:
 
 def backup_with_secret(con, secret: str, username: str | None = None) -> BackupResult:
     started = _now_s()
+    mark = change_mark(con)
     try:
         result = export_encrypted_readonly(db_path(con), paths.backups_dir(), secret)
     except BackupError as e:
@@ -443,18 +763,21 @@ def backup_with_secret(con, secret: str, username: str | None = None) -> BackupR
         raise
     _record(con, "backup", "manual", started, result, username)
     _put_backup_status(con, "backup.last_ok_at", _now_s())
+    _record_verified_position(con, mark)
     return result
 
 
 # ---------- Listing and retention ----------
 
-def _scan(dest_dir=None) -> tuple[list[BackupInfo], list[Path]]:
+def _scan(dest_dir=None, *, strict=False) -> tuple[list[BackupInfo], list[Path]]:
     """Reads a backup folder once: its dated copies, and files named like one but with no real date."""
     dest = Path(dest_dir) if dest_dir else paths.backups_dir()
     found, odd = [], []
     try:
-        names = sorted(dest.iterdir()) if dest.exists() else []
+        names = sorted(dest.iterdir())
     except OSError:
+        if strict:
+            raise
         return found, odd
     for p in names:
         m = _NAME.match(p.name)
@@ -466,6 +789,8 @@ def _scan(dest_dir=None) -> tuple[list[BackupInfo], list[Path]]:
         except ValueError:                  # Month 13 and the like: never ranked, pruned, renamed or deleted
             odd.append(p)
         except OSError:                     # Gone or unreadable since the listing: left alone
+            if strict and m.group(3) == AUTO:
+                raise
             continue
     found.sort(key=lambda b: (b.at, b.path.name), reverse=True)   # The name carries microseconds: later wins a tie
     return found, odd
@@ -487,7 +812,21 @@ def _not_future(backups: list[BackupInfo]) -> list[BackupInfo]:
 
 def _newest_backup(dest_dir=None) -> BackupInfo | None:
     recent = _not_future(list_backups(dest_dir))
-    return next((b for b in recent if b.kind in ("daily", "manual")), None)
+    return next((b for b in recent if b.kind in ("daily", "manual", AUTO)), None)
+
+
+def newest_restorable(con, dest_dir=None) -> BackupInfo | None:
+    """The newest encrypted copy that still reads back whole, work-time copies included.
+
+    Retention is untouched: this only chooses which copy to hand on (flash copy, restore test).
+    """
+    dek = device_dek(con)
+    if dek is None:
+        return None
+    for b in _not_future(list_backups(dest_dir)):
+        if b.kind in ("daily", "manual", AUTO) and b.encrypted and _intact(b, dek):
+            return b
+    return None
 
 
 def sweep_leftovers(dest_dir=None) -> list[Path]:
@@ -543,6 +882,11 @@ def prune(dest_dir=None, dek: bytes | None = None) -> list[Path]:
     for key in sorted(months, reverse=True)[:KEEP_MONTHLY]:
         keep.add(months[key].path)
     keep.update(_safety_to_keep(backups, dek))
+    folder = Path(dest_dir) if dest_dir else paths.backups_dir()
+    try:
+        keep.update(b.path for b in _autos_newest_first(backups, folder, strict=True)[:KEEP_AUTO])
+    except OSError:                       # Unknown order: every work-time copy stays until it can be read
+        keep.update(b.path for b in backups if b.kind == AUTO)
     for kind in KINDS:
         if kind not in ("daily", "safety"):
             keep.update([b.path for b in backups if b.kind == kind][:KEEP_OTHER])
@@ -614,6 +958,27 @@ def _recorded_copy_state(con, action: str, folder: Path) -> tuple[str, str]:
     return "ok", ""
 
 
+def local_copy_state(con) -> tuple[str, str]:
+    """Check local backup protection and accept a verified automatic replacement of a lost older copy."""
+    level, message = auto_state(con)
+    if level == "danger":
+        return level, message
+    normal = con.execute(
+        "SELECT file_name, finished_at FROM backup_runs WHERE action='backup' AND status='ok' "
+        "AND kind IN ('daily','manual') ORDER BY id DESC LIMIT 1").fetchone()
+    automatic = auto_last(con)
+    if level == "ok" and automatic:
+        last_ok = settings.get(con, "backup.last_ok_at", "")
+        if not normal or not normal[0]:
+            return "ok", ""
+        auto_is_last = automatic.get("at") == last_ok
+        normal_is_last = normal[1] == last_ok
+        if (auto_is_last and not normal_is_last) or (
+                auto_is_last == normal_is_last and automatic["file"] > normal[0]):
+            return "ok", ""
+    return _recorded_copy_state(con, "backup", paths.backups_dir())
+
+
 def usb_attempt_failed(con) -> bool:
     """The last flash copy attempt failed or was cut off: the copy shown on the flash is not the latest."""
     row = con.execute("SELECT status FROM backup_runs WHERE action='usb_copy' ORDER BY id DESC LIMIT 1").fetchone()
@@ -629,6 +994,19 @@ def record_usb_failure(con, username: str | None = None) -> None:
     _record(con, "usb_copy", "manual", _now_s(), BackupResult(False, None, 0, "", _USB_FAILED), username)
 
 
+def usb_content_time(con) -> datetime | None:
+    """The verified source timestamp survives transport in the recorded filename."""
+    row = con.execute("SELECT file_name FROM backup_runs WHERE action='usb_copy' AND status='ok' "
+                      "ORDER BY id DESC LIMIT 1").fetchone()
+    match = _NAME.fullmatch(row[0] or "") if row else None
+    if not match:
+        return None
+    try:
+        return datetime.strptime(match[1] + match[2], "%Y%m%d%H%M%S")
+    except ValueError:
+        return None
+
+
 def off_device_state(con) -> tuple[str, str]:
     """No off-device copy is a standing gap, not a silent default: losing the disk would lose everything."""
     folder = usb_dir(con)
@@ -639,7 +1017,10 @@ def off_device_state(con) -> tuple[str, str]:
         return "danger", "لم تُنقل أي نسخة خارج الجهاز بعد"
     if last > datetime.now():
         return "danger", "تاريخ آخر نسخة خارج الجهاز في المستقبل؛ راجع تاريخ الجهاز وساعته"
-    days = (datetime.now() - last).days
+    source = usb_content_time(con)
+    if source and source > datetime.now():
+        return "danger", "تاريخ بيانات نسخة الفلاشة في المستقبل؛ راجع تاريخ الجهاز وساعته"
+    days = (datetime.now() - min(last, source or last)).days
     if days >= OFF_DEVICE_LOST_DAYS:
         return "danger", f"آخر نسخة خارج الجهاز منذ {ltr(str(days))} يومًا"
     if not folder.is_dir():
@@ -651,6 +1032,8 @@ def off_device_state(con) -> tuple[str, str]:
         return "warn", _USB_FAILED
     if days >= OFF_DEVICE_STALE_DAYS:
         return "warn", f"آخر نسخة خارج الجهاز منذ {ltr(str(days))} يومًا"
+    if not source:
+        return "warn", "تعذّر تحديد تاريخ بيانات نسخة الفلاشة"
     if same_drive_as_data(folder):
         return "warn", "مجلد النسخ الخارجي على قرص الجهاز نفسه، فيضيع معه"
     return "ok", ""
@@ -757,7 +1140,8 @@ def copy_to_usb(con, username: str | None = None, *, replace_same_day: bool = Fa
 def _copy_to_usb(con, username: str | None = None, replace_same_day: bool = False) -> BackupResult:
     started = _now_s()
     d = usb_dir(con)
-    latest = _newest_backup()
+    newest = _newest_backup()
+    latest = newest_restorable(con)
     record = staged = None
     published = False
     earlier = []
@@ -767,9 +1151,14 @@ def _copy_to_usb(con, username: str | None = None, replace_same_day: bool = Fals
         if not d.exists():
             raise BackupError("الفلاشة غير موصولة")
         if latest is None:
-            raise BackupError("لا توجد نسخة محلية بعد")
-        if not latest.encrypted:
-            raise BackupError("لا تُنقل نسخة غير مشفّرة إلى الفلاشة")
+            candidates = [b for b in _not_future(list_backups()) if b.kind in ("daily", "manual", AUTO)]
+            if not candidates:
+                raise BackupError("لا توجد نسخة محلية بعد")
+            if not any(b.encrypted for b in candidates):
+                raise BackupError("لا تُنقل نسخة غير مشفّرة إلى الفلاشة")
+            if device_dek(con) is None:
+                raise BackupError(f"مفتاح الجهاز مفقود. {_RELINK_HINT}")
+            raise BackupError("تعذّر فتح أي نسخة مشفّرة سليمة؛ لم يتم النقل إلى الفلاشة")
         target = d / latest.path.name
         if target.exists() and target.samefile(latest.path):
             raise BackupError("مجلد النسخ الخارجي هو مجلد النسخة المحلية نفسها")
@@ -782,10 +1171,13 @@ def _copy_to_usb(con, username: str | None = None, replace_same_day: bool = Fals
         _fsync(staged)
         digest = _sha256(staged)
         dek = device_dek(con)
-        unreadable = replace_same_day and (dek is None or not vault.opens_with(staged, dek))
-        if digest != _sha256(latest.path) or unreadable:    # At closing the copy must open: it replaces one
+        unreadable = dek is None or not vault.opens_with(staged, dek)
+        if digest != _sha256(latest.path) or unreadable:
             raise BackupError("النسخ إلى الفلاشة لم يكتمل بسلامة")
-        result = BackupResult(True, target, staged.stat().st_size, digest, "نُسخت إلى الفلاشة")
+        detail = f"نُسخت إلى الفلاشة بيانات {ltr(latest.at.strftime(_TS)[:16])}"
+        if newest and (newest.at, newest.path.name) > (latest.at, latest.path.name):
+            detail += " · تعذّر اعتماد أحدث ملف، فنُقلت نسخة سليمة أقدم"
+        result = BackupResult(True, target, staged.stat().st_size, digest, detail)
         os.replace(staged, target)
         published = True
         _fsync_dir(d)
@@ -1250,6 +1642,8 @@ def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | N
     """recovery: a damaged live database, replaced on the typed secret alone and never settled."""
     license_gate = resolve_license_gate(db_path, license_gate)
     _require_restore_license(license_gate)
+    if background_running():               # A live copy still holds the data or a part file: nothing is swapped
+        raise BackupError(COPY_RUNNING)
     db = Path(db_path)
     recover_interrupted_restore(db)
     if not recovery:
@@ -1377,10 +1771,10 @@ def _test_target(con) -> tuple[BackupInfo | None, str]:
     """Prefers the off-device copy: that is the one a shop restores from after losing the machine."""
     folder = usb_dir(con)
     if folder and folder.exists():
-        off = _newest_backup(folder)
+        off = newest_restorable(con, folder)
         if off:
             return off, "الفلاشة"
-    return _newest_backup(), "الجهاز"
+    return newest_restorable(con), "الجهاز"
 
 
 def _todays_dailies(today, folder=None) -> list[BackupInfo]:
@@ -1477,6 +1871,13 @@ def health(con) -> tuple[str, str]:
                            "ORDER BY id DESC LIMIT 1").fetchone()
     if last_run and last_run[0] == "failed":
         return "danger", f"فشلت آخر نسخة احتياطية: {last_run[1]}"
+    auto_error = settings.get(con, AUTO_ERROR, "")
+    if auto_error:
+        failed_at = settings.get(con, AUTO_ERROR_AT, "")
+        return "danger", f"فشلت آخر محاولة نسخ تلقائي أثناء العمل{f' ({ltr(failed_at[:16])})' if failed_at else ''}: {auto_error}"
+    local_state, local_text = local_copy_state(con)
+    if local_state == "danger":
+        return "danger", f"النسخة المحلية: {local_text}"
     last_ok = _parse(settings.get(con, "backup.last_ok_at", ""))
     if last_ok is None:
         return "danger", "لم تُؤخذ نسخة احتياطية بعد"
@@ -1484,9 +1885,6 @@ def health(con) -> tuple[str, str]:
         return "danger", "تاريخ آخر نسخة مسجّلة في المستقبل؛ راجع تاريخ الجهاز وساعته"
     if datetime.now() - last_ok > timedelta(days=STALE_DAYS):
         return "danger", f"آخر نسخة احتياطية منذ {ltr(str((datetime.now() - last_ok).days))} أيام"
-    local_state, local_text = _recorded_copy_state(con, "backup", paths.data_dir() / "backups")
-    if local_state == "danger":
-        return "danger", f"النسخة المحلية: {local_text}"
     off_state, off_text = off_device_state(con)
     if off_state == "danger":
         return "danger", off_text

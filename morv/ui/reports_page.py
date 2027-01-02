@@ -5,7 +5,7 @@ from pathlib import Path
 from PySide6.QtCore import QSignalBlocker, Qt, QTimer
 from PySide6.QtGui import QBrush, QColor, QFont, QPalette
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QHBoxLayout,
-                               QVBoxLayout, QWidget)
+                               QHeaderView, QVBoxLayout, QWidget)
 
 from morv.core.money import fmt
 from morv.core.text import ltr, norm_ar
@@ -21,6 +21,7 @@ from morv.ui.workers import run_async
 
 _INDENT = {"head": "", "line": "    ", "total": "", "grand": ""}
 WIDE_REPORT_COLUMNS, WIDE_REPORT_MIN_SECTION = 10, 60
+WIDE_REPORT_NAME_WIDTH, WRAPPED_HEADER_HEIGHT = 170, 52
 CUSTOM = "custom"
 COMPARABLE = ("income", "sales_profit", "purchases")
 
@@ -371,7 +372,21 @@ class ReportsPage(ListPage):
         # Qt's default 90 px floor would squeeze the stretch column of a wide report below its content.
         header.setMinimumSectionSize(WIDE_REPORT_MIN_SECTION if len(table.headers) > WIDE_REPORT_COLUMNS
                                      else self._default_min_section)
+        header.setMinimumHeight(WRAPPED_HEADER_HEIGHT if any("\n" in c[0] for c in cols) else 0)
         self._configure_column_sizing(table.stretch)
+
+    def _fit_columns(self) -> None:
+        super()._fit_columns()
+        if self.table is None or len(self.table.headers) <= WIDE_REPORT_COLUMNS or not self.view.isVisible():
+            return
+        # A stretched name column is squeezed to the floor once the figures overflow; keep it readable and scroll.
+        header, name = self.view.horizontalHeader(), self.table.stretch
+        others = sum(header.sectionSize(i) for i in range(header.count()) if i != name)
+        if self.view.viewport().width() - others < WIDE_REPORT_NAME_WIDTH:
+            header.setSectionResizeMode(name, QHeaderView.ResizeMode.Fixed)
+            header.resizeSection(name, WIDE_REPORT_NAME_WIDTH)
+        else:
+            header.setSectionResizeMode(name, QHeaderView.ResizeMode.Stretch)
 
     def _on_fetch_done(self, rows, err, keep_id, gen) -> None:
         if gen != self._fetch_gen:
@@ -398,11 +413,12 @@ class ReportsPage(ListPage):
         if not self.can_view():
             return "لا تملك صلاحية الاطلاع على التقارير"
         locked = ledger.locked_through(self.session.con)
-        note = f"الفترة مقفلة حتى {ltr(locked)}" if locked else "لا توجد فترة مقفلة"
-        head = f"{self.table.title} · {self.table.subtitle} · " if self.table else ""
+        parts = [self.table.title, reports.headline(self.table)] if self.table else []
+        if locked:
+            parts.append(f"الفترة مقفلة حتى {ltr(locked)}")
         # Search hides lines only; the section and total rows keep the amounts of the whole report.
         searching = " · الإجماليات للتقرير كاملًا لا لنتائج البحث" if self.search.text().strip() else ""
-        return f"{head}{note} · من القيود المرحّلة فقط{searching}"
+        return " · ".join(p for p in parts if p) + searching
 
     def show_preview_id(self, row_id: int) -> None:
         if not self._covers(self.table):

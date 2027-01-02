@@ -28,6 +28,8 @@ class ReportsReflectDirectionTest(NrvBase):
         grown = profit_report.collect(self.con, self.sale_day, self.sale_day, "item")[("TR-1", "TR-1")]
         self.assertEqual(grown.qty, 3)
         self.assertGreater(grown.cost, base.cost)
+        by_invoice = profit_report.collect(self.con, self.sale_day, self.sale_day, "invoice")[self.sale.id]
+        self.assertEqual(by_invoice.cost, grown.cost)
         self.correct("decrease", 2, self.sale_day)
         shrunk = profit_report.collect(self.con, self.sale_day, self.sale_day, "item")[("TR-1", "TR-1")]
         self.assertEqual(shrunk.qty, 1)
