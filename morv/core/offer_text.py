@@ -123,6 +123,16 @@ _SIZE_LIKE = re.compile(
     r"\d{1,3}(?:\.\d+)?\s*(?:ZR|R|B)(?!\w)|"
     r"\d+\s*[:×·∙⋅*÷]\s*\d+\s*(?:ZR|R|B)(?=\s*\d|\b))", re.I)
 _MARK_SPLIT = re.compile(r"\d\s*[:×·∙⋅*÷]\s*$")
+_MADE_IN = re.compile(r"(?<!\w)(?:صنع في|صناعه|made in)(?!\w)")
+# Money talk between trader and shop that is never a product line
+_ACCOUNT_NOISE = re.compile(
+    r"(?<!\w)(?:نولون|تحويل|حواله|ايصال|حساب|الحساب|باقي|الباقي|متبقي|المتبقي|دفعه|رصيد|مديونيه|مشاوير)(?!\w)")
+_SET_PRICE = re.compile(r"(?<!\w)(?:طقم|الطقم|جوز|الجوز|زوج|الزوج|دسته|الدسته)(?!\w)")
+_LONG_DIGITS = re.compile(r"(?<![\w.,/-])(\d{12,14})(?![\w.,/-])")        # EAN/UPC lengths: never a price
+_TOKEN = re.compile(r"(?<![^\s:=#،,])[^\s:=#،,]{3,31}(?![^\s:=#،,])")
+YEARS = range(2015, 2036)          # A bare number here reads as a production year, not a price
+MIN_BARE_PRICE = 100               # Pounds: below it a bare number is a size, a count or an index
+MAX_BARE_DIGITS = 7
 _BULLET = re.compile(r"^[\s*•●◼▪➖:|]+|[\s*•●◼▪➖:|]+$")
 
 
@@ -147,6 +157,38 @@ class ParsedLine:
     conditions: tuple[str, ...] = ()
     code: str | None = None
     barcode: str | None = None
+    variants: tuple[str, ...] = ()
+
+
+def _known_identity(line, identities):
+    """(line without the card codes written bare in it, code, barcode, kinds those cards have)."""
+    code = barcode = None
+    kinds = set()
+    for match in reversed(tuple(_TOKEN.finditer(line))):
+        token = match.group()
+        entry = identities.get(scanner_fix(token))
+        # A short plain number may be a price or a size even if some card uses it as its code
+        if not entry or (token.isdigit() and len(token) < 8):
+            continue
+        field, kind = entry
+        if field == "code" and code is None:
+            code = token
+        elif field == "barcode" and barcode is None:
+            barcode = token
+        else:
+            continue
+        kinds.add(kind)
+        line = line[:match.start()] + " " + line[match.end():]
+    return line, code, barcode, kinds
+
+
+def _bare_price_doubt(token):
+    digits = token.replace(",", "").replace(".", "")
+    if len(digits) > MAX_BARE_DIGITS:
+        return "رقم طويل ليس سعرًا؛ حدد السعر"
+    if token.isdigit() and int(token) in YEARS:
+        return "الرقم قد يكون سنة إنتاج؛ حدد السعر"
+    return ""
 
 
 def _normal_source(text):
@@ -324,6 +366,13 @@ def _remove_verified_total(rest, qty, source):
 
 
 _CARD_QUALIFIERS = re.compile(r"(?<!\w)(?:كسر زيرو|وش عالي|يمين|شمال|يسار|خط)(?!\w)")
+_SAME_QUALIFIER = {"يسار": "شمال"}
+_VARIANT = re.compile(r"(?<!\w)(?:كسر زيرو|وش عالي|يمين|شمال|يسار)(?!\w)")     # the line word stays a brand note
+
+
+def _variants(text):
+    """Side, grade and similar words wherever they stand, each once and in one spelling."""
+    return tuple(sorted({_SAME_QUALIFIER.get(m.group(), m.group()) for m in _VARIANT.finditer(text or "")}))
 
 
 def _card_brand(kind, value):
@@ -360,8 +409,8 @@ def _brand_mentions(kind, text, local):
     return sorted(found, key=lambda hit: hit[0])
 
 
-def _parse_line(line_no, source, context, foreign_context=False, local_brands=None):
-    local_brands = local_brands or {}
+def _parse_line(line_no, source, context, foreign_context=False, local_brands=None, identities=None):
+    local_brands, identities = local_brands or {}, identities or {}
     line = _normal_source(source)
     line = _BULLET.sub("", line)
     line = _strip_field_dashes(line)
@@ -387,6 +436,13 @@ def _parse_line(line_no, source, context, foreign_context=False, local_brands=No
     issues = []
     barcode, line = _take_single(_BARCODE, line, "الباركود", issues)
     code, line = _take_single(_CODE, line, "الكود", issues)
+    line, known_code, known_barcode, known_kinds = _known_identity(line, identities)
+    code, barcode = code or known_code, barcode or known_barcode
+    if barcode is None:
+        barcode, line = _take_single(_LONG_DIGITS, line, "الباركود", issues)
+    for value in (code, barcode):
+        if value and (entry := identities.get(scanner_fix(value))):
+            known_kinds.add(entry[1])
     qty, line = _quantity(line, issues)
     sizes, batteries = tuple(_SIZE.finditer(line)), tuple(_BATTERY.finditer(line))
     if len(sizes) + len(batteries) > 1:
@@ -414,10 +470,13 @@ def _parse_line(line_no, source, context, foreign_context=False, local_brands=No
             return ParsedLine(line_no, source, "unparsed", issues=("سعة البطارية غير صالحة",)), None
         current = ("battery", None, int(whole.group(1)), False)
         line = line[:mark.start()] + " " + line[mark.end():]
+    elif len(known_kinds) == 1 and (not context or context[0] not in known_kinds):
+        current = (next(iter(known_kinds)), None, None, False)     # Identified by its card: no heading is borrowed
     else:
         current = context
+    identity_only = bool(known_kinds) and not sizes and not batteries
     line = _BULLET.sub("", line)
-    if not sizes and not batteries:
+    if not sizes and not batteries and not identity_only:
         # A genuine labelled spaced DOT is not an incomplete inherited size.
         raw_dots = set(_RAW_SPACED_DOT.findall(_normal_source(source)))
         marks = _DOT.sub(lambda m: " " if m.group(1) in raw_dots else m.group(), line)
@@ -430,6 +489,9 @@ def _parse_line(line_no, source, context, foreign_context=False, local_brands=No
         return ParsedLine(line_no, source, "title"), None
     if not new_marker and _SECTION_HEADING.match(normalized):
         return ParsedLine(line_no, source, "unparsed", issues=("عنوان مقاس أو سعة غير محدد",)), None
+    if current is None and (code or barcode):
+        return ParsedLine(line_no, source, "unparsed", code=code, barcode=barcode,
+                          issues=("الكود أو الباركود غير مسجل على صنف؛ أضف المقاس أو سجله على بطاقته",)), None
     if current is None:
         return ParsedLine(line_no, source, "unparsed",
                           issues=("حدد المقاس أو سعة البطارية",)), context
@@ -454,14 +516,17 @@ def _parse_line(line_no, source, context, foreign_context=False, local_brands=No
 
     date_code, rest = _take_single(_DOT, line, "DOT", issues, lambda token: _supplier_dot(token, source))
     pr, rest = _take_single(_PR, rest, "PR", issues, lambda s: f"{_positive_spec(s)}PR")
-    if not rest.strip() or norm_ar(rest) in labels[kind]:
+    identified = bool(code or barcode)
+    if (not rest.strip() or norm_ar(rest) in labels[kind]) and not identified:
         return ParsedLine(line_no, source, "unparsed", qty=qty, dot=date_code, pr=pr,
                           issues=(*issues, "حدد مواصفات كل صنف على حدة")), None
     if re.search(r"\b(?:DOT|PR)\b", rest, re.I):
         issues.append("مواصفة غير مكتملة")
+    if not new_marker and not identified and _ACCOUNT_NOISE.search(norm_ar(rest)):
+        return ParsedLine(line_no, source, "unparsed", issues=("يبدو حسابًا أو مصروفًا وليس صنفًا",)), context
     explicit_price = local or bool(_PRICE_LABEL.search(rest))
     foreign_currency = foreign or (foreign_context and not local)
-    conditional = bool(commercial or _NON_PRICE_LABEL.search(norm_ar(rest)))
+    conditional = bool(commercial or _NON_PRICE_LABEL.search(norm_ar(rest)) or _SET_PRICE.search(norm_ar(rest)))
     if not (foreign_currency or conditional):
         rest = _remove_verified_total(rest, qty, source)
     rest = _PRICE_LABEL.sub(" ", rest)
@@ -489,13 +554,18 @@ def _parse_line(line_no, source, context, foreign_context=False, local_brands=No
         token = prices[0].group()
         # Only an isolated number at the end (optionally followed by a currency) is a bare price.
         suffix = _CURRENCY.sub("", rest[prices[0].end():]).strip()
-        if suffix or re.fullmatch(r"01\d{9}", token):
-            issues.append("رقم يحتاج إلى تحديد السعر")
+        trailing = not _CARD_QUALIFIERS.sub("", _ORIGIN.sub("", norm_ar(suffix))).strip(" :،,.-")
+        doubt = "" if explicit_price else _bare_price_doubt(token)
+        if (suffix and not trailing) or re.fullmatch(r"01\d{9}", token) or doubt:
+            issues.append(doubt or "رقم يحتاج إلى تحديد السعر")
         else:
             try:
                 price = _supplier_price(token, source, explicit_price)
                 if price <= 0:
                     raise MoneyError("price must be positive")
+                if not explicit_price and price < MIN_BARE_PRICE * 100:
+                    price = None
+                    issues.append("رقم صغير دون جنيه أو «السعر»؛ حدد السعر")
             except MoneyError:
                 price = None
                 issues.append("سعر غير صالح")
@@ -520,6 +590,8 @@ def _parse_line(line_no, source, context, foreign_context=False, local_brands=No
         mentions = _brand_mentions(kind, candidate, local_brands)
         if mentions and mentions[0][0] == 0:
             normalized = candidate
+    variants = _variants(normalized)
+    normalized = _VARIANT.sub(" ", normalized)
     origins = tuple(dict.fromkeys(_ORIGINS[m.group()] for m in _ORIGIN.finditer(normalized)))
     origin = None
     if len(origins) == 1:
@@ -527,7 +599,7 @@ def _parse_line(line_no, source, context, foreign_context=False, local_brands=No
             issues.append("بلد الماركة ليس بلد التصنيع")
         else:
             origin = origins[0]
-            normalized = _ORIGIN.sub(" ", normalized)
+            normalized = _MADE_IN.sub(" ", _ORIGIN.sub(" ", normalized))
     elif len(origins) > 1:
         issues.append("بلد التصنيع غير محدد")
     normalized = " ".join(normalized.split())
@@ -535,7 +607,7 @@ def _parse_line(line_no, source, context, foreign_context=False, local_brands=No
     if len({_brand_key(kind, name) for _, _, name in mentions}) > 1:
         return ParsedLine(line_no, source, "unparsed", kind, size, ah, price=price, qty=qty, dot=date_code,
                           issues=(*issues, "أكثر من ماركة في الصنف؛ حدد المقصودة"), notes=normalized,
-                          pr=pr, code=code, barcode=barcode), None
+                          pr=pr, code=code, barcode=barcode, variants=variants), None
     leading = ""
     if mentions:
         start, end, brand = mentions[0]
@@ -546,9 +618,11 @@ def _parse_line(line_no, source, context, foreign_context=False, local_brands=No
                 return ParsedLine(line_no, source, "unparsed", issues=("نوع الصنف لا يطابق المقاس أو السعة",)), None
             if leading in labels[kind]:
                 leading = ""
+    elif code or barcode:
+        brand, remaining = None, normalized       # The card is already named: leftover words are not a brand
     else:
         brand, remaining = _unlisted_brand(normalized)
-    if normalized in labels[kind] or not _CARD_QUALIFIERS.sub(" ", normalized).strip():
+    if normalized in labels[kind]:
         brand, remaining = None, normalized
     # Match full catalogue brands first (e.g. JK Tyre); only an isolated trailing kind label is removable.
     product_label = remaining.strip(" :=")
@@ -557,8 +631,8 @@ def _parse_line(line_no, source, context, foreign_context=False, local_brands=No
             return ParsedLine(line_no, source, "unparsed", issues=("نوع الصنف لا يطابق المقاس أو السعة",)), None
         if mentions:
             remaining = ""
-    identified = bool(code or barcode)
-    if not brand and not identified:
+    remaining = " ".join(word for word in remaining.split() if word not in labels[kind])
+    if not brand and not identified and not variants:
         issues.append("الماركة غير محددة")
     remaining = _BULLET.sub("", remaining)
     # Preserve extra wording without assigning a technical meaning.
@@ -566,7 +640,9 @@ def _parse_line(line_no, source, context, foreign_context=False, local_brands=No
     model = remaining if unresolved and not conditional and price is not None else None
     if leading or remaining:
         issues.append("راجع الوصف الإضافي")
-    notes = " ".join(filter(None, (leading, remaining)))
+    if variants:
+        issues.append(f"راجع الوصف «{' '.join(variants)}»")
+    notes = " ".join(filter(None, (leading, remaining, *variants)))
     if date_code is None and _DOT.search(line):
         unresolved = True
     if pr is None and _PR.search(line):
@@ -579,7 +655,13 @@ def _parse_line(line_no, source, context, foreign_context=False, local_brands=No
         else:
             issues.append("سعر مقترح من الرقم غير المشطوب؛ راجعه واعتمده صراحة")
     conditions = (source,) if commercial or foreign_currency or unresolved_total else ()
-    if (not brand and not identified) or (new_marker and price is None and not brand_catalog.find(kind, brand)
+    # Under a heading, an unknown name beside a bare number is as likely a note or another heading as a product
+    if not (new_marker or mentions or variants or identified or explicit_price or origins) and brand:
+        looks_heading = any(int(n) < MIN_BARE_PRICE for n in re.findall(r"(?<![\w.,])\d+(?![\w.,])", line))
+        return ParsedLine(line_no, source, "unparsed", kind, size, ah, qty=qty, dot=date_code, pr=pr, notes=normalized,
+                          issues=(*issues, "ماركة غير معروفة ولا سعر صريح؛ تأكد أن السطر صنف"),
+                          conditions=conditions), None if looks_heading else context
+    if (not brand and not identified and not variants) or (new_marker and price is None and not brand_catalog.find(kind, brand)
                      and (qty is not None or date_code or pr or issues)):
         return ParsedLine(line_no, source, "unparsed", kind, size, ah, price=price, qty=qty,
                           dot=date_code, issues=tuple(issues), notes=notes, pr=pr,
@@ -592,31 +674,33 @@ def _parse_line(line_no, source, context, foreign_context=False, local_brands=No
     if new_marker:
         next_context = None
     return ParsedLine(line_no, source, "item", kind, size, ah, brand, origin, price, qty, date_code,
-                      notes, tuple(issues), pr, model, unresolved, conditions, code, barcode), next_context
+                      notes, tuple(issues), pr, model, unresolved, conditions, code, barcode, variants), next_context
 
 
-def parse_offer_text(text: str, *, brands=None) -> tuple[ParsedLine, ...]:
+def parse_offer_text(text: str, *, brands=None, identities=None) -> tuple[ParsedLine, ...]:
+    """`identities` maps a card code or barcode (scanner spelling) to its ("code"|"barcode", kind)."""
     if len(text) > MAX_TEXT:
         raise ValueError("النص أكبر من الحد المسموح")
     sources = text.split("\n")
     if len(sources) > MAX_LINES or any(len(source) > MAX_LINE for source in sources):
         raise ValueError("عدد الأصناف والعناوين أو طول أحدها أكبر من الحد المسموح")
     local = _local_brand_names(brands or {})
-    result, declarations = _parse_sources(sources, local=local)
+    result, declarations = _parse_sources(sources, local=local, identities=identities)
     last_item = max((row.line_no for row in result if row.status == "item"), default=0)
     foreign_before = max((line_no for line_no, foreign, all_prices in declarations
                           if foreign and (all_prices or line_no > last_item)), default=0)
     if len({foreign for _, foreign, all_prices in declarations if all_prices}) > 1:
         foreign_before = len(sources) + 1  # Conflicting message-wide declarations cannot resolve bare prices.
     if last_item and foreign_before:
-        result, _ = _parse_sources(sources, foreign_before=foreign_before, local=local)
+        result, _ = _parse_sources(sources, foreign_before=foreign_before, local=local, identities=identities)
     return tuple(result)
 
 
-def _parse_sources(sources, foreign_before=0, local=None):
+def _parse_sources(sources, foreign_before=0, local=None, identities=None):
     result, declarations, context, foreign_context = [], [], None, False
     for line_no, source in enumerate(sources, 1):
-        parsed, context = _parse_line(line_no, source, context, foreign_context or line_no < foreign_before, local)
+        parsed, context = _parse_line(line_no, source, context, foreign_context or line_no < foreign_before, local,
+                                      identities)
         if parsed.status == "condition":
             line = _BULLET.sub("", _normal_source(source))
             declaration = _price_currency(line, norm_ar(line), *_currency_flags(line))
@@ -650,12 +734,13 @@ class Near:
     item_id: int
     reason: str            # one of the module's reason constants
     card_origin: str = ""
+    detail: str = ""       # what contradicts, for an identity conflict
 
     def text(self, offered: str) -> str:
         if self.reason == ORIGIN_MISSING:
             return "بلد الصنع غير مسجل في بطاقة الصنف"
         if self.reason == IDENTITY_CONFLICT:
-            return "الكود أو الباركود يطابق هذا الصنف لكن الآخر أو مواصفات الصنف لا تطابق العرض؛ احسم التعارض"
+            return f"الكود أو الباركود يطابق هذا الصنف لكن {self.detail or 'الآخر لا يطابقه'}؛ احسم التعارض"
         if self.reason == CODE_UNKNOWN:
             return "الكود أو الباركود المكتوب في العرض غير موجود في بطاقات الأصناف؛ تحقق أنه الصنف المقصود"
         if self.reason == BRAND_DETAIL:
@@ -691,11 +776,16 @@ def spec_mismatch(line: ParsedLine, item, *, identity: bool = False, brand: bool
     if line.kind and item.kind != line.kind:
         return "نوع الصنف يختلف"
     card_brand, detail, _ = _card_brand(item.kind, item.brand)
-    if brand and (line.brand or not identity) and (not card_brand or _brand_key(item.kind, card_brand) != _brand_key(
-            line.kind, line.brand)):
-        return f"الماركة في البطاقة {item.brand or 'غير محددة'} والعرض {line.brand}"
-    detail_agrees = bool(detail and norm_ar(line.notes or "") == detail)
-    if brand and detail and (not identity or line.notes) and not detail_agrees:
+    card_variants = _variants(detail)
+    if brand and (line.brand or not identity):
+        if not card_brand and (not card_variants or not line.brand and not identity):
+            return f"الماركة في البطاقة {item.brand or 'غير محددة'} والعرض {line.brand or 'غير محدد'}"
+        if (card_brand or line.brand) and _brand_key(item.kind, card_brand) != _brand_key(line.kind, line.brand):
+            return f"الماركة في البطاقة {item.brand or 'غير محددة'} والعرض {line.brand or 'غير محدد'}"
+    if brand and line.variants != card_variants and (line.variants or not identity):
+        return (f"وصف الصنف في البطاقة «{' '.join(card_variants) or 'بلا وصف'}» "
+                f"والعرض «{' '.join(line.variants) or 'بلا وصف'}»")
+    if brand and "خط" in detail.split() and (not identity or line.notes) and "خط" not in line.notes.split():
         return f"وصف الماركة في البطاقة {detail} يحتاج مراجعة"
     attrs = item.attrs
     if line.size:
@@ -709,7 +799,12 @@ def spec_mismatch(line: ParsedLine, item, *, identity: bool = False, brand: bool
     if line.pr and norm_ar(attrs.get("pr", "")).replace(" ", "") != norm_ar(line.pr):
         return f"PR في البطاقة {attrs.get('pr') or 'غير محدد'} والعرض {line.pr}"
     model_matches = bool(line.model and norm_ar(item.model) == norm_ar(line.model))
-    if not identity and line.unresolved_specs and not (model_matches or detail_agrees and not item.model):
+    if identity:
+        words = set(norm_ar(" ".join(str(getattr(item, k, "") or "") for k in ("name", "brand", "model"))).split())
+        extra = [w for w in _CARD_QUALIFIERS.sub(" ", line.notes).split() if w not in words]
+        if extra and not model_matches:
+            return f"وصف «{' '.join(extra)}» غير موجود في البطاقة (الموديل {item.model or 'غير محدد'})"
+    if not identity and line.unresolved_specs and not model_matches:
         return f"الموديل في البطاقة {item.model or 'غير محدد'} والعرض {line.model or 'وصف غير محسوم'}"
     return ""
 
@@ -732,13 +827,13 @@ def match_candidates(line: ParsedLine, items) -> tuple[int, ...]:
     A code or barcode that belongs to an item in `items` decides which item is meant: only that item can match,
     and only when the rest of the line does not contradict it.
     """
-    if line.status != "item" or not line.kind or not (line.brand or line.code or line.barcode):
+    if line.status != "item" or not line.kind or not (line.brand or line.variants or line.code or line.barcode):
         return ()
     identified = [item for item in items if _has_identity(line, item)]
     if identified:
         return tuple(dict.fromkeys(item.id for item in identified if _identity_agrees(line, item)
                                    and _same_item_spec(line, item, identity=True) and _origin_ok(line, item)))
-    if not line.brand or line.code or line.barcode:
+    if line.code or line.barcode:
         return ()       # a code nobody owns is never a reason to fall back to the brand: it is only reviewed
     return tuple(dict.fromkeys(item.id for item in items if _same_item_spec(line, item) and _origin_ok(line, item)))
 
@@ -761,25 +856,29 @@ def near_matches(line: ParsedLine, items) -> tuple[Near, ...]:
     stated code or barcode but contradicts the line is reported as a conflict. An unlisted brand written
     differently from the card's unlisted brand cannot be proven the same, so those cards are only suggested.
     """
-    if line.status != "item" or not line.kind or not (line.brand or line.code or line.barcode):
+    if line.status != "item" or not line.kind or not (line.brand or line.variants or line.code or line.barcode):
         return ()
     found = {}
     identified = [item for item in items if _has_identity(line, item)]
     for item in identified:
         if not item.active:
             continue
-        if not _identity_agrees(line, item) or not _same_item_spec(line, item, identity=True):
-            found[item.id] = Near(item.id, IDENTITY_CONFLICT)
+        reason = spec_mismatch(line, item, identity=True)
+        if not _identity_agrees(line, item) or reason:
+            found[item.id] = Near(item.id, IDENTITY_CONFLICT, detail=reason)
         elif not _origin_ok(line, item) and (near := _origin_near(line, item)):
             found[item.id] = near
     if identified:
         return tuple(found.values())
-    if not line.brand:
+    if not (line.brand or line.variants):
         return ()
     unowned = bool(line.code or line.barcode)
     for item in items:
         card_brand, detail, _ = _card_brand(item.kind, item.brand)
-        if (detail and not line.notes and _brand_key(item.kind, card_brand) == _brand_key(line.kind, line.brand)
+        if (line.variants and not line.brand and not card_brand and _variants(detail) == line.variants
+                and _same_item_spec(line, item, brand=False) and _origin_compatible_or_blank(line, item)):
+            found[item.id] = Near(item.id, BRAND_DETAIL)     # Same grade words, but neither names a maker
+        elif (detail and not line.variants and not line.notes and _brand_key(item.kind, card_brand) == _brand_key(line.kind, line.brand)
                 and _same_item_spec(line, item, brand=False) and _origin_compatible_or_blank(line, item)):
             found[item.id] = Near(item.id, BRAND_DETAIL)
         elif _same_item_spec(line, item) and unowned:

@@ -4,7 +4,7 @@ from morv.core.text import norm_ar
 # canonical name -> other spellings (demonyms, English, common typing variants). Brand country and
 # manufacturing country are different facts: this module only says whether two texts name the same country.
 _ALIASES = {
-    "الصين": ("صيني", "صينية", "china", "chinese", "prc"),
+    "الصين": ("صين", "صيني", "صينية", "china", "chinese", "prc"),
     "تايلاند": ("تايلند", "تايلندا", "تايلاندا", "تايلاندي", "تايلندي", "تايلاندية", "تايلندية", "thailand", "thai"),
     "تركيا": ("تركي", "تركية", "turkey", "turkiye", "turkish"),
     "مصر": ("مصري", "مصرية", "egypt", "egyptian"),
@@ -21,7 +21,7 @@ _ALIASES = {
     "فرنسا": ("فرنسي", "فرنسية", "france", "french"),
     "إيطاليا": ("ايطاليا", "ايطالي", "ايطالية", "italy", "italian"),
     "إسبانيا": ("اسبانيا", "اسباني", "اسبانية", "spain", "spanish"),
-    "الولايات المتحدة": ("امريكا", "امريكي", "امريكية", "اميركا", "الولايات المتحدة الامريكية", "usa", "us", "america",
+    "الولايات المتحدة": ("امريكا", "امريكي", "امريكاني", "امريكية", "اميركا", "الولايات المتحدة الامريكية", "usa", "us", "america",
                          "united states", "american"),
     "ماليزيا": ("ماليزي", "ماليزية", "malaysia", "malaysian"),
     "تايوان": ("تايواني", "تايوانية", "taiwan", "taiwanese"),
@@ -49,6 +49,7 @@ def _build() -> dict:
 
 
 _TABLE = _build()
+_AMBIGUOUS = {"us", "uk", "prc"}        # English words or codes that could mean something else
 
 
 def canonical(text: str) -> str:
@@ -70,5 +71,9 @@ def same(first: str, second: str) -> bool:
 
 
 def detectable() -> dict:
-    """Recognisable offer spellings excluding short codes that could be unrelated words."""
-    return {key: country for key, country in _TABLE.items() if len(key) > 3}
+    """Recognisable offer spellings, with their definite forms; ambiguous Latin codes are left out."""
+    found = {key: country for key, country in _TABLE.items() if key not in _AMBIGUOUS}
+    for key, country in tuple(found.items()):
+        if "\u0600" <= key[0] <= "\u06ff" and not key.startswith("ال"):
+            found.setdefault(f"ال{key}", country)
+    return found

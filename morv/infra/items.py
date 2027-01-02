@@ -523,5 +523,15 @@ def with_identity(con, *values: str) -> list[Item]:
     return found
 
 
+def identities(con) -> dict:
+    """Every active card's code and barcode in scanner spelling, mapped to its ("code"|"barcode", kind)."""
+    found = {}
+    for code, barcode, kind in con.execute("SELECT code, barcode, kind FROM items WHERE active=1"):
+        for name, value in (("barcode", barcode), ("code", code)):
+            if value:
+                found[scanner_fix(value)] = (name, kind)
+    return found
+
+
 def count(con) -> int:
     return con.execute("SELECT count(*) FROM items WHERE active=1").fetchone()[0]

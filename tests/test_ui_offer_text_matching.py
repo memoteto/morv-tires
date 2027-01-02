@@ -1,5 +1,7 @@
 """Pasted supplier offers against cards filled the way real shops fill them, through the real dialog."""
+import dataclasses
 import unittest
+from unittest import mock
 
 from PySide6.QtCore import Qt
 
@@ -206,6 +208,33 @@ class PasteDialogRealCardsTest(unittest.TestCase):
         wrong = self.paste("235/65R16\nكود REAL-4-0 3500")[1][0]                  # that card is a 205/70R15
         self.assertIsNone(wrong.item)
         self.assertIn("الكود", wrong.near_text())
+
+    def test_conditions_over_the_limit_keep_the_review_open(self):
+        from morv.infra import items
+        ids = self.make()
+        dlg, rows = self.paste("205/70R15\nأطلس تايلندي 3500")
+        dlg.existing_conditions = "x" * 2000
+        dlg.model.rows[0].item = items.get(self.f.con, ids[0])
+        dlg.model.rows[0].confirmed = True
+        dlg.model.rows[0].parsed = dataclasses.replace(dlg.model.rows[0].parsed, conditions=("ضمان سنة",))
+        dlg.apply()
+        self.assertEqual(dlg.result_items, ())
+
+    def test_another_kind_is_refused_and_another_size_is_asked_about(self):
+        from morv.infra.items import Item, create
+        ids = self.make()
+        battery = create(self.f.con, self.f.by, Item(None, "battery", "B-1", "B", brand="Atlas", price_retail=1,
+                                                     attrs={"ah": "70", "volt": "12V", "origin": "مصر", "cat": "ملاكي"}))
+        dlg, rows = self.paste("205/70R15\nأطلس تايلندي 3500")
+        row, chosen = rows[0], rows[0].item
+        dlg.pick_item(battery.id, "battery", "B", row=row)
+        self.assertEqual(row.item, chosen)
+        dlg.pick_item(ids[-1], "tire", "other size", row=row)
+        self.assertTrue(row.suggestion)
+        with mock.patch("morv.ui.offer_text_dialog.ask", return_value=False) as asked:
+            dlg.confirm_row(row)
+        self.assertTrue(asked.called)
+        self.assertFalse(row.confirmed)
 
     def test_the_read_only_diagnostic_names_the_fact_that_excludes_each_card(self):
         import importlib.util

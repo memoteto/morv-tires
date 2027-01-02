@@ -7,7 +7,7 @@ from PySide6.QtCore import QEvent, QModelIndex, QPersistentModelIndex, Qt
 from PySide6.QtGui import QBrush, QColor, QKeySequence, QShortcut, QTextCursor
 from PySide6.QtWidgets import QAbstractItemView, QApplication, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
-from morv.core import countries, item_kinds
+from morv.core import countries, item_kinds, validate
 from morv.core.money import fmt, parse_money, to_latin
 from morv.core.offer_text import ORIGIN_MISSING, match_candidates, near_matches, parse_offer_text
 from morv.core.rfq import QuoteLine, QuoteTerms, RfqError, offer_content_key
@@ -37,6 +37,28 @@ def commercial_text(notes):
     notes = _CONTACT_EMAIL.sub('', notes)
     notes = _CONTACT_LABEL.sub('', notes)
     return ' '.join(notes.split()).strip(' :;-،')
+
+
+CONDITIONS_LIMIT = 2000
+
+
+def joined_conditions(existing, added):
+    return ' ؛ '.join(dict.fromkeys(filter(None, (existing, *added))))
+
+
+def marking_difference(parsed, item):
+    """How the picked card's size or capacity contradicts the line; empty when it does not."""
+    if parsed.size:
+        stored = str(item.attrs.get('size') or '')
+        try:
+            same = validate.tire_size(stored)['size'] == parsed.size
+        except validate.ValidationError:
+            same = False
+        if not same:
+            return f'مقاس السطر {ltr(parsed.size)} والصنف {ltr(stored) if stored else "غير محدد"}'
+    if parsed.ah is not None and not validate.same_amp_hours(item.attrs.get('ah', ''), parsed.ah):
+        return f'سعة السطر {parsed.ah} والصنف {item.attrs.get("ah") or "غير محددة"}'
+    return ''
 
 
 @dataclass
@@ -263,10 +285,11 @@ class OfferReviewEditor(DocumentEditor):
 class OfferTextDialog(DocumentTableDialog):
     release_on_close = True
 
-    def __init__(self, session, parent=None, *, existing=(), default_tax=None):
+    def __init__(self, session, parent=None, *, existing=(), default_tax=None, existing_conditions=""):
         super().__init__('لصق عرض مورد', parent)
         self.session = session
         self.default_tax = default_tax
+        self.existing_conditions = existing_conditions
         self.existing_keys = {self.line_key(line) for line in existing}
         self.overlap_keys = {self.overlap_key(line) for line in existing}
         self.result_items = ()
@@ -350,14 +373,15 @@ class OfferTextDialog(DocumentTableDialog):
         try:
             brands = {kind: items.brand_choices(self.session.con, kind, active_only=True)
                       for kind in ("tire", "battery")}
-            parsed_lines = parse_offer_text(self.source.toPlainText(), brands=brands)
+            parsed_lines = parse_offer_text(self.source.toPlainText(), brands=brands,
+                                            identities=items.identities(self.session.con))
             cache = {}
             rows = []
             for parsed in parsed_lines:
                 if parsed.status in ('blank', 'title'):
                     continue
                 key = parsed.kind, parsed.size, parsed.ah
-                if parsed.status == 'item' and key[0] and (key[1] or key[2] is not None) and key not in cache:
+                if key[0] and (key[1] or key[2] is not None) and key not in cache:
                     cache[key] = items.with_marking(self.session.con, key[0], size=key[1], ah=key[2])
                 catalog = list(cache.get(key, ()))
                 if parsed.status == 'item' and (parsed.code or parsed.barcode):
@@ -485,8 +509,13 @@ class OfferTextDialog(DocumentTableDialog):
     def pick_item(self, item_id, _kind, _name, *, row=None):
         row = self.current() if row is None else row
         if row and row.editable() and self.session.can('purchases.rfq.quotes'):
-            row.item = items.get(self.session.con, item_id)
-            row.suggestion, row.near = '', ()
+            item = items.get(self.session.con, item_id)
+            if row.parsed.kind and item.kind != row.parsed.kind:
+                self.notice.show_message('نوع الصنف المختار لا يطابق السطر (إطار أو بطارية)')
+                return
+            row.item = item
+            row.suggestion, row.near = marking_difference(row.parsed, item), ()     # Shown, and asked at confirmation
+            self.notice.show_message('')
             row.confirmed = row.excluded = row.duplicate_confirmed = False
             self.refresh_row()
 
@@ -497,6 +526,9 @@ class OfferTextDialog(DocumentTableDialog):
                 row.line()
             except ValueError as error:
                 self.notice.show_message(str(error))
+                return
+            difference = marking_difference(row.parsed, row.item)
+            if difference and not ask(self, 'صنف بمواصفة مختلفة', f'{difference}. هل تعتمد هذا الصنف بدلًا منه؟'):
                 return
             row.confirmed, row.excluded = True, False
             row.duplicate_confirmed = row.duplicate
@@ -550,8 +582,11 @@ class OfferTextDialog(DocumentTableDialog):
                     conditions.extend(f'{item.name}: {note}' for note in row.conditions())
             if not accepted:
                 return
+            conditions = tuple(dict.fromkeys(conditions))
+            if len(joined_conditions(self.existing_conditions, conditions)) > CONDITIONS_LIMIT:
+                raise RfqError('شروط العرض أطول من الحد المسموح؛ استبعد بعض الأسطر أو قسّم عرض المورد')
             self.result_items = tuple(accepted)
-            self.result_conditions = tuple(dict.fromkeys(conditions))
+            self.result_conditions = conditions
         except ValueError as error:
             self.notice.show_message(str(error))
             return

@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from morv.core import offer_text  # noqa: E402
+from morv.infra.db.connection import FORBIDDEN_NAMES  # noqa: E402
 from morv.infra import items  # noqa: E402
 
 
@@ -20,7 +21,7 @@ def explain(con, text: str) -> list[str]:
     """One report line per parsed item line and per card with the same marking."""
     out = []
     brands = {kind: items.brand_choices(con, kind, active_only=True) for kind in ("tire", "battery")}
-    for line in offer_text.parse_offer_text(text, brands=brands):
+    for line in offer_text.parse_offer_text(text, brands=brands, identities=items.identities(con)):
         if line.status != "item":
             continue
         out.append(f"[{line.line_no}] {line.source}  ->  brand={line.brand} size={line.size or line.ah} "
@@ -52,7 +53,11 @@ def main(argv) -> int:
     if len(argv) != 3:
         print(__doc__)
         return 2
-    con = sqlite3.connect(f"file:{Path(argv[1]).resolve().as_posix()}?mode=ro", uri=True)
+    database = Path(argv[1]).resolve()
+    if database.name.lower() in FORBIDDEN_NAMES:
+        print("رفض فتح قاعدة البرنامج القديم")
+        return 2
+    con = sqlite3.connect(f"{database.as_uri()}?mode=ro", uri=True)
     con.row_factory = sqlite3.Row
     print("\n".join(explain(con, Path(argv[2]).read_text(encoding="utf-8"))))
     return 0
