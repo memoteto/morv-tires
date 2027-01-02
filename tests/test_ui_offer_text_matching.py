@@ -224,7 +224,7 @@ class PasteDialogRealCardsTest(unittest.TestCase):
         from morv.infra.items import Item, create
         ids = self.make()
         battery = create(self.f.con, self.f.by, Item(None, "battery", "B-1", "B", brand="Atlas", price_retail=1,
-                                                     attrs={"ah": "70", "volt": "12V", "origin": "مصر", "cat": "ملاكي"}))
+                                                     attrs={"ah": "70", "volt": "12V", "cca": "640", "tech": "EFB", "box": "L3", "pol": "الموجب يمين", "dims": "278×175×190", "origin": "مصر", "cat": "ملاكي"}))
         dlg, rows = self.paste("205/70R15\nأطلس تايلندي 3500")
         row, chosen = rows[0], rows[0].item
         dlg.pick_item(battery.id, "battery", "B", row=row)
