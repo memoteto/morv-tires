@@ -20,9 +20,13 @@ def put(con: sqlite3.Connection, key: str, value: str) -> None:
 _UI_PREFERENCES = frozenset(("ui.font_family", "ui.font_size", "ui.theme", "ui.sidebar_collapsed"))
 
 
+def report_favorites_key(user) -> str:
+    return f"ui.report_favorites.{user.id}"
+
+
 def put_preference(con, key: str, value: str, by=None) -> None:
     """With `by`, a changed value is audited (name, old, new) in the same transaction; no change, no line."""
-    if key not in _UI_PREFERENCES:
+    if key not in _UI_PREFERENCES and (by is None or key != report_favorites_key(by)):
         raise ValueError("not a UI preference")
     with _license_maintenance(con, "preference"):
         if by is None:
