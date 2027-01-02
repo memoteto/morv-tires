@@ -541,3 +541,35 @@ class InvoiceProfitabilityTest(unittest.TestCase):
         self.assertEqual((cells[3], cells[-4], cells[-2]), (10000, 4000, 0))      # all from before it
         after = self.figures()[0]
         self.assertEqual((after[1], after[5]), (0, 10000))
+
+    def test_hand_backs_and_resale_reversals_dated_after_the_end_leave_an_earlier_report_alone(self):
+        given_back = self.post(1, 7000, [Payment("cash", 5000, received=5000)],
+                               trade_ins=[TradeIn("battery", "بطارية أولى", 1, 2000)])
+        resold = self.post(1, 7000, [Payment("cash", 5000, received=5000)],
+                           trade_ins=[TradeIn("battery", "بطارية ثانية", 1, 2000)])
+        document = old_goods.sell(self.con, self.admin, request_key="old-sale-late",
+                                  lines=[(self.trade_in_id(resold.id), 1, 2600)], method="cash",
+                                  sale_date="2026-11-15")
+        today = date.today().isoformat()
+        later = max(today, "2026-12-31")
+        sale_returns.post_return(self.con, self.admin, request_key="ret-late-item", sale_id=given_back.id,
+                                 lines=[ReturnLineIn(self.line_id(given_back.id), 1, "sound")], reason="إرجاع",
+                                 return_date="2026-12-15", old_goods_handling="item")
+        old_goods.reverse_sale(self.con, self.admin, request_key="rev-late-0001", sale_id=document.id, reason="غلط")
+        cut = lambda end: [(r.remaining_value, r.realized_old_profit)
+                           for r in tradein_report.collect(self.con, "2026-11-01", end)]
+        reversal = self.con.execute("SELECT reversal_date FROM old_goods_sale_reversals").fetchone()[0]
+        self.assertGreater(reversal, "2026-11-30")
+        self.assertEqual(cut("2026-11-30"), [(2000, 0), (0, 600)])
+        self.assertEqual(cut(later), [(0, 0), (2000, 0)])
+
+    def test_the_refunded_total_adds_across_invoices_and_old_cells_stay_blank_without_a_trade_in(self):
+        first = self.post(1, 10000, [Payment("cash", 10000, received=10000)])
+        second = self.post(1, 9000, [Payment("cash", 9000, received=9000)])
+        self.give_back(first, 1, "ret-sum-0001")
+        self.give_back(second, 1, "ret-sum-0002")
+        table = reports.build(self.con, "tradein_profitability", "2026-11-01", "2026-11-30")
+        at = table.headers.index
+        self.assertEqual(table.rows[-1][1][at("المردود للعميل")], 19000)
+        for header in ("قيمة القديم المستلم", "قيمة القديم المتبقي", "ربح القديم المباع"):
+            self.assertEqual([cells[at(header)] for kind, cells in table.rows if kind == "line"], [None, None], header)
