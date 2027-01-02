@@ -1,0 +1,5 @@
+source_ref=feat/tradein-profitability-report
+source_sha=82fdedf4b891d7ad2929de7a3419a77d58ce1407
+checkout_sha=3952a884fa446b0d23fc134fb2619a160fabdf1c
+run_id=53226929854
+run_attempt=1
