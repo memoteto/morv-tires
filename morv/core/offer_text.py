@@ -216,7 +216,7 @@ _CHAT_STAMP = re.compile(
     r"\s*(?:[-–]\s*)?(?:[^:\d]{1,40}:\s*)?")
 _BOLD = re.compile(r"(?<!\d)[*_]+|[*_]+(?!\d)")     # Tildes stay: WhatsApp strikes a price with them
 _STRIKE_PAIR = re.compile("~[^~]+~")
-_STRUCK = re.compile("~[^~]+~|[❌❎✖✘✕✗☓╳🚫⛔]")
+_STRUCK = re.compile("~[^~]+~|[❌❎✖✘✕✗☓╳🗙🗴🚫⛔]")
 STRUCK_LINE = "السطر معلّم بأنه مشطوب أو غير متاح؛ راجعه"
 _MARKING_LABEL = re.compile(r"^(?:ال)?مقاس(?:ات)?\s*[:=-]?\s*(?=\d)")
 _SPACED_SIZE = re.compile(r"(?<![\d.,/-])([1-3]\d5) ([2-9][05]) (1[2-9]|2[0-4])(?![\d.,/-])")
@@ -791,7 +791,10 @@ def _parse_sources(sources, foreign_before=0, local=None, identities=None):
             struck_heading = struck
         elif struck and parsed.status != "item" and (_SIZE.search(source) or _BATTERY.search(source)):
             struck_heading = True       # A crossed-out heading taints the lines it was meant to head
-        if parsed.status == "item" and (struck or struck_heading):
+        inherits = struck_heading and not (_SIZE.search(source) or _BATTERY.search(source))
+        if parsed.status == "item" and "~" in source and not struck:
+            parsed = replace(parsed, issues=(*parsed.issues, "رمز ~ في السطر قد يعني سعرًا تقريبيًا؛ راجعه"))
+        if parsed.status == "item" and (struck or inherits):
             parsed = replace(parsed, issues=(*parsed.issues, STRUCK_LINE))
         if parsed.status == "condition":
             line = _BULLET.sub("", _normal_source(source))

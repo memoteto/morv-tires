@@ -191,7 +191,8 @@ class StruckLineTest(unittest.TestCase):
             with self.subTest(source=source):
                 row = parse_offer_text(source)[0]
                 self.assertTrue(row.price is None or row.issues)
-        for source in ("205/55R16 ميشلان 4500 ✗", "205/55R16 ميشلان 4500 ✕", "205/55R16 ميشلان 4500 ╳"):
+        for source in ("205/55R16 ميشلان 4500 ✗", "205/55R16 ميشلان 4500 ✕", "205/55R16 ميشلان 4500 ╳",
+                       "205/55R16 ميشلان 4500 🗙", "205/55R16 ميشلان 4500 🗴"):
             with self.subTest(source=source):
                 row = parse_offer_text(source)[0]
                 self.assertTrue(row.price is None or row.issues)
@@ -208,8 +209,9 @@ class StruckLineTest(unittest.TestCase):
                        "205/55R16\nميشلان ~4500", "205/55R16\n~ ميشلان 4500"):
             with self.subTest(source=source):
                 row = parse_offer_text(source)[-1]
-                self.assertEqual((row.size, row.price, row.issues), ("205/55R16", 450000, parse_offer_text(
-                    "205/55R16\nميشلان 4500")[-1].issues))
+                self.assertEqual((row.size, row.price), ("205/55R16", 450000))
+                # A tilde on the priced line itself may mean "about": it is reviewed; elsewhere it is noise
+                self.assertEqual(bool(row.issues), "~" in source.split("\n")[-1])
 
 
 class DiagnoseToolTest(unittest.TestCase):
