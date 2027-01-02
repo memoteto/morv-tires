@@ -55,3 +55,20 @@ def sale_amounts(price: int, rate_bp: int, enabled: bool, inclusive: bool) -> tu
         return net, vat, price
     vat = tax.tax_on_exclusive(price, rate_bp)
     return price, vat, price + vat
+
+
+def deal_breakeven(remaining_value: int, remaining_qty: int, new_profit: int, realized_old_profit: int,
+                   rate_bp: int) -> tuple[int | None, int | None]:
+    """(breakeven price before tax, the same price including tax) for the old item still physically held.
+
+    Gated on quantity, not book value: a unit can still sit on the shelf with a book value of zero (today's
+    own cost split never lets that happen while it alone remains, but nothing here should assume that holds
+    forever), and hiding the price there would hide a real recovery opportunity. Both None together: nothing
+    physically left to sell, or the deal has no open loss to recover in the first place.
+    """
+    deficit = -(new_profit + realized_old_profit)             # the deal's realized loss, if any
+    if remaining_qty <= 0 or deficit <= 0:
+        return None, None
+    before_tax = remaining_value + deficit
+    with_tax = sale_amounts(before_tax, rate_bp, True, False)[2]   # gross, entered as tax-exclusive
+    return before_tax, with_tax

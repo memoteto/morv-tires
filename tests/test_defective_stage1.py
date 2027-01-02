@@ -6,7 +6,7 @@ from unittest import mock
 
 from morv.core import defective
 from morv.core.sales_rules import Payment
-from morv.infra import defective_backfill as bf
+from morv.infra import profit_report, defective_backfill as bf
 from morv.infra import inventory, inventory_defective, ledger, purchasing, reports, sale_returns, sales, settings, users
 from morv.infra import inventory_writedowns as nw
 from morv.infra.db.connection import open_db, transaction
@@ -97,6 +97,8 @@ class ReturnEntryTest(Stage1Base):
         flat = [c for _, cells in table.rows for c in cells if isinstance(c, int)]
         self.assertEqual(ledger.account_balance(self.con, "5110"), 95000)
         self.assertIn(95000, flat)
+        by_invoice = profit_report.collect(self.con, "2026-11-01", "2026-11-30", "invoice")
+        self.assertEqual(by_invoice[sale.id].net_cost, 95000)
 
     def test_line_over_two_layers_and_two_lots_splits_exactly(self):
         self.writedown([self.layers[0]], 95000)

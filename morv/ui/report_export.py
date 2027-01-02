@@ -12,7 +12,7 @@ from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QImage, QPageLayout, QP
                            QTextDocument, QTextLength)
 
 from morv.core.money import fmt
-from morv.infra.reports import CODE, DATE, MONEY, PERCENT, WHOLE, Table, typed_columns
+from morv.infra.reports import CODE, DATE, MONEY, PERCENT, WHOLE, Table, headline, typed_columns
 from morv.infra.shop import Shop
 from morv.ui import theme
 from morv.ui.tokens import LIGHT, REPORT_ROW_BACKGROUND
@@ -56,7 +56,7 @@ def identity_lines(shop: Shop) -> tuple[str, ...]:
 
 
 def _subtitle(table: Table) -> tuple[str, str]:
-    parts = table.subtitle.split(" · ")
+    parts = headline(table).split(" · ")
     index = next((i for i, part in enumerate(parts) if part.startswith(("من ", "حتى "))), None)
     period = parts.pop(index) if index is not None else ""
     return period, " · ".join(parts)
@@ -94,12 +94,16 @@ def _display_cell(value, kind):
 def table_html(table: Table, *, shop: Shop | None = None, logo: bool = False,
                include_header: bool = True) -> str:
     out = [_header_html(table, shop or Shop(), logo)] if include_header else []
+    # A very wide report shrinks its grid so a figure, date or document number is never broken across lines.
+    wide = len(table.headers) > 10
+    cell_style = f"{_CELL}font-size:7.5pt;padding:2px 3px;" if wide else _CELL
+    unbroken = "white-space:nowrap;" if wide else ""
     # QTextDocument places physical table columns left to right even under an RTL body.
     out.append("<table dir='ltr' width='100%' cellspacing='0'><thead><tr>" +
-               "".join(f"<th dir='rtl' style='{_CELL}background:{LIGHT['border']}'>{_rich(h)}</th>"
+               "".join(f"<th dir='rtl' style='{cell_style}background:{LIGHT['border']}'>{_rich(h)}</th>"
                        for h in reversed(table.headers)) + "</tr></thead>")
     for kind, cells in table.rows:
-        style = _CELL
+        style = cell_style
         if kind in REPORT_ROW_BACKGROUND:
             style += f"font-weight:bold;background:{LIGHT[REPORT_ROW_BACKGROUND[kind]]};"
         if kind == "grand":
@@ -109,7 +113,7 @@ def table_html(table: Table, *, shop: Shop | None = None, logo: bool = False,
             text = _display_cell(value, col)
             if col in (MONEY, CODE, DATE):
                 align = "center" if index in table.centered else "left"
-                tds.append(f"<td dir='ltr' align='{align}' style='{style}'>{_ltr(text) if text else ''}</td>")
+                tds.append(f"<td dir='ltr' align='{align}' style='{style}{unbroken}'>{_ltr(text) if text else ''}</td>")
             else:
                 align = "center" if index in table.centered else "right"
                 tds.append(f"<td dir='rtl' align='{align}' style='{style}'>{_rich(text)}</td>")

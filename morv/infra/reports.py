@@ -7,6 +7,7 @@ import tempfile
 import threading
 import time
 from calendar import monthrange
+from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from pathlib import Path
@@ -19,13 +20,13 @@ from morv.core import dot as dot_rules
 from morv.infra import (installment_report, installment_view, inventory_report, profit_report, purchase_report, balance_sheet as balance_sheet_report, bank_report, cash_flow as cash_flow_report, customer_receipts,
                         deposit_report, distribution_report, income_statement, stock_asof, suspended_balances, users)
 from morv.infra.db.connection import read_snapshot
-from morv.infra import item_kind_sql, lot_dot, old_goods, quantity_corrections
+from morv.infra import item_kind_sql, lot_dot, old_goods, quantity_corrections, tax_settings, tradein_report
 
 TEXT, CODE, MONEY, DATE = "text", "code", "money", "date"
 # The catalogue in reading order, grouped: a flat list of twenty mixed reports is not scannable,
 # and a new report has to join a group instead of landing at the end.
 GROUPS = (("المالية", ("income", "balance_sheet", "cash_flow", "trial", "journal", "ledger", "partner", "suspended", "vat", "vat_differences", "partner_distributions")),
-          ("المبيعات", ("daily_sales", "sales_profit", "top_items", "returns")),
+          ("المبيعات", ("daily_sales", "sales_profit", "top_items", "returns", "tradein_profitability")),
           ("المشتريات والمخزون", ("purchases", "purchase_returns", "supplier_performance", "stock_valuation", "reorder_level", "slow_moving", "dot_ages", "inventory_turnover", "count_variances", "item_card")),
           ("ذمم العملاء والموردين", ("credit_aging", "aging", "installment_expected", "installment_efficiency", "installment_late", "installment_interest", "deposit_balances", "suppliers", "supplier_aging")),
           ("الخزينة", ("collections", "expenses", "cash_count_history", "bank_reconciliations")))
@@ -41,10 +42,11 @@ TITLES = {"vat": "ضريبة القيمة المضافة", "vat_differences": "�
           "cash_count_history": "سجل إقفال الصندوق وجرد الخزنة",
           "collections": "المقبوضات", "purchases": "المشتريات حسب المورد والصنف", "purchase_returns": "مرتجعات المشتريات", "supplier_performance": "أداء الموردين", "returns": "مرتجعات البيع",
           "supplier_aging": "أعمار مستحقات الموردين", "item_card": "كارت الصنف", "reorder_level": "حد إعادة الطلب", "dot_ages": "أعمار DOT للإطارات",
+          "tradein_profitability": "ربحية فواتير البيع",
           "inventory_turnover": "دوران المخزون", "count_variances": "فروقات تسويات الجرد",
           "deposit_balances": "أرصدة عربون العملاء", "bank_reconciliations": "سجل المطابقات البنكية",
           "partner_distributions": "توزيعات أرباح الشركاء"}
-NEEDS_PARAM = {"credit_aging": "aging_scope", "supplier_aging": "aging_scope", "sales_profit": "group", "bank_reconciliations": "bank", "ledger": "account", "partner": "partner", "slow_moving": "days", "item_card": "item", "purchases": "purchase_group"}   # one choice from param_choices
+NEEDS_PARAM = {"credit_aging": "aging_scope", "supplier_aging": "aging_scope", "sales_profit": "group", "bank_reconciliations": "bank", "ledger": "account", "partner": "partner", "slow_moving": "days", "item_card": "item", "purchases": "purchase_group", "tradein_profitability": "exchange"}   # one choice from param_choices
 IDLE_DAYS = (30, 60, 90, 180, 365)
 DEFAULT_IDLE_DAYS = 90
 JOURNAL_LIMIT = 3000
@@ -87,6 +89,21 @@ TYPED_COLUMNS: dict[str, dict[str, str]] = {
 }
 
 
+# What still belongs above a report: its period and scope, extra balances, and anything that warns.
+_HEADLINE_STARTS = ("من ", "حتى ", "مقارنة ", "الرصيد في", "الرصيد الحالي", "رأس المال", "أساس التصنيف")
+_HEADLINE_ALERTS = ("تحذير", "لا يطابق", "غير متواز", "تنبيه", "أول ", "غير مشمول", "1430", "1420")
+_HEADLINE_SCOPES = tuple(label for _key, label in tradein_report.EXCHANGE_CHOICES)
+
+
+def headline(table: Table) -> str:
+    """The subtitle as shown and printed: a catalogue report drops its explanatory parts."""
+    if table.key not in KEYS:
+        return table.subtitle
+    return " · ".join(p for p in table.subtitle.split(" · ")
+                      if p.startswith(_HEADLINE_STARTS) or p in _HEADLINE_SCOPES or p.endswith(" قيدًا")
+                      or any(word in p for word in _HEADLINE_ALERTS))
+
+
 def typed_columns(table: Table) -> tuple[str | None, ...]:
     """Per column: WHOLE, PERCENT or None for the report's declared count and percentage columns."""
     declared = TYPED_COLUMNS.get(table.key, {})
@@ -111,6 +128,8 @@ def param_choices(con: sqlite3.Connection, key: str) -> list[tuple[str, str]]:
         return bank_report.choices(con)
     if key == "sales_profit":
         return list(profit_report.CHOICES)
+    if key == "tradein_profitability":
+        return list(tradein_report.EXCHANGE_CHOICES)
     if key == "purchases":
         return list(purchase_report.GROUP_CHOICES)
     if key == "slow_moving":
@@ -1285,6 +1304,49 @@ def returns(con, start: str, end: str) -> Table:
                  (TEXT, CODE, CODE, CODE, MONEY), tuple(rows), 0)
 
 
+def tradein_profitability(con, start: str, end: str, exchange: str = "all") -> Table:
+    """Gross profit per sale invoice; old-goods columns are filled only where the invoice took old goods.
+
+    Item revenue and cost come from the item profit report's own engine. The old item's received value is a
+    settlement fact and its resale cost basis, so it is never added into a profit. Everything is "as of end".
+    """
+    start, end = _range(start, end)
+    exchange = exchange or "all"
+    labels = dict(tradein_report.EXCHANGE_CHOICES)
+    if exchange not in labels:
+        raise ReportError("اختيار الاستبدال غير معروف")
+    # One snapshot for every query, so a posting committed mid-read cannot split the figures; a caller
+    # already inside a transaction has that view by itself.
+    with nullcontext() if con.in_transaction else read_snapshot(con):
+        deals = tradein_report.collect(con, start, end, exchange)
+        with_tax = tax_settings.load(con).enabled      # the tax-inclusive breakeven column only means anything then
+    old = exchange != "without"
+    columns = [("الفاتورة", CODE, lambda r: r.number), ("التاريخ", DATE, lambda r: r.sale_date),
+               ("العميل", TEXT, lambda r: r.customer), ("صافي الإيراد", MONEY, lambda r: r.revenue),
+               ("التكلفة", MONEY, lambda r: r.cost), ("ربح الأصناف", MONEY, lambda r: r.items_profit)]
+    if old:
+        columns += [("قيمة القديم المستلم", MONEY, lambda r: r.received_value if r.has_trade_in else None),
+                    ("قيمة القديم المتبقي", MONEY, lambda r: r.remaining_value if r.has_trade_in else None),
+                    ("ربح القديم المباع", MONEY, lambda r: r.realized_old_profit if r.has_trade_in else None)]
+    columns += [("ربح الفاتورة", MONEY, lambda r: r.invoice_profit),
+                ("مدفوع بفاتورة البيع", MONEY, lambda r: r.collected_at_sale),
+                ("المردود للعميل", MONEY, lambda r: r.refunded)]
+    summed = len(columns) - 3                          # every money column up to here adds across invoices
+    if old:
+        columns.append(("التعادل قبل الضريبة", MONEY, lambda r: r.compensation_before_tax))
+        if with_tax:
+            columns.append(("التعادل شامل الضريبة", MONEY, lambda r: r.compensation_with_tax))
+    rows = [("line", tuple(cell(r) for _h, _k, cell in columns)) for r in deals]
+    grand = ["", "", "الإجمالي"] + [sum(cells[i] or 0 for _kind, cells in rows) for i in range(3, summed + 3)]
+    rows.append(("grand", tuple(grand + [None] * (len(columns) - len(grand)))))
+    note = "مجمل الربح قبل المصروفات ودون فوائد التقسيط · المدفوع بالفاتورة لا يشمل الآجل ولا مقدم العقد ولا أي سداد لاحق · المردود هو ما خرج من الصندوق والبنوك والمحافظ"
+    if old:
+        note += " · التعادل هو كامل سعر بيع القديم المتبقي ليصل ربح فاتورته إلى الصفر"
+    return Table("tradein_profitability", TITLES["tradein_profitability"],
+                 f"من {start} إلى {end} · {labels[exchange]} · حسب تاريخ الفاتورة، ونتائجها حتى {end} · {note}",
+                 tuple(h for h, _k, _c in columns), tuple(k for _h, k, _c in columns), tuple(rows), 2)
+
+
 def supplier_aging(con, end: str, *, due_only: bool = False) -> Table:
     """Open supplier balances by days past due; returns and payments settle the oldest invoice first."""
     _s, end = _range("0001-01-01", end)
@@ -1654,6 +1716,8 @@ def build(con, key: str, start: str, end: str, account: str = "", compare: bool 
         return supplier_performance(con, start, end)
     if key == "returns":
         return returns(con, start, end)
+    if key == "tradein_profitability":
+        return tradein_profitability(con, start, end, account)
     if key == "supplier_aging":
         return supplier_aging(con, end, due_only=account == "due")
     if key == "item_card":
@@ -1742,6 +1806,6 @@ def to_csv(table: Table, path: str) -> None:
     """UTF-8 with BOM so Excel opens Arabic correctly; money as plain pounds with two decimals."""
     with open(path, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
-        _csv_head(w, table.title, table.subtitle, table.headers)
+        _csv_head(w, table.title, headline(table), table.headers)
         for _kind, cells in table.rows:
             w.writerow(_csv_row(cells, table.kinds))

@@ -393,6 +393,13 @@ def post_return(con: sqlite3.Connection, by, *, request_key: str, sale_id: int, 
                 _require_complete_sale(con, sale_id, lines, "رد القديم بعينه يلزمه رد الفاتورة كاملة؛ ردّ قيمته")
                 if old_goods.any_sold(con, sale_id):
                     raise ReturnError("بعض القديم بِيع؛ لا يُرد بعينه، ردّ قيمته")
+                # A prior resale of this same trade-in may have been reversed and so no longer counts as
+                # "sold" above; still refuse a hand-back dated before that reversal, or stock/report history
+                # between the two dates would show the item as both resold and physically returned at once.
+                for tid, _value in held:
+                    undone = old_goods.latest_reversal_day(con, tid)
+                    if undone is not None and day < undone:
+                        raise ReturnError(f"تاريخ الرد يسبق تاريخ عكس بيع سابق لهذا القديم ({undone})")
         if total <= 0 and cost_total <= 0:
             raise ReturnError("المرتجع بلا قيمة ولا تكلفة")
         owner = con.execute("SELECT customer_id FROM sales WHERE id=?", (sale_id,)).fetchone()[0]
