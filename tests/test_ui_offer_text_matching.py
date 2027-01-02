@@ -14,6 +14,9 @@ SIZES = ["205/70R15"] * 5 + ["235/65R16"] * 4
 ORIGINS = ["الصين", "تايلاند", "تايلاند", "تركيا", "تايلاند", "الصين", "تايلاند", "تركيا", "تايلاند"]
 
 
+
+from morv.core.offer_text import parse_offer_text
+
 @require_qt()
 class PasteDialogRealCardsTest(unittest.TestCase):
     def setUp(self):
@@ -213,12 +216,41 @@ class PasteDialogRealCardsTest(unittest.TestCase):
         from morv.infra import items
         ids = self.make()
         dlg, rows = self.paste("205/70R15\nأطلس تايلندي 3500")
+        row = rows[0]
+        row.item, row.confirmed = items.get(self.f.con, ids[0]), True
+        row.parsed = dataclasses.replace(row.parsed, conditions=("ضمان سنة",))
         dlg.existing_conditions = "x" * 2000
-        dlg.model.rows[0].item = items.get(self.f.con, ids[0])
-        dlg.model.rows[0].confirmed = True
-        dlg.model.rows[0].parsed = dataclasses.replace(dlg.model.rows[0].parsed, conditions=("ضمان سنة",))
         dlg.apply()
         self.assertEqual(dlg.result_items, ())
+        self.assertIn("الحد المسموح", dlg.notice.text())
+        dlg.existing_conditions = ""
+        dlg.apply()
+        self.assertEqual(len(dlg.result_items), 1)
+
+    def test_a_saved_card_code_written_bare_is_passed_to_the_parser(self):
+        from morv.infra import items
+        ids = self.make()
+        self.f.con.execute("UPDATE items SET code='TR-0000777' WHERE id=?", (ids[1],))
+        self.assertEqual(items.identities(self.f.con)["TR-0000777"], ("code", "tire"))
+        row = self.paste("TR-0000777 3500")[1][0]
+        self.assertEqual((row.item.id, row.parsed.code, row.parsed.price), (ids[1], "TR-0000777", 350000))
+        self.f.con.execute("UPDATE items SET active=0 WHERE id=?", (ids[1],))
+        self.assertNotIn("TR-0000777", items.identities(self.f.con))
+
+    def test_a_picked_card_of_another_brand_or_capacity_is_asked_about_at_confirmation(self):
+        from morv.infra import items
+        from morv.ui.offer_text_dialog import marking_difference
+        ids = self.make()
+        dlg, rows = self.paste("205/70R15\nأطلس تايلندي 3500")
+        other = next(i for i in ids if items.get(self.f.con, i).attrs["size"] == "205/70R15"
+                     and items.get(self.f.con, i).brand != "أطلس")
+        dlg.pick_item(other, "tire", "other", row=rows[0])
+        with mock.patch("morv.ui.offer_text_dialog.ask", return_value=False) as asked:
+            dlg.confirm_row(rows[0])
+        self.assertTrue(asked.called)
+        self.assertFalse(rows[0].confirmed)
+        battery = items.Item(None, "battery", "B", "B", attrs={"ah": "80"})
+        self.assertTrue(marking_difference(parse_offer_text("70 امبير لاسا 3500")[0], battery))
 
     def test_another_kind_is_refused_and_another_size_is_asked_about(self):
         from morv.infra.items import Item, create

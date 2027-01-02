@@ -127,6 +127,16 @@ class ReviewFindingsTest(unittest.TestCase):
         self.assertEqual((row.kind, row.size), ("tire", "195R14C"))
 
 
+class ExplicitPriceTest(unittest.TestCase):
+    def test_a_labelled_or_currency_price_is_taken_even_if_small_or_year_like(self):
+        for line, price in (("لاسا 50 جنيه", 5000), ("لاسا السعر 2025", 202500), ("لاسا 100", 10000)):
+            with self.subTest(line=line):
+                self.assertEqual(under_size(line).price, price)
+
+    def test_a_mobile_number_is_never_a_price(self):
+        self.assertIsNone(under_size("لاسا 01012345678").price)
+
+
 class DiagnoseToolTest(unittest.TestCase):
     def test_the_old_program_database_is_refused(self):
         import importlib.util
