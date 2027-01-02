@@ -1,5 +1,4 @@
 """Read-only scan for unreversed bank-fee expenses lacking a matching reconciliation."""
-import sqlite3
 import sys
 from pathlib import Path
 
@@ -16,13 +15,12 @@ QUERY = (
 def orphans(path: str) -> list[tuple]:
     if Path(path).name == "tire_shop_live.db":
         raise SystemExit("refused: legacy database")
-    con = sqlite3.connect(f"file:{Path(path).resolve().as_posix()}?mode=ro", uri=True)
-    try:
+    from morv.infra.db.connection import inspection
+    with inspection(Path(path)) as con:
         return con.execute(QUERY).fetchall()
-    finally:
-        con.close()
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     for row in orphans(sys.argv[1]):
         print(*row, sep="\t")

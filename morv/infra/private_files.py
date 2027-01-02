@@ -20,6 +20,34 @@ def _restrict(fd, *, directory=False):
         raise PermissionError("نظام الملفات لا يحفظ صلاحيات البيانات الخاصة")
 
 
+def initialize_owner():
+    return windows_private_files.initialize_owner() if os.name == "nt" else ""
+
+
+def inspect_existing(path, *, directory=False):
+    if os.name == "nt":
+        return windows_private_files.inspect_existing(path, directory=directory)
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        return False
+    valid = stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+    if not valid or (os.name == "posix" and info.st_uid != os.geteuid()):
+        raise PermissionError(f"مسار البيانات غير آمن — {Path(path).name}")
+    return True
+
+
+def database_files(path):
+    return tuple(Path(str(path) + suffix) for suffix in ("", "-wal", "-shm", "-journal"))
+
+
+def inspect_database(path):
+    """Reject unsafe objects before SQLite can touch even the shared-memory index."""
+    initialize_owner()
+    for item in database_files(path):
+        inspect_existing(item)
+
+
 def directory(path):
     """Create or restrict an explicitly app-owned directory, never its parents."""
     path = Path(path)
@@ -54,6 +82,7 @@ def restrict_existing(path):
 
 def prepare_database(path):
     """Reserve the SQLite file before any sensitive bytes or sidecars are created."""
+    inspect_database(path)
     if os.name == "nt":
         windows_private_files.prepare_database(path)
         return

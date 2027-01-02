@@ -1,6 +1,11 @@
 """Safe database opening and the one transaction helper."""
+import os
+import shutil
 import sqlite3
-from contextlib import contextmanager
+import tempfile
+import threading
+import weakref
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 from morv import APP_ID
@@ -52,7 +57,24 @@ def resolve_license_gate(path, gate: LicenseGate | None = None) -> LicenseGate |
     return gate
 
 
-class _LicensedConnection(sqlite3.Connection):
+_connections = weakref.WeakSet()
+_connections_lock = threading.RLock()
+
+
+class _ShopConnection(sqlite3.Connection):
+    def track(self, path):
+        self.file_id = _file_id(path)
+        with _connections_lock:
+            _connections.add(self)
+        return self
+
+    def close(self):
+        super().close()
+        with _connections_lock:
+            _connections.discard(self)
+
+
+class _LicensedConnection(_ShopConnection):
     def install_gate(self, gate: LicenseGate) -> None:
         self._license_gate = gate
         self._maintenance = None
@@ -143,43 +165,125 @@ def _apply_pragmas(con: sqlite3.Connection) -> None:
     con.execute("PRAGMA busy_timeout=3000")
 
 
-def read_app_id(path: Path):
-    ro = sqlite3.connect(f"file:{Path(path).as_posix()}?mode=ro", uri=True)
+def _file_id(path):
+    info = path.stat()
+    return info.st_dev, info.st_ino, path.resolve()
+
+
+def _opened(path):
+    key = _file_id(path)
+    with _connections_lock:
+        return any(con.file_id == key for con in _connections)
+
+
+def _stamp(path):
     try:
-        row = ro.execute("SELECT v FROM app_meta WHERE k='app_id'").fetchone()
-        return row[0] if row else None
-    except sqlite3.DatabaseError:
+        info = path.lstat()
+    except FileNotFoundError:
         return None
-    finally:
-        ro.close()
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def _check_path(path):
+    if path.name.lower() in FORBIDDEN_NAMES:
+        raise UnsafeDatabase(f"رفض فتح قاعدة البرنامج القديم: {path}")
+    private_files.inspect_database(path)
+
+
+def _readonly(path, **options):
+    _check_path(path)
+    return sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True, **options)
+
+
+@contextmanager
+def inspection(path):
+    """Probe an unadmitted file on a private copy including recovery data, never its SHM."""
+    path = Path(path)
+    _check_path(path)
+    if _opened(path):
+        # Never open or close raw file descriptors beside an active POSIX SQLite connection.
+        with closing(_readonly(path)) as con:
+            yield con
+        return
+    main, wal, _, journal = private_files.database_files(path)
+    sources = main, wal, journal
+    with tempfile.TemporaryDirectory(prefix="morv-inspect-") as folder:
+        target = private_files.directory(folder) / "probe.db"
+        destinations = private_files.database_files(target)
+        for _ in range(3):
+            before = tuple(map(_stamp, sources))
+            if before[0] is None:
+                raise FileNotFoundError(path)
+            try:
+                for src, dst, stamp in zip(sources, (target, destinations[1], destinations[3]), before, strict=True):
+                    if stamp is None:
+                        dst.unlink(missing_ok=True)
+                        continue
+                    private_files.inspect_existing(src)
+                    with src.open("rb") as inp, private_files.open_output(dst) as out:
+                        if not os.path.samestat(src.lstat(), os.fstat(inp.fileno())) or _stamp(src) != stamp:
+                            raise sqlite3.OperationalError("database changed during inspection")
+                        shutil.copyfileobj(inp, out, 1024 * 1024)
+            except FileNotFoundError:
+                continue
+            if before == tuple(map(_stamp, sources)):
+                break
+        else:
+            raise sqlite3.OperationalError("database busy during inspection")
+        # A hot rollback journal can require recovery on the disposable copy.
+        with closing(sqlite3.connect(target, isolation_level=None)) as con:
+            con.execute("PRAGMA query_only=ON")
+            yield con
+        if before != tuple(map(_stamp, sources)):
+            raise sqlite3.OperationalError("database changed during inspection")
+
+
+def _identity(con):
+    row = con.execute("SELECT type FROM sqlite_master WHERE name='app_meta'").fetchone()
+    if row != ("table",):
+        return None, not con.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
+    try:
+        row = con.execute("SELECT v FROM app_meta WHERE k='app_id'").fetchone()
+    except sqlite3.OperationalError as error:
+        if "no such column" not in str(error).lower():
+            raise
+        return None, False
+    return (row[0] if row else None), False
+
+
+def read_app_id(path: Path):
+    with inspection(path) as con:
+        return _identity(con)[0]
 
 
 def _is_empty(path: Path) -> bool:
-    ro = sqlite3.connect(f"file:{Path(path).as_posix()}?mode=ro", uri=True)
-    try:
-        return ro.execute("SELECT count(*) FROM sqlite_master").fetchone()[0] == 0
-    except sqlite3.DatabaseError:
-        return False      # Corrupt, or not SQLite: never treated as empty, never touched
-    finally:
-        ro.close()
+    with inspection(path) as con:
+        return _identity(con)[1]
 
 
-def open_db(path, create: bool = False, *, license_gate: LicenseGate | None = None) -> sqlite3.Connection:
+def require_shop(path, *, create=False):
+    with inspection(path) as con:
+        app, empty = _identity(con)
+    if app != APP_ID and not (create and empty):
+        raise UnsafeDatabase(f"هذه ليست قاعدة Morv Tires، تم الرفض: {path}")
+    return not empty
+
+
+def open_db(path, create: bool = False, *, license_gate: LicenseGate | None = None,
+            owned_folder=False) -> sqlite3.Connection:
     p = Path(path)
+    _check_path(p)
     license_gate = resolve_license_gate(p, license_gate)
-    if p.name.lower() in FORBIDDEN_NAMES:
-        raise UnsafeDatabase(f"رفض فتح قاعدة البرنامج القديم: {p}")
     exists = p.exists() and p.stat().st_size > 0
     if not exists and not create:
         raise FileNotFoundError(p)
-    # A file with no tables is a creation that failed before; only create may finish it
-    if exists and read_app_id(p) != APP_ID and not (create and _is_empty(p)):
-        raise UnsafeDatabase(f"هذه ليست قاعدة Morv Tires، تم الرفض: {p}")
-    if license_gate is not None and not exists:
+    established = exists and require_shop(p, create=create)
+    if license_gate is not None and not established:
         license_gate.require_write()
     options = ({"cached_statements": 0, "factory": _LicensedConnection}
-               if license_gate is not None else {})
-    # Keep the foreign-database and license guards ahead of any permission change.
+               if license_gate is not None else {"factory": _ShopConnection})
+    if owned_folder:
+        private_files.directory(p.parent)
     private_files.prepare_database(p)
     con = sqlite3.connect(p, isolation_level=None, **options)
     try:
@@ -187,7 +291,7 @@ def open_db(path, create: bool = False, *, license_gate: LicenseGate | None = No
         if license_gate is not None:
             # Authorization happens at prepare time, so guarded statements must never be cached.
             con.install_gate(license_gate)
-        return con
+        return con.track(p)
     except BaseException:
         con.close()
         raise
@@ -201,9 +305,14 @@ def db_path(con: sqlite3.Connection) -> str:
 def open_reader(path) -> sqlite3.Connection:
     """Short-lived read-only connection for one background fetch; the caller closes it."""
     p = Path(path)
-    if p.name.lower() in FORBIDDEN_NAMES:
-        raise UnsafeDatabase(f"رفض فتح قاعدة البرنامج القديم: {p}")
-    con = sqlite3.connect(f"{p.resolve().as_uri()}?mode=ro", uri=True)
-    con.execute("PRAGMA query_only=ON")
-    con.execute("PRAGMA busy_timeout=3000")
-    return con
+    _check_path(p)
+    if not _opened(p):
+        require_shop(p)
+    con = _readonly(p, factory=_ShopConnection)
+    try:
+        con.execute("PRAGMA query_only=ON")
+        con.execute("PRAGMA busy_timeout=3000")
+        return con.track(p)
+    except BaseException:
+        con.close()
+        raise

@@ -24,7 +24,8 @@ from morv.core.text import ltr
 from morv.infra import instance_lock, keystore, paths, private_files, settings, vault
 from morv.infra import users as users_db
 from morv.infra.db import migrator
-from morv.infra.db.connection import (_license_maintenance, db_path, license_readonly, open_db, open_reader,
+from morv.infra.db.connection import (UnsafeDatabase, inspection, require_shop,
+                                     _license_maintenance, db_path, license_readonly, open_db, open_reader,
                                      read_snapshot, require_connection_write, resolve_license_gate, transaction)
 from morv.infra.license_gate import LicenseGate
 from morv.infra.logs import log
@@ -206,8 +207,7 @@ def verify_db_file(path) -> tuple:
     if not p.exists() or p.stat().st_size == 0:
         return False, "الملف غير موجود أو فارغ"
     try:
-        con = sqlite3.connect(f"file:{p.as_posix()}?mode=ro", uri=True)
-        try:
+        with inspection(p) as con:
             check = con.execute("PRAGMA integrity_check").fetchone()[0]
             if check != "ok":
                 return False, f"فحص السلامة فشل: {check}"
@@ -225,8 +225,8 @@ def verify_db_file(path) -> tuple:
             version = con.execute("SELECT max(version) FROM schema_migrations").fetchone()[0]
             tables = con.execute("SELECT count(*) FROM sqlite_master WHERE type='table'").fetchone()[0]
             return True, f"سليمة · ترقية {version} · {tables} جدول"
-        finally:
-            con.close()
+    except (OSError, UnsafeDatabase) as e:
+        return False, str(e)
     except sqlite3.DatabaseError as e:
         return False, f"الملف تالف أو ليس قاعدة SQLite: {e}"
 
@@ -1320,7 +1320,8 @@ def _fsync_dir(folder: Path) -> None:
 
 def _settle_live_db(db: Path) -> bool:
     try:
-        con = sqlite3.connect(db, timeout=2)
+        require_shop(db)
+        con = sqlite3.connect(db.absolute().as_uri() + "?mode=rw", uri=True, timeout=2)
         try:
             busy = con.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]
         finally:
@@ -1343,11 +1344,7 @@ def database_damage(db) -> str | None:
     try:
         if not path.is_file() or path.stat().st_size == 0:
             return None
-        with open(path, "rb") as f:
-            header = f.read(16)
-        if header != b"SQLite format 3\x00":
-            return "الملف ليس قاعدة بيانات سليمة"
-        with closing(sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True, timeout=3)) as con:
+        with inspection(path) as con:
             check = con.execute("PRAGMA quick_check").fetchone()[0]
             if check != "ok":
                 return f"فحص السلامة فشل: {check}"
@@ -1356,7 +1353,11 @@ def database_damage(db) -> str | None:
         return None if _locked_or_foreign(e) else f"الملف تالف: {e}"
     except sqlite3.DatabaseError as e:
         return f"الملف تالف: {e}"
-    except OSError:
+    except OSError as error:
+        if _disk_full(error):
+            raise BackupError(_RESTORE_DISK_FULL) from error
+        return None
+    except UnsafeDatabase:
         return None
     return None
 
@@ -1364,7 +1365,7 @@ def database_damage(db) -> str | None:
 def _locked_or_foreign(e: sqlite3.OperationalError) -> bool:
     """A busy file, or a database with no Morv tables, is not proof of damage."""
     text = str(e).lower()
-    return any(word in text for word in ("locked", "busy", "no such table", "unable to open", "disk i/o"))
+    return any(word in text for word in ("locked", "busy", "no such table", "no such column", "unable to open", "disk i/o", "changed during inspection"))
 
 
 def _discard_partial(path: Path) -> None:
@@ -1396,7 +1397,7 @@ def _keep_damaged(db: Path, stamp: str) -> Path:
 
 def _protect_restored_consents(staged: Path) -> None:
     """Invalidate grants on the disposable staged file before it can become the live database."""
-    with closing(sqlite3.connect(staged.resolve().as_uri() + "?mode=ro", uri=True)) as con:
+    with inspection(staged) as con:
         if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='whatsapp_consents'").fetchone():
             return
         if not con.execute("SELECT 1 FROM whatsapp_consents WHERE revoked_at IS NULL LIMIT 1").fetchone():
@@ -1427,7 +1428,7 @@ def _protect_restored_consents(staged: Path) -> None:
 def _protect_restored_email(staged: Path) -> None:
     from morv.infra import email_config, email_contacts, internal_recipients
 
-    with closing(sqlite3.connect(staged.resolve().as_uri() + "?mode=ro", uri=True)) as con:
+    with inspection(staged) as con:
         if 64 not in migrator.applied(con):
             return
         if (not settings.get(con, internal_recipients.KEY) and not email_config.credential_token(con)
@@ -1460,11 +1461,8 @@ def _require_restore_permission(db: Path, by: User | None) -> None:
     """A database that already has users is replaced only by an active user holding backup.restore."""
     if not _has_users(db):
         return
-    con = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True)
-    try:
+    with inspection(db) as con:
         allowed = by is not None and users_db.has_permission(con, by, "backup.restore")
-    finally:
-        con.close()
     if not allowed:
         raise BackupError(f"لا تملك صلاحية: {security.PERMISSIONS['backup.restore']}")
 
@@ -1475,7 +1473,7 @@ def _record_restore(db: Path, by: User | None, src: Path, safety: Path | None) -
         return
     detail = src.name + (f" (نسخة أمان: {safety.name})" if safety else "")
     try:
-        con = sqlite3.connect(db, isolation_level=None, timeout=10)
+        con = open_db(db)
         try:
             known = con.execute("SELECT 1 FROM users WHERE id=? AND username=?", (by.id, by.username)).fetchone()
             actor = by if known else replace(by, id=None)       # a user missing from these data would leave a dangling id
@@ -1483,7 +1481,7 @@ def _record_restore(db: Path, by: User | None, src: Path, safety: Path | None) -
                 users_db.audit(con, actor, "backup.restore", None, None, detail)
         finally:
             con.close()
-    except sqlite3.Error as e:
+    except (sqlite3.Error, UnsafeDatabase, OSError, LicenseError) as e:
         raise RestoreRecordError(f"استُعيدت البيانات لكن تعذّر تسجيل الاستعادة في سجل العمليات: {e}") from e
 
 
@@ -1501,7 +1499,7 @@ def _save_safety(db: Path, sdir: Path, stamp: str, encrypted: bool, dek, ring) -
 def _shop_fingerprint(db: Path) -> str | None:
     """The key fingerprint kept in the live data, when its settings can still be read."""
     try:
-        with closing(sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True, timeout=3)) as con:
+        with inspection(db) as con:
             raw = settings.get(con, "backup.keyring", "")
         return json.loads(raw).get("fp") if raw else None
     except (sqlite3.Error, ValueError, AttributeError, OSError):
@@ -1595,6 +1593,11 @@ def recover_interrupted_restore(db) -> str | None:
     if not marker.exists():
         return None
     try:
+        private_files.inspect_existing(marker)
+        private_files.inspect_database(db)
+        private_files.inspect_database(db.with_name(db.name + ".restore-new"))
+        for side in _sidecars(db):
+            private_files.inspect_existing(side.with_name(side.name + _ASIDE))
         digest = json.loads(marker.read_text(encoding="utf-8"))["sha256"]
         if not isinstance(digest, str):
             raise ValueError("digest")
@@ -1646,6 +1649,18 @@ def restore_file(db_path, backup_path, secret: str | None = None, dek: bytes | N
         raise BackupError(COPY_RUNNING)
     db = Path(db_path)
     recover_interrupted_restore(db)
+    try:
+        private_files.inspect_database(db)
+        if db.exists() and db.stat().st_size:
+            require_shop(db, create=True)
+    except sqlite3.DatabaseError as error:
+        # Only SQLite's explicit corruption codes can admit the damaged-file path.
+        if (getattr(error, "sqlite_errorcode", 0) & 255) not in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB):
+            raise BackupError(_BUSY) from error
+    except (UnsafeDatabase, OSError) as error:
+        if _disk_full(error):
+            raise BackupError(_RESTORE_DISK_FULL) from error
+        raise BackupError(RESTORE_HELD if _held(error) else str(error)) from error
     if not recovery:
         _require_restore_permission(db, by)
     src = Path(backup_path)
@@ -1741,18 +1756,21 @@ def restore_damaged(db_path, backup_path, secret: str, *, license_gate: LicenseG
 def _has_users(db_path) -> bool:
     """False for a missing, user-less or genuinely corrupt file; a locked or unknown failure fails closed."""
     try:
-        con = sqlite3.connect(f"file:{Path(db_path).as_posix()}?mode=ro", uri=True)
-        try:
+        with inspection(db_path) as con:
             return con.execute("SELECT count(*) FROM users").fetchone()[0] > 0
-        finally:
-            con.close()
+    except FileNotFoundError:
+        return False
+    except OSError as e:
+        raise BackupError(RESTORE_HELD if _held(e) else str(e)) from e
     except sqlite3.OperationalError as e:
         msg = str(e).lower()
-        if "no such table" in msg or "unable to open" in msg or "malformed" in msg or "not a database" in msg:
+        if "no such table" in msg or "malformed" in msg or "not a database" in msg:
             return False
         raise BackupError(_BUSY) from e
-    except sqlite3.DatabaseError:
-        return False                                       # Corrupt file: recovery must stay possible
+    except sqlite3.DatabaseError as error:
+        if (getattr(error, "sqlite_errorcode", 0) & 255) in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB):
+            return False
+        raise BackupError(_BUSY) from error
 
 
 # ---------- Schedule and health ----------

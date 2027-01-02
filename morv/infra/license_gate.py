@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from threading import RLock
 
 from morv.core.licensing import LicenseError
-from morv.infra import instance_lock, license_state
+from morv.infra import instance_lock, license_state, private_files
 from morv.infra.license_state import LicenseStore
 
 _READ_ACTIONS = frozenset((sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION,
@@ -93,6 +93,7 @@ class LicenseGate:
 @contextmanager
 def owned_gate(trusted_public_key: bytes, *, wait: float = 0.0):
     """Keep a single runtime owner of activation state, independent of the shop folder."""
+    private_files.initialize_owner()
     path = license_state.state_path()
     try:
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)

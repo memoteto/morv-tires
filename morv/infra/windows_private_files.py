@@ -1,6 +1,7 @@
 """Native Windows ACL protection for explicitly owned application storage."""
 import ctypes
 import os
+import threading
 from contextlib import contextmanager
 from ctypes import wintypes as wt
 from functools import lru_cache
@@ -62,6 +63,7 @@ class _Windows:
         self.open_token = _function(security, "OpenProcessToken", wt.BOOL, wt.HANDLE, wt.DWORD, _HANDLE_PTR)
         self.token_info = _function(security, "GetTokenInformation", wt.BOOL, wt.HANDLE, ctypes.c_int,
                                     _PTR, wt.DWORD, _DWORD_PTR)
+        self.set_info = _function(security, "SetTokenInformation", wt.BOOL, wt.HANDLE, ctypes.c_int, _PTR, wt.DWORD)
         self.sid_string = _function(security, "ConvertSidToStringSidW", wt.BOOL, _PTR, _PTR_PTR)
         self.convert = _function(security, "ConvertStringSecurityDescriptorToSecurityDescriptorW", wt.BOOL,
                                  wt.LPCWSTR, wt.DWORD, _PTR_PTR, _DWORD_PTR)
@@ -110,21 +112,57 @@ def _api():
     return _Windows()
 
 
-@lru_cache(maxsize=1)
-def _identity():
+_owner_lock = threading.Lock()
+
+
+@contextmanager
+def _token(access=8):
     api = _api()
-    token = wt.HANDLE()
-    _check(api.open_token(api.process(), 0x0008, ctypes.byref(token)))
+    handle = wt.HANDLE()
+    _check(api.open_token(api.process(), access, ctypes.byref(handle)))
     try:
-        return api.token_sid(token, 1), api.token_sid(token, 4)
+        yield handle
     finally:
-        api.close(token)
+        api.close(handle)
+
+
+def _identity():
+    with _token() as token:
+        return _api().token_sid(token, 1), _api().token_sid(token, 4)
+
+
+@lru_cache(maxsize=1)
+def _creation_identity():
+    # Keep the original admission boundary for legacy files. Never grant a group by name.
+    api = _api()
+    user, original = _identity()
+    if original != user:
+        with _token(0x88) as token:
+            size = wt.DWORD()
+            api.token_info(token, 1, None, 0, ctypes.byref(size))
+            data = ctypes.create_string_buffer(size.value)
+            _check(api.token_info(token, 1, data, size, ctypes.byref(size)))
+            # TOKEN_USER and TOKEN_OWNER both start with a PSID. Keep the buffer alive.
+            _check(api.set_info(token, 4, data, ctypes.sizeof(_PTR)))
+    with _token() as token:
+        elevated, size = wt.DWORD(), wt.DWORD()
+        _check(api.token_info(token, 20, ctypes.byref(elevated), ctypes.sizeof(elevated), ctypes.byref(size)))
+        if api.token_sid(token, 4) != user:
+            raise PermissionError("تعذّر تثبيت مالك الملفات الجديدة")
+    return user, original, elevated.value
+
+
+def initialize_owner():
+    with _owner_lock:
+        user, original, elevated = _creation_identity()
+    return f"user={user} original_owner={original} new_owner={user} elevated={elevated}"
 
 
 @contextmanager
 def _descriptor(directory):
     api = _api()
-    user, _ = _identity()
+    initialize_owner()
+    user = _creation_identity()[0]
     inherit = "OICI" if directory else ""
     sddl = f"D:P(A;{inherit};FA;;;{user})(A;{inherit};FA;;;SY)"
     descriptor = _PTR()
@@ -171,19 +209,24 @@ def _security(handle):
         api.free(descriptor)
 
 
-def _ensure(handle, descriptor, *, directory=False):
+def _ensure(handle, descriptor, path, *, directory=False):
     api = _api()
     info = _FileInformation()
     _check(api.file_info(handle, ctypes.byref(info)))
     is_directory = bool(info.attributes & _FILE_ATTRIBUTE_DIRECTORY)
     if (info.attributes & _FILE_ATTRIBUTE_REPARSE_POINT or is_directory != directory
             or (not directory and info.links != 1)):
-        raise PermissionError("مسار البيانات رابط أو ليس من النوع المتوقع")
-    desired = _dacl(descriptor)
-    expected = _aces(desired)
+        raise PermissionError(f"مسار البيانات رابط أو ليس من النوع المتوقع — {Path(path).name}")
     with _security(handle) as (owner, acl, protected):
-        if owner not in _identity():
-            raise PermissionError("مسار البيانات ليس ملكًا لمستخدم البرنامج")
+        if owner not in _creation_identity()[:2]:
+            import logging
+            logging.getLogger("morv").error("ownership refused file=%s owner=%s %s", Path(path).name,
+                                           owner, initialize_owner())
+            raise PermissionError(f"مسار البيانات ليس ملكًا لمستخدم البرنامج — {Path(path).name} (SID {owner})")
+        if descriptor is None:
+            return
+        desired = _dacl(descriptor)
+        expected = _aces(desired)
         if protected and _aces(acl) == expected:
             return
     _status(api.set_security(handle, 1, _DACL_SECURITY_INFORMATION | _PROTECTED_DACL_SECURITY_INFORMATION,
@@ -193,9 +236,9 @@ def _ensure(handle, descriptor, *, directory=False):
             raise PermissionError("نظام الملفات لا يحفظ صلاحيات البيانات الخاصة")
 
 
-def _open(path, disposition, descriptor=None, *, directory=False, writing=False):
+def _open(path, disposition, descriptor=None, *, directory=False, writing=False, inspect=False):
     api = _api()
-    access = _READ_CONTROL | _WRITE_DAC | _READ_ATTRIBUTES
+    access = _READ_CONTROL | _READ_ATTRIBUTES | (0 if inspect else _WRITE_DAC)
     if writing:
         access |= _GENERIC_WRITE
     flags = _OPEN_REPARSE_POINT | (_BACKUP_SEMANTICS if directory else 0)
@@ -209,7 +252,24 @@ def _open(path, disposition, descriptor=None, *, directory=False, writing=False)
     return handle
 
 
+def inspect_existing(path, *, directory=False):
+    initialize_owner()
+    try:
+        handle = _open(path, _OPEN_EXISTING, directory=directory, inspect=True)
+    except OSError as error:
+        if error.winerror in (2, 3):
+            return False
+        error.filename = str(path)
+        raise
+    try:
+        _ensure(handle, None, path, directory=directory)
+    finally:
+        _api().close(handle)
+    return True
+
+
 def directory(path):
+    initialize_owner()
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     api = _api()
@@ -221,7 +281,7 @@ def directory(path):
                 raise ctypes.WinError(error)
         handle = _open(path, _OPEN_EXISTING, directory=True)
         try:
-            _ensure(handle, descriptor, directory=True)
+            _ensure(handle, descriptor, path, directory=True)
         finally:
             api.close(handle)
     return path
@@ -237,7 +297,7 @@ def restrict_existing(path):
                 return False
             raise
         try:
-            _ensure(handle, descriptor)
+            _ensure(handle, descriptor, path)
         finally:
             api.close(handle)
     return True
@@ -253,7 +313,7 @@ def _reserve(path, *, writing=False):
                 raise
             handle = _open(path, _OPEN_EXISTING, writing=writing)
         try:
-            _ensure(handle, descriptor)
+            _ensure(handle, descriptor, path)
         except BaseException:
             api.close(handle)
             raise

@@ -55,10 +55,15 @@ def _startup_error(argv, title, message) -> int:
 
 
 def _cannot_open(argv, error) -> int:
-    """Data this build cannot read must say so: a windowed build has no console to print to."""
-    return _startup_error(argv, "تعذّر فتح بيانات المحل",
-                          f"{error}\n\nقد تكون البيانات من إصدار أحدث من البرنامج. ثبّت أحدث إصدار، "
-                          "أو استعد نسخة احتياطية تناسب هذا الإصدار. لم يتغيّر شيء في بياناتك.")
+    from morv.infra.db.migrator import MigrationError
+
+    if isinstance(error, PermissionError):
+        return _startup_error(argv, "حماية بيانات المحل",
+                              f"{error}\n\nتعذّر التحقق من صلاحيات الملفات. لا تحذف أي ملف، وتواصل مع الدعم الفني.")
+    detail = str(error)
+    if isinstance(error, MigrationError) and "غير موجودة في هذا الإصدار" in detail:
+        detail += "\n\nثبّت أحدث إصدار أو استعد نسخة احتياطية متوافقة."
+    return _startup_error(argv, "تعذّر فتح بيانات المحل", detail)
 
 
 def _cannot_back_up(argv, error) -> int:
@@ -220,7 +225,11 @@ def main(argv: list[str] | None = None, *, license_gate=None) -> int:
     except OSError as e:
         return _startup_error(argv, "حماية بيانات المحل", str(e))
     with bind_live_license(database, license_gate):
-        return _run(argv, license_gate)
+        from morv.infra.backup import BackupError
+        try:
+            return _run(argv, license_gate)
+        except BackupError as error:
+            return _cannot_open(argv, error)
 
 
 def _run(argv, license_gate) -> int:
@@ -228,7 +237,7 @@ def _run(argv, license_gate) -> int:
     import sqlite3
 
     from morv.core.licensing import LicenseError
-    from morv.infra import paths
+    from morv.infra import paths, private_files
     from morv.infra.backup import BackupError, database_damage, recover_interrupted_restore
     from morv.infra.db.bootstrap import open_main_db
     from morv.infra.db.connection import UnsafeDatabase
@@ -239,7 +248,7 @@ def _run(argv, license_gate) -> int:
         setup_logging()
     except OSError as e:
         return _startup_error(argv, "حماية بيانات المحل", str(e))
-    log.info("بدء التشغيل %s", argv[1:])
+    log.info("startup selfcheck=%s %s", selfcheck, private_files.initialize_owner())
     from morv.infra import instance_lock
     if not instance_lock.acquire(paths.data_dir(), wait=4.0):      # a relaunch may overlap a closing copy
         return _startup_error(argv, "البرنامج يعمل بالفعل",
@@ -283,7 +292,10 @@ def _run(argv, license_gate) -> int:
     except BackupError as e:
         log.exception("تعذّرت النسخة الاحتياطية قبل ترقية قاعدة البيانات")
         return _cannot_back_up(argv, e)
-    except (MigrationError, UnsafeDatabase, sqlite3.DatabaseError, OSError) as e:
+    except (OSError, UnsafeDatabase) as e:
+        log.exception("تعذّر التحقق من مسار قاعدة البيانات")
+        return _cannot_open(argv, e)
+    except (MigrationError, sqlite3.DatabaseError) as e:
         log.exception("تعذّر فتح قاعدة البيانات")
         damage = database_damage(paths.db_path()) if offer_restore else None
         if damage:

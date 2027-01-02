@@ -10,7 +10,9 @@ from morv.ui.widgets import field, icon_button, ltr_edit, muted
 def license_summary(gate) -> str:
     try:
         status = gate.status()
-    except (LicenseError, OSError):
+    except LicenseError as error:
+        return f"{error} — قراءة فقط"
+    except OSError:
         return "الترخيص غير متاح — قراءة فقط"
     if status.state == "active":
         if status.license.kind == "permanent":

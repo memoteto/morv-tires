@@ -12,7 +12,7 @@ def open_main_db(path: Path | None = None, *, license_gate: LicenseGate | None =
     p = Path(path) if path else paths.db_path()
     backup.recover_interrupted_restore(p)           # An interrupted swap is finished or undone before any open
     license_gate = resolve_license_gate(p, license_gate)
-    con = open_db(p, create=True, license_gate=license_gate)
+    con = open_db(p, create=True, license_gate=license_gate, owned_folder=path is None)
     folder = p.parent / "backups"
     try:
         if license_gate is not None and pending(con):

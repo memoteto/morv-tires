@@ -1,6 +1,7 @@
 """Store signed licenses apart from shop data and detect ordinary clock rollback."""
 import hashlib
 import json
+import logging
 import os
 import sys
 import tempfile
@@ -88,21 +89,40 @@ class LicenseStore:
         self._verified_token, self._verified_license = token, verified
         return verified
 
+    def _problem(self, reason, message, error=None):
+        if getattr(self, "_last_problem", None) != reason:
+            logging.getLogger("morv").warning("activation.json stage=%s reason=%s code=%s", reason, message,
+                                              getattr(error, "winerror", None) or getattr(error, "errno", None))
+            self._last_problem = reason
+        return LicenseError(message)
+
     def _read(self) -> tuple[str, int, License]:
         try:
             with self._path.open("rb") as source:
                 raw = source.read(_MAX_STATE + 1)
-            if len(raw) > _MAX_STATE:
-                raise ValueError("state too large")
-            data = json.loads(raw)
-            if (not isinstance(data, dict) or data.keys() != {"token", "last_seen"} or
-                    not isinstance(data["token"], str) or not _valid_time(data["last_seen"])):
-                raise ValueError("invalid state")
-            return data["token"], data["last_seen"], self._verify(data["token"])
         except FileNotFoundError as e:
             raise LicenseError("لا يوجد ترخيص محفوظ") from e
-        except (OSError, ValueError, UnicodeError, RecursionError) as e:
-            raise LicenseError("تعذّر التحقق من حالة الترخيص المحفوظة") from e
+        except PermissionError as e:
+            raise self._problem("permission", "صلاحيات النظام لا تسمح بقراءة ملف الترخيص", e) from None
+        except OSError as e:
+            raise self._problem("read", "تعذّرت قراءة ملف الترخيص", e) from None
+        if len(raw) > _MAX_STATE:
+            raise self._problem("size", "حجم ملف الترخيص يتجاوز الحد المسموح")
+        try:
+            data = json.loads(raw)
+        except (ValueError, RecursionError):
+            raise self._problem("json", "تعذّرت قراءة تنسيق ملف الترخيص") from None
+        if not isinstance(data, dict) or data.keys() != {"token", "last_seen"} or not isinstance(data["token"], str):
+            raise self._problem("fields", "بيانات ملف الترخيص غير مكتملة أو غير صالحة")
+        if not _valid_time(data["last_seen"]):
+            raise self._problem("clock", "بيانات توقيت الترخيص غير صالحة")
+        try:
+            verified = self._verify(data["token"])
+        except LicenseError as error:
+            # The verifier emits fixed messages. Never log the input, its payload or an exception chain.
+            raise self._problem("verification", str(error)) from None
+        self._last_problem = None
+        return data["token"], data["last_seen"], verified
 
     def _save(self, token: str, last_seen: int) -> None:
         temporary = None
@@ -123,7 +143,7 @@ class LicenseStore:
                 finally:
                     os.close(fd)
         except OSError as e:
-            raise LicenseError("تعذّر حفظ حالة الترخيص") from e
+            raise self._problem("write", "تعذّر حفظ حالة الترخيص", e) from None
         finally:
             if temporary is not None:
                 try:

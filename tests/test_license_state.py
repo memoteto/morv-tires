@@ -215,3 +215,25 @@ class LicenseStateTest(unittest.TestCase):
             self.store.activate(self.token(days=30))
         self.assertEqual(self.path.read_bytes(), before)
         self.assertEqual(self.store.check().license.kind, "permanent")
+
+    def test_diagnoses_saved_state_without_leaking_or_replacing_it(self):
+        token = self.token(permanent=True)
+        self.store.activate(token)
+        wrong = self.token(device="b" * 64)
+        other = Ed25519PrivateKey.generate()
+        with patch.object(self, "signer", other):
+            bad_signature = self.token()
+        for raw, reason in ((b"{", "تنسيق"), (b"x" * 8193, "حجم"), (b"{}", "مكتملة"),
+                            (json.dumps(dict(token=token, last_seen=-1)).encode(), "توقيت"),
+                            (json.dumps(dict(token=wrong, last_seen=START)).encode(), "آخر"),
+                            (json.dumps(dict(token=bad_signature, last_seen=START)).encode(), "توقيع")):
+            self.path.write_bytes(raw)
+            with self.subTest(reason=reason), self.assertLogs("morv", level="WARNING") as logs:
+                with self.assertRaisesRegex(LicenseError, reason) as caught:
+                    self.new_store().activate(token)
+                self.assertEqual(self.path.read_bytes(), raw)
+                self.assertNotIn("MORV1.", str(caught.exception) + str(logs.output))
+        with patch.object(Path, "open", side_effect=PermissionError(token)), self.assertLogs("morv") as logs:
+            with self.assertRaisesRegex(LicenseError, "صلاحيات") as caught:
+                self.new_store().activate(token)
+            self.assertNotIn(token, str(caught.exception) + str(logs.output))

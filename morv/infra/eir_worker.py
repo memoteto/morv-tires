@@ -57,8 +57,12 @@ def run(*, once: bool = False, parent: int | None = None, poll: float = POLL_SEC
     db = db or paths.db_path()
     if not Path(db).exists():
         return 0
-    writer = _open_writer(parent, poll)
     reader = open_reader(db)
+    try:
+        writer = _open_writer(parent, poll)
+    except BaseException:
+        reader.close()
+        raise
     live: set[bytes] = set()
     skipped: set[int] = set()
     last_id, last_trim, recovered = 0, None, False

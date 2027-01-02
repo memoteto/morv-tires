@@ -7,8 +7,8 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from morv.core import eir_codec
-from morv.infra import paths
-from morv.infra.db.connection import transaction
+from morv.infra import paths, private_files
+from morv.infra.db.connection import UnsafeDatabase, inspection, transaction
 
 FILE = "eir.db"
 MAX_ROWS = 50_000
@@ -22,10 +22,9 @@ _TRANSIENT = ("locked", "busy", "unable to open", "no such table", "readonly")
 
 def cache_dir() -> Path:
     folder = paths.data_dir() / "cache"
-    folder.mkdir(exist_ok=True)
-    if not sys.platform.startswith("win"):
-        folder.chmod(0o700)
-    return folder
+    if private_files.inspect_existing(folder, directory=True) and (folder / FILE).exists():
+        return folder
+    return private_files.directory(folder)
 
 
 def cache_path() -> Path:
@@ -47,6 +46,16 @@ def is_transient(error: sqlite3.Error) -> bool:
     return isinstance(error, sqlite3.OperationalError) and any(t in str(error).lower() for t in _TRANSIENT)
 
 
+def _check_cache(path):
+    private_files.inspect_database(path)
+    if not path.exists() or not path.stat().st_size:
+        return
+    with inspection(path) as con:
+        tables = con.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+        if tables != [("eir_schedules",)]:
+            raise UnsafeDatabase("ملف ذاكرة التقسيط يخص قاعدة أخرى")
+
+
 class Store:
     """Read-only side used by reports; it never writes, and a damaged file switches it off for the session."""
 
@@ -61,6 +70,7 @@ class Store:
     def _connection(self) -> sqlite3.Connection:
         con = getattr(self._local, "con", None)
         if con is None:
+            _check_cache(self.path)
             con = sqlite3.connect(f"{self.path.resolve().as_uri()}?mode=ro", uri=True, check_same_thread=False)
             con.execute("PRAGMA query_only=ON")
             con.execute("PRAGMA busy_timeout=500")
@@ -125,6 +135,14 @@ def open_writer(path: Path | None = None) -> sqlite3.Connection:
     path = Path(path) if path else cache_path()
     for attempt in (1, 2):
         fresh = not path.exists()
+        try:
+            _check_cache(path)
+        except sqlite3.DatabaseError as error:
+            if (getattr(error, "sqlite_errorcode", 0) & 255) not in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB):
+                raise
+            quarantine(path)
+            continue
+        private_files.prepare_database(path)
         con = sqlite3.connect(path, isolation_level=None, timeout=5)
         try:
             if fresh:
@@ -141,7 +159,7 @@ def open_writer(path: Path | None = None) -> sqlite3.Connection:
             return con
         except sqlite3.Error as exc:
             con.close()
-            if is_transient(exc) or attempt == 2:
+            if (getattr(exc, "sqlite_errorcode", 0) & 255) not in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB) or attempt == 2:
                 raise
             quarantine(path)
     raise AssertionError("unreachable")

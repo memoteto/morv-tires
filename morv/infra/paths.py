@@ -34,6 +34,10 @@ def data_dir() -> Path:
                           Path.home() / "AppData" / "Local"))
         if any(resolved == path.resolve() for path in broad):
             raise PermissionError("اختر مجلدًا خاصًا ببيانات البرنامج، وليس مجلدًا عامًا")
+    # Inheritable ACLs also change children. Admit the database before hardening its parent.
+    if private_files.inspect_existing(d, directory=True) and any(
+            os.path.lexists(item) for item in private_files.database_files(d / DB_FILE)):
+        return d
     return private_files.directory(d)
 
 
