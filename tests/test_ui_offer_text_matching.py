@@ -4,6 +4,7 @@ import unittest
 from unittest import mock
 
 from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
 
 from tests import test_supplier_offers as fixtures
 from tests.qt_app import assert_no_widget_leaks, get_app, own_widget, require_qt
@@ -239,6 +240,20 @@ class PasteDialogRealCardsTest(unittest.TestCase):
         self.assertEqual(card.widgets["size"].text(), "315/80R22.5")
         self.assertEqual(card.widgets["origin"].text(), "الصين")
         self.assertTrue(card.widgets["brand"].text())
+
+    def test_the_user_can_select_several_rows_with_the_mouse(self):
+        self.make()
+        dlg, rows = self.paste("205/70R15\nأطلس تايلندي 3500\nلاسا تركيا 4600")
+        dlg.show()
+        self.app.processEvents()
+        before = [r.confirmed for r in dlg.model.rows]
+        for number, modifier in ((1, Qt.KeyboardModifier.NoModifier), (2, Qt.KeyboardModifier.ShiftModifier)):
+            rect = dlg.table.visualRect(dlg.model.index(number, dlg.model.SOURCE))
+            QTest.mouseClick(dlg.table.viewport(), Qt.MouseButton.LeftButton, modifier, rect.center())
+        self.assertEqual(len(dlg.selected_rows()), 2)
+        self.assertEqual([r.confirmed for r in dlg.model.rows], before)
+        dlg.exclude_selected()
+        self.assertTrue(all(r.excluded for r in rows))
 
     def test_bulk_confirm_leaves_lines_that_need_their_own_review(self):
         self.make()

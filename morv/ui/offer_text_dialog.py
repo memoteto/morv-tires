@@ -376,6 +376,7 @@ class OfferTextDialog(DocumentTableDialog):
         self.editor = OfferReviewEditor(self.table, self)
         self.table.setItemDelegate(self.editor)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectItems)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.EditKeyPressed |
                                    QAbstractItemView.EditTrigger.AnyKeyPressed)
         self.table.clicked.connect(self.row_action)
@@ -503,6 +504,10 @@ class OfferTextDialog(DocumentTableDialog):
             self.show_details(row)
 
     def row_action(self, index):
+        keys = QApplication.keyboardModifiers()
+        # Shift and Ctrl clicks build a selection; they never edit, confirm or exclude a row
+        if keys & (Qt.KeyboardModifier.ShiftModifier | Qt.KeyboardModifier.ControlModifier):
+            return
         if not self.model.editable_row(index):
             return
         if self.model.flags(index) & Qt.ItemFlag.ItemIsEditable:
