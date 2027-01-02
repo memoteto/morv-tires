@@ -291,14 +291,15 @@ class SupplierQuoteDialog(Modal):
         if self.supplier_id is None or (self.supplier is not None and self.supplier.pending):
             self.notice.show_message('اختر المورد قبل لصق عرضه')
             return
-        from morv.ui.offer_text_dialog import OfferTextDialog
+        from morv.ui.offer_text_dialog import CONDITIONS_LIMIT, OfferTextDialog, joined_conditions
         try:
             existing = self.lines() + tuple(row['line'] for row in self._rows if row['imported'])
         except ValueError:
             self.notice.show_message('راجع الأصناف الموجودة قبل إضافة عرض آخر')
             return
         rate = self.default_tax if self.mode.currentData() in ('inclusive', 'exclusive') else None
-        dialog = OfferTextDialog(self.session, self, existing=existing, default_tax=rate)
+        dialog = OfferTextDialog(self.session, self, existing=existing, default_tax=rate,
+                                 existing_conditions=self.term_editors['unmodeled_conditions'][0].text())
         if not dialog.exec():
             return
         # The transient dialog releases its widgets; retain only the reviewed data.
@@ -310,9 +311,8 @@ class SupplierQuoteDialog(Modal):
                 'سبق لصق هذا النص في المسودة. هل تريد إضافة الأصناف المعتمدة مرة أخرى؟'):
             return
         conditions_editor = self.term_editors['unmodeled_conditions'][0]
-        conditions = tuple(dict.fromkeys(filter(None, (conditions_editor.text(), *dialog.result_conditions))))
-        combined = ' ؛ '.join(conditions)
-        if len(combined) > 2000:
+        combined = joined_conditions(conditions_editor.text(), dialog.result_conditions)
+        if len(combined) > CONDITIONS_LIMIT:
             self.notice.show_message('شروط العرض أطول من الحد المسموح؛ عدّل الشروط أو قسّم عرض المورد')
             return
         if dialog.result_conditions:

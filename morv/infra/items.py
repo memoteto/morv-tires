@@ -406,11 +406,11 @@ def by_barcode(con, code: str, *, unique: bool = False) -> Item | None:
     return get(con, rows[0][0]) if len(rows) == 1 else None
 
 
-def brand_choices(con, kind: str) -> list[str]:
+def brand_choices(con, kind: str, *, active_only: bool = False) -> list[str]:
     """Saved brands of a kind first, then listed brands not already saved under another spelling."""
     chosen, seen = [], set()
     saved = con.execute("SELECT DISTINCT brand FROM items WHERE kind=? AND brand IS NOT NULL AND trim(brand)<>'' "
-                        "ORDER BY brand COLLATE NOCASE", (kind,))
+                        "AND (?=0 OR active=1) ORDER BY brand COLLATE NOCASE", (kind, active_only))
     for (brand,) in saved:
         if (key := norm_ar(brand)) not in seen:
             seen.add(key)
@@ -467,6 +467,70 @@ def search(con, query: str = "", kind: str | None = None, include_inactive: bool
            "i.price_retail, i.price_wholesale, i.price_super, i.min_qty, i.active FROM items i" +
            (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY i.kind, i.name_norm LIMIT ? OFFSET ?")
     return con.execute(sql, (*params, limit, offset)).fetchall()
+
+
+def rows_by_id(con, ids) -> list[tuple]:
+    """Search-result rows (the shape of `search`) for the given item ids, in the given order."""
+    rows = {}
+    for item_id in dict.fromkeys(ids):
+        found = search_row(con, item_id)
+        if found is not None:
+            rows[item_id] = found
+    return list(rows.values())
+
+
+def search_row(con, item_id: int):
+    return con.execute(
+        "SELECT i.id, i.kind, i.code, i.name, "
+        "COALESCE((SELECT value FROM item_attrs a WHERE a.item_id=i.id AND a.field_key='size'), "
+        "(SELECT value || ' أمبير' FROM item_attrs a WHERE a.item_id=i.id AND a.field_key='ah'), ''), "
+        "i.price_retail, i.price_wholesale, i.price_super, i.min_qty, i.active FROM items i "
+        "WHERE i.id=? AND i.active=1", (item_id,)).fetchone()
+
+
+def with_marking(con, kind: str, *, size: str | None = None, ah: int | None = None) -> list[Item]:
+    """Active items of a kind whose stored size (or ampere-hour) equals the marking, however it was typed.
+
+    Legacy cards may hold "235/65 r16" or Arabic digits, which a text search for the clean marking misses,
+    so the stored value is normalised here exactly as the card validator would.
+    """
+    field = "size" if size is not None else "ah"
+    found = []
+    for item_id, raw in con.execute(
+            "SELECT i.id, a.value FROM items i JOIN item_attrs a ON a.item_id=i.id AND a.field_key=? "
+            "WHERE i.active=1 AND i.kind=? ORDER BY i.name_norm, i.id", (field, kind)).fetchall():
+        if field == "size":
+            try:
+                same = validate.tire_size(raw)["size"] == size
+            except validate.ValidationError:
+                same = False
+        else:
+            same = validate.same_amp_hours(raw, ah)
+        if same:
+            found.append(get(con, item_id))
+    return found
+
+
+def with_identity(con, *values: str) -> list[Item]:
+    """Active items whose code or barcode is one of the values (scanner spelling and case ignored)."""
+    wanted = [scanner_fix(v) for v in values if v]
+    found = []
+    for code in wanted:
+        for (item_id,) in con.execute("SELECT id FROM items WHERE active=1 AND (barcode=? OR code=? COLLATE NOCASE) "
+                                      "ORDER BY id", (code, code)):
+            if item_id not in {i.id for i in found}:
+                found.append(get(con, item_id))
+    return found
+
+
+def identities(con) -> dict:
+    """Every active card's code and barcode in scanner spelling, mapped to its ("code"|"barcode", kind)."""
+    found = {}
+    for code, barcode, kind in con.execute("SELECT code, barcode, kind FROM items WHERE active=1"):
+        for name, value in (("barcode", barcode), ("code", code)):
+            if value:
+                found[scanner_fix(value)] = (name, kind)
+    return found
 
 
 def count(con) -> int:

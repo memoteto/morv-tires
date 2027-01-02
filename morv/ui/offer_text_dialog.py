@@ -3,18 +3,19 @@ from dataclasses import dataclass, replace
 import re
 from uuid import uuid4
 
-from PySide6.QtCore import QEvent, QModelIndex, QPersistentModelIndex, Qt
+from PySide6.QtCore import QEvent, QItemSelectionModel, QModelIndex, QPersistentModelIndex, Qt
 from PySide6.QtGui import QBrush, QColor, QKeySequence, QShortcut, QTextCursor
-from PySide6.QtWidgets import QAbstractItemView, QApplication, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QAbstractItemView, QApplication, QComboBox, QDialog, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
-from morv.core import item_kinds
+from morv.core import countries, item_kinds, validate
 from morv.core.money import fmt, parse_money, to_latin
-from morv.core.offer_text import match_candidates, parse_offer_text
+from morv.core.offer_text import NOT_A_PRODUCT, ORIGIN_MISSING, identity_difference, match_candidates, near_matches, parse_offer_text, spec_mismatch
 from morv.core.rfq import QuoteLine, QuoteTerms, RfqError, offer_content_key
 from morv.core.text import ltr, norm_ar
 from morv.infra import items
 from morv.ui import theme
 from morv.ui.document_table import DocumentEditor, DocumentTableDialog
+from morv.ui.inventory_page import ItemDialog
 from morv.ui.item_search import ItemSearch
 from morv.ui.modal import ask
 from morv.ui.table_model import TupleModel
@@ -39,6 +40,66 @@ def commercial_text(notes):
     return ' '.join(notes.split()).strip(' :;-،')
 
 
+CONDITIONS_LIMIT = 2000
+
+
+def joined_conditions(existing, added):
+    return ' ؛ '.join(dict.fromkeys(filter(None, (existing, *added))))
+
+
+def unmatched_reason(parsed, catalog):
+    """The first fact that keeps the closest card from matching an otherwise readable line."""
+    if parsed.status != 'item' or not (parsed.size or parsed.ah is not None):
+        return ''
+    if not catalog:
+        return f'لا يوجد صنف {"بالمقاس " + ltr(parsed.size) if parsed.size else f"بسعة {parsed.ah} أمبير"}'
+    reasons = [spec_mismatch(parsed, item) for item in catalog if item.active]
+    # A card of the same maker explains more than any other card of the size
+    closest = next((r for r in reasons if r and not r.startswith('الماركة')), '')
+    return closest or next((r for r in reasons if r), '')
+
+
+def marking_difference(parsed, item):
+    """How the picked card's size or capacity contradicts the line; empty when it does not."""
+    if parsed.size:
+        stored = str(item.attrs.get('size') or '')
+        try:
+            same = validate.tire_size(stored)['size'] == parsed.size
+        except validate.ValidationError:
+            same = False
+        if not same:
+            return f'مقاس السطر {ltr(parsed.size)} والصنف {ltr(stored) if stored else "غير محدد"}'
+    if parsed.ah is not None and not validate.same_amp_hours(item.attrs.get('ah', ''), parsed.ah):
+        return f'سعة السطر {parsed.ah} والصنف {item.attrs.get("ah") or "غير محددة"}'
+    return ''
+
+
+def card_conflicts(parsed, item):
+    """Facts of the line the card contradicts: confirming such a card is always asked about."""
+    identity = identity_difference(parsed, item)
+    marking = marking_difference(parsed, item)
+    # The matcher's own rules (brand, qualifier, PR, load index, model) bind a hand-picked card too
+    spec = '' if marking else spec_mismatch(parsed, item, brand=bool(parsed.brand or parsed.variants),
+                                            identity=bool(parsed.code or parsed.barcode) and not identity)
+    if spec.startswith('الموديل') and not parsed.model:
+        spec = ''       # Unread words, not a stated model: already a parser doubt on the line
+    return tuple(filter(None, (identity, marking, spec)))
+
+
+def review_reasons(row):
+    """Why this line may only be confirmed on its own; bulk and automatic confirmation both obey it."""
+    if row.item is None:
+        return ()
+    try:
+        typed = bool(row.price.strip()) and parse_money(row.price) != row.parsed.price
+    except ValueError:
+        typed = False
+    # A price the user typed answers the parser's doubts about the price, and nothing else
+    issues = [issue for issue in row.parsed.issues if not (typed and 'سعر' in issue)]
+    return tuple(dict.fromkeys(filter(None, (*card_conflicts(row.parsed, row.item), row.picked_difference,
+                                             row.origin_warning(), *issues))))
+
+
 @dataclass
 class ReviewRow:
     parsed: object
@@ -51,6 +112,11 @@ class ReviewRow:
     excluded: bool = False
     duplicate: bool = False
     duplicate_confirmed: bool = False
+    suggestion: str = ''          # why a preselected item still needs the user's confirmation
+    near: tuple = ()              # (item, reason) the card cannot confirm: shown for review, never chosen silently
+    picked_difference: str = ''   # how a card the user picked contradicts the line
+    why: str = ''                 # why no card fits the line
+    pool: tuple = ()              # items with the line's marking (near ones first): what the picker lists
 
     def is_heading(self):
         return self.parsed.status == 'context'
@@ -71,7 +137,7 @@ class ReviewRow:
     def origin_warning(self):
         if self.parsed.origin and self.item is not None:
             actual = str(self.item.attrs.get('origin') or '')
-            if norm_ar(actual) != norm_ar(self.parsed.origin):
+            if not countries.same(actual, self.parsed.origin):
                 return f'بلد الصنع في بطاقة الصنف: {actual or "غير محدد"}'
         return ''
 
@@ -89,8 +155,13 @@ class ReviewRow:
         if self.item is None:
             if self.candidate_count > 1:
                 return 'مطابقات متعددة'
+            if self.near:
+                return 'أصناف قريبة تحتاج مراجعة'
             return 'لا يوجد صنف مطابق' if self.parsed.brand and self.parsed.kind else 'اختر الصنف'
-        return 'راجع البيانات'
+        return f'راجع: {self.suggestion}' if self.suggestion else 'راجع البيانات'
+
+    def near_text(self):
+        return ' · '.join(f'{item.name}: {reason}' for item, reason in self.near)
 
     def commercial_notes(self):
         return commercial_text(self.parsed.notes)
@@ -137,7 +208,7 @@ class OfferReviewModel(TupleModel):
         self.cell_icons.update({self.CONFIRM: 'fa6-check', self.EXCLUDE: 'fa6-trash-can'})
 
     def editable_row(self, index):
-        return index.isValid() and self.rows[index.row()].editable() and self.dialog.session.can('purchases.rfq.quotes')
+        return index.isValid() and self.rows[index.row()].editable() and self.dialog.allowed
 
     def flags(self, index):
         flags = super().flags(index)
@@ -162,7 +233,8 @@ class OfferReviewModel(TupleModel):
                 if role == Qt.ItemDataRole.AccessibleTextRole:
                     return 'اعتماد الصنف' if col == self.CONFIRM else 'استبعاد الصنف'
             if role == Qt.ItemDataRole.ToolTipRole and col == self.STATUS:
-                return ' · '.join(filter(None, (row.status(), *row.parsed.issues, row.origin_warning())))
+                return ' · '.join(filter(None, (row.status(), *row.parsed.issues, row.origin_warning(), row.near_text(),
+                                                 row.why if row.item is None else '')))
             if role == Qt.ItemDataRole.EditRole:
                 if col in self.FIELDS:
                     return getattr(row, self.FIELDS[col])
@@ -187,7 +259,7 @@ class OfferReviewModel(TupleModel):
         if getattr(row, field) != value:
             setattr(row, field, value)
             row.confirmed = row.excluded = row.duplicate_confirmed = False
-            self.dialog.refresh_row()
+            self.dialog.refresh_row(row)
         return True
 
 
@@ -208,13 +280,24 @@ class OfferReviewEditor(DocumentEditor):
         if index.column() == OfferReviewModel.ITEM:
             persistent = QPersistentModelIndex(index)
             editor = ItemSearch(self.dialog, lambda: item_kinds.STOCKED, allow_new=False,
-                                on_pick=lambda item_id, _kind, _name: self.pick(editor, persistent, item_id))
+                                on_pick=lambda item_id, _kind, _name: self.pick(editor, persistent, item_id),
+                                pool=lambda query: self.pool_ids(persistent, query))
             editor.setPlaceholderText('ابحث عن صنف بديل')
         else:
             editor = ltr_edit()
         editor.setParent(parent)
         self.active_editor = editor
         return editor
+
+    def pool_ids(self, persistent, query):
+        """Items already known for the row (same marking, near ones first), narrowed by what is typed."""
+        if not persistent.isValid():
+            return []
+        row = self.dialog.model.rows[persistent.row()]
+        text, marking = norm_ar(query), norm_ar(row.parsed.size or (
+            str(row.parsed.ah) if row.parsed.ah is not None else ''))
+        return [i.id for i in row.pool if text == marking or text in norm_ar(i.name)
+                or text in norm_ar(i.code or '') or text in norm_ar(i.barcode or '')]
 
     def setEditorData(self, editor, index):
         editor.setText(index.data(Qt.ItemDataRole.EditRole) or '')
@@ -244,14 +327,16 @@ class OfferReviewEditor(DocumentEditor):
 class OfferTextDialog(DocumentTableDialog):
     release_on_close = True
 
-    def __init__(self, session, parent=None, *, existing=(), default_tax=None):
+    def __init__(self, session, parent=None, *, existing=(), default_tax=None, existing_conditions=""):
         super().__init__('لصق عرض مورد', parent)
         self.session = session
         self.default_tax = default_tax
+        self.existing_conditions = existing_conditions
         self.existing_keys = {self.line_key(line) for line in existing}
         self.overlap_keys = {self.overlap_key(line) for line in existing}
         self.result_items = ()
         self.result_conditions = ()
+        self.allowed = session.can('purchases.rfq.quotes')
         self.source_text = ''
         self.hint = muted('الصق نص المورد كما هو. لن يُحفظ شيء قبل مراجعة العرض وحفظه.')
         self.body.addWidget(self.hint)
@@ -282,6 +367,16 @@ class OfferTextDialog(DocumentTableDialog):
         toolbar.addWidget(self.details, 1)
         toolbar.addWidget(self.edit_text_button)
         layout.addLayout(toolbar)
+        self.summary.setWordWrap(False)
+        self.confirm_selected_button = icon_button('اعتماد المحدد', 'fa6-check')
+        self.confirm_selected_button.setToolTip('حدد عدة أسطر بالسحب أو Shift أو Ctrl')
+        self.confirm_selected_button.clicked.connect(self.confirm_selected)
+        self.exclude_selected_button = icon_button('استبعاد المحدد', 'fa6-trash-can')
+        self.exclude_selected_button.clicked.connect(self.exclude_selected)
+        self.new_item_button = icon_button('صنف جديد من السطر', 'fa6-plus')
+        self.new_item_button.clicked.connect(self.new_item_from_row)
+        self.new_item_button.setVisible(session.can('items.manage'))
+        layout.addLayout(action_row(self.confirm_selected_button, self.exclude_selected_button, self.new_item_button))
         self.model = OfferReviewModel(self)
         weights = {self.model.SOURCE: 4, self.model.ITEM: 4, self.model.ORIGIN: 2,
                    self.model.PRICE: 2, self.model.QTY: 2, self.model.DOT: 1, self.model.STATUS: 2}
@@ -291,6 +386,7 @@ class OfferTextDialog(DocumentTableDialog):
         self.editor = OfferReviewEditor(self.table, self)
         self.table.setItemDelegate(self.editor)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectItems)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.EditKeyPressed |
                                    QAbstractItemView.EditTrigger.AnyKeyPressed)
         self.table.clicked.connect(self.row_action)
@@ -303,7 +399,8 @@ class OfferTextDialog(DocumentTableDialog):
         self.apply_button.setAutoDefault(False)
         self.apply_button.setDefault(False)
         self.apply_button.setEnabled(False)
-        for button in (self.clipboard_button, self.analyze_button, self.edit_text_button):
+        for button in (self.clipboard_button, self.analyze_button, self.edit_text_button,
+                       self.confirm_selected_button, self.exclude_selected_button, self.new_item_button):
             space_button_icon(button)
         self.table.selectionModel().currentRowChanged.connect(self.select_row)
         self.source.textChanged.connect(lambda: self.analyze_button.setEnabled(bool(self.source.toPlainText().strip())))
@@ -329,30 +426,44 @@ class OfferTextDialog(DocumentTableDialog):
             self.notice.show_message('لا توجد صلاحية لتسجيل عروض الموردين')
             return
         try:
-            parsed_lines = parse_offer_text(self.source.toPlainText())
+            brands = {kind: items.brand_choices(self.session.con, kind, active_only=True)
+                      for kind in ("tire", "battery")}
+            parsed_lines = parse_offer_text(self.source.toPlainText(), brands=brands,
+                                            identities=items.identities(self.session.con))
             cache = {}
             rows = []
             for parsed in parsed_lines:
-                if parsed.status == 'blank':
+                if parsed.status in ('blank', 'title'):
                     continue
-                key = parsed.kind, parsed.size or (str(parsed.ah) if parsed.ah is not None else '')
-                if parsed.status == 'item' and key[0] and key[1] and key not in cache:
-                    catalog, offset = [], 0
-                    while True:
-                        page = items.search(self.session.con, key[1], kind=key[0], limit=300, offset=offset)
-                        catalog.extend(items.get(self.session.con, r[0]) for r in page)
-                        if len(page) < 300:
-                            break
-                        offset += len(page)
-                    cache[key] = catalog
-                catalog = cache.get(key, ())
+                key = parsed.kind, parsed.size, parsed.ah
+                if key[0] and (key[1] or key[2] is not None) and key not in cache:
+                    cache[key] = items.with_marking(self.session.con, key[0], size=key[1], ah=key[2])
+                catalog = list(cache.get(key, ()))
+                if parsed.status == 'item' and (parsed.code or parsed.barcode):
+                    known = {i.id for i in catalog}
+                    catalog += [i for i in items.with_identity(self.session.con, parsed.code, parsed.barcode)
+                                if i.id not in known]
                 matches = match_candidates(parsed, catalog) if parsed.status == 'item' else ()
+                near = () if matches else near_matches(parsed, catalog)
                 selected = next((i for i in catalog if len(matches) == 1 and i.id == matches[0]), None)
+                suggestion = ''
+                if selected is None and len(near) == 1 and near[0].reason == ORIGIN_MISSING:
+                    selected = next(i for i in catalog if i.id == near[0].item_id)      # shown, never confirmed
+                    suggestion = near[0].text(parsed.origin)
                 row = ReviewRow(parsed, len(matches), selected,
                                 '' if parsed.price is None else fmt(parsed.price),
                                 '' if parsed.qty is None else str(parsed.qty),
-                                parsed.dot or '', bool(selected and parsed.price is not None and not parsed.issues),
-                                excluded=parsed.status in ('condition', 'context'))
+                                parsed.dot or '', False,
+                                excluded=parsed.status in ('condition', 'context') or NOT_A_PRODUCT in parsed.issues,
+                                       suggestion=suggestion,
+                                near=tuple((next(i for i in catalog if i.id == n.item_id), n.text(parsed.origin or ''))
+                                           for n in near),
+                                pool=tuple(sorted(catalog, key=lambda i: i.id not in {n.item_id for n in near})))
+                row.confirmed = bool(selected and parsed.price is not None and not suggestion and not review_reasons(row))
+                if selected is not None and not suggestion:
+                    row.suggestion = identity_difference(parsed, selected)
+                if selected is None and not near:
+                    row.why = unmatched_reason(parsed, catalog)
                 if row.confirmed:
                     try:
                         row.line()
@@ -365,6 +476,7 @@ class OfferTextDialog(DocumentTableDialog):
             self.notice.show_message(str(error))
             return
         self.source_text = self.source.toPlainText()
+        self.allowed = True
         self.review_duplicates(rows)
         self.model.reset_rows(rows)
         self.source.hide()
@@ -374,7 +486,8 @@ class OfferTextDialog(DocumentTableDialog):
         if len(rows) > 8:
             available = self.screen().availableGeometry()
             self.set_table_content_size(available.width(), available.height())
-        self.table.setCurrentIndex(self.model.index(0, 0))
+        # Current without selected, so a first Ctrl+click does not drag the first row into a bulk action
+        self.table.selectionModel().setCurrentIndex(self.model.index(0, 0), QItemSelectionModel.SelectionFlag.NoUpdate)
         self.update_summary()
         self.notice.show_message('')
 
@@ -382,6 +495,7 @@ class OfferTextDialog(DocumentTableDialog):
         self.editor.finish()
         if self.model.rows and not ask(self, 'إعادة تحليل النص', 'ستُمسح تصحيحات المراجعة الحالية فقط. هل تريد تعديل النص؟'):
             return
+        self.notice.show_message('')
         self.model.reset_rows([])
         self.review.hide()
         self.source.show()
@@ -401,6 +515,10 @@ class OfferTextDialog(DocumentTableDialog):
             self.show_details(row)
 
     def row_action(self, index):
+        keys = QApplication.keyboardModifiers()
+        # Shift and Ctrl clicks build a selection; they never edit, confirm or exclude a row
+        if keys & (Qt.KeyboardModifier.ShiftModifier | Qt.KeyboardModifier.ControlModifier):
+            return
         if not self.model.editable_row(index):
             return
         if self.model.flags(index) & Qt.ItemFlag.ItemIsEditable:
@@ -452,15 +570,93 @@ class OfferTextDialog(DocumentTableDialog):
                      row.parsed.brand, row.parsed.origin]
         self.details.setText(' · '.join(str(v) for v in
                              [f"{'شرط' if row.parsed.status == 'condition' else 'عنوان' if row.parsed.status == 'context' else 'صنف'} {row.parsed.line_no}",
-                              row.status(), *extracted, *row.parsed.issues, row.origin_warning(),
+                              row.status(), *extracted, *row.parsed.issues, row.origin_warning(), row.near_text(),
+                              row.why if row.item is None else '',
                               'صنف مكرر؛ اعتمد صراحة أو استبعد' if row.duplicate else ''] if v))
 
     def pick_item(self, item_id, _kind, _name, *, row=None):
         row = self.current() if row is None else row
         if row and row.editable() and self.session.can('purchases.rfq.quotes'):
-            row.item = items.get(self.session.con, item_id)
+            item = items.get(self.session.con, item_id)
+            if row.parsed.kind and item.kind != row.parsed.kind:
+                self.notice.show_message('نوع الصنف المختار لا يطابق السطر (إطار أو بطارية)')
+                return
+            row.item = item
+            conflicts = card_conflicts(row.parsed, item)
+            row.picked_difference = '، '.join(conflicts)
+            row.near = ()
+            # Shown in the status; every conflict is asked at confirmation
+            row.suggestion = '، '.join(filter(None, (identity_difference(row.parsed, item),
+                                                    marking_difference(row.parsed, item))))
+            self.notice.show_message('')
             row.confirmed = row.excluded = row.duplicate_confirmed = False
-            self.refresh_row()
+            self.refresh_row(row)
+
+    def selected_rows(self):
+        numbers = sorted({index.row() for index in self.table.selectionModel().selectedIndexes()})
+        return [self.model.rows[n] for n in numbers if self.model.rows[n].editable()]
+
+    def confirm_selected(self):
+        """Confirm the selected lines that need no individual answer; the rest stay pending."""
+        self.editor.finish()
+        if not self.session.can('purchases.rfq.quotes'):
+            return
+        done = left = 0
+        for row in self.selected_rows():
+            if row.confirmed or row.excluded:
+                continue
+            ready = row.item is not None and not row.duplicate and not review_reasons(row)
+            if ready:
+                try:
+                    row.line()
+                except ValueError:
+                    ready = False
+            if not ready:
+                left += 1
+                continue
+            row.confirmed = True
+            done += 1
+            self.review_duplicates(self.model.rows)
+            if not row.confirmed:
+                done, left = done - 1, left + 1
+        self.refresh_row()
+        self.notice.show_message(f'اعتُمد {done}' + (f'، وتُرك {left} يحتاج مراجعة فردية' if left else ''))
+
+    def exclude_selected(self):
+        self.editor.finish()
+        if not self.session.can('purchases.rfq.quotes'):
+            return
+        for row in self.selected_rows():
+            row.confirmed, row.excluded, row.duplicate_confirmed = False, True, False
+        self.refresh_row()
+        self.notice.show_message('')
+
+    def new_item_from_row(self):
+        """Open the ordinary item card filled from the line; saving it picks it for this line."""
+        self.editor.finish()
+        row = self.current()
+        if row is None or not row.editable() or not self.session.can('items.manage'):
+            self.notice.show_message('حدد سطر صنف أولًا')
+            return
+        card = self.item_card(row.parsed)
+        if card.exec() == QDialog.DialogCode.Accepted and card.saved:
+            row.pool = (*row.pool, card.saved)
+            self.pick_item(card.saved.id, card.saved.kind, card.saved.name, row=row)
+
+    def item_card(self, parsed):
+        card = ItemDialog(self.session, None, parent=self)
+        if parsed.kind:
+            card.set_kind(parsed.kind)
+        for key, value in (('size', parsed.size), ('ah', parsed.ah), ('brand', parsed.brand), ('pr', parsed.pr),
+                           ('origin', parsed.origin), ('code', parsed.code), ('barcode', parsed.barcode)):
+            widget = card.widgets.get(key)
+            if value and widget is not None:
+                if isinstance(widget, QComboBox):
+                    widget.setCurrentText(next((widget.itemText(n) for n in range(widget.count())
+                                                if widget.itemText(n).upper().startswith(str(value).upper())), ''))
+                else:
+                    widget.setText(str(value))
+        return card
 
     def confirm_row(self, row=None):
         row = self.current() if row is None else row
@@ -470,21 +666,33 @@ class OfferTextDialog(DocumentTableDialog):
             except ValueError as error:
                 self.notice.show_message(str(error))
                 return
+            difference = row.picked_difference or '، '.join(card_conflicts(row.parsed, row.item))
+            if difference and not ask(self, 'صنف بمواصفة مختلفة', f'{difference}. هل تعتمد هذا الصنف بدلًا منه؟'):
+                return
             row.confirmed, row.excluded = True, False
             row.duplicate_confirmed = row.duplicate
-            self.refresh_row()
+            self.refresh_row(row)
             self.notice.show_message('')
 
     def exclude_row(self, row=None):
         row = self.current() if row is None else row
         if row and row.editable() and self.session.can('purchases.rfq.quotes'):
+            self.notice.show_message('')
             row.confirmed, row.excluded = False, True
             row.duplicate_confirmed = False
-            self.refresh_row()
+            self.refresh_row(row)
 
-    def refresh_row(self):
+    def refresh_row(self, *changed):
+        """Repaint the rows named and those whose duplicate state moved; with none named, all of them."""
+        before = [(row.confirmed, row.duplicate) for row in self.model.rows]
         self.review_duplicates(self.model.rows)
-        self.model.dataChanged.emit(self.model.index(0, 0), self.model.index(len(self.model.rows)-1, self.model.columnCount()-1))
+        last = self.model.columnCount() - 1
+        touched = [n for n, row in enumerate(self.model.rows)
+                   if any(row is c for c in changed) or before[n] != (row.confirmed, row.duplicate)]
+        if not changed:
+            touched = [0, len(self.model.rows) - 1]
+        if touched:
+            self.model.dataChanged.emit(self.model.index(min(touched), 0), self.model.index(max(touched), last))
         self.select_row()
         self.update_summary()
 
@@ -522,8 +730,11 @@ class OfferTextDialog(DocumentTableDialog):
                     conditions.extend(f'{item.name}: {note}' for note in row.conditions())
             if not accepted:
                 return
+            conditions = tuple(dict.fromkeys(conditions))
+            if len(joined_conditions(self.existing_conditions, conditions)) > CONDITIONS_LIMIT:
+                raise RfqError('شروط العرض أطول من الحد المسموح؛ اختصر نصها بزر «تعديل النص» أو اختصر حقل الشروط')
             self.result_items = tuple(accepted)
-            self.result_conditions = tuple(dict.fromkeys(conditions))
+            self.result_conditions = conditions
         except ValueError as error:
             self.notice.show_message(str(error))
             return
