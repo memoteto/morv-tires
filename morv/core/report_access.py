@@ -6,7 +6,7 @@ VIEW_PERMISSION = "reports.view"
 # These reports cannot be shown without exposing cost or book value, so they are refused whole.
 DENIED_WITHOUT_COST = frozenset({
     "income", "balance_sheet", "cash_flow", "partner_distributions", "trial", "journal", "ledger", "partner", "stock_valuation", "purchases", "item_card",
-    "inventory_turnover", "count_variances",
+    "inventory_turnover", "count_variances", "tradein_profitability",
 })
 # Reports that also need a second permission on top of reports.view, checked live like the cost one.
 EXTRA_PERMISSION = {"bank_reconciliations": "treasury.view"}

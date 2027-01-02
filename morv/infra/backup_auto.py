@@ -32,7 +32,7 @@ def due(con, now: datetime | None = None) -> str | None:
     ops = current[0] - held[0]
     if ops <= 0 and current[1] <= held[1] and current[2] == held[2]:
         # Nothing changed: no copy, however long it has been, unless the newest copy is missing or damaged
-        if backup.auto_state(con)[0] != "danger" or (failed is not None and failed < INTERVAL_SECONDS):
+        if backup.local_copy_state(con)[0] != "danger" or (failed is not None and failed < INTERVAL_SECONDS):
             return None
         return "time"
     if failed is not None and failed < INTERVAL_SECONDS:

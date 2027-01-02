@@ -958,6 +958,27 @@ def _recorded_copy_state(con, action: str, folder: Path) -> tuple[str, str]:
     return "ok", ""
 
 
+def local_copy_state(con) -> tuple[str, str]:
+    """Check local backup protection and accept a verified automatic replacement of a lost older copy."""
+    level, message = auto_state(con)
+    if level == "danger":
+        return level, message
+    normal = con.execute(
+        "SELECT file_name, finished_at FROM backup_runs WHERE action='backup' AND status='ok' "
+        "AND kind IN ('daily','manual') ORDER BY id DESC LIMIT 1").fetchone()
+    automatic = auto_last(con)
+    if level == "ok" and automatic:
+        last_ok = settings.get(con, "backup.last_ok_at", "")
+        if not normal or not normal[0]:
+            return "ok", ""
+        auto_is_last = automatic.get("at") == last_ok
+        normal_is_last = normal[1] == last_ok
+        if (auto_is_last and not normal_is_last) or (
+                auto_is_last == normal_is_last and automatic["file"] > normal[0]):
+            return "ok", ""
+    return _recorded_copy_state(con, "backup", paths.backups_dir())
+
+
 def usb_attempt_failed(con) -> bool:
     """The last flash copy attempt failed or was cut off: the copy shown on the flash is not the latest."""
     row = con.execute("SELECT status FROM backup_runs WHERE action='usb_copy' ORDER BY id DESC LIMIT 1").fetchone()
@@ -1854,9 +1875,9 @@ def health(con) -> tuple[str, str]:
     if auto_error:
         failed_at = settings.get(con, AUTO_ERROR_AT, "")
         return "danger", f"فشلت آخر محاولة نسخ تلقائي أثناء العمل{f' ({ltr(failed_at[:16])})' if failed_at else ''}: {auto_error}"
-    auto_level, auto_text = auto_state(con)
-    if auto_level == "danger":
-        return "danger", auto_text
+    local_state, local_text = local_copy_state(con)
+    if local_state == "danger":
+        return "danger", f"النسخة المحلية: {local_text}"
     last_ok = _parse(settings.get(con, "backup.last_ok_at", ""))
     if last_ok is None:
         return "danger", "لم تُؤخذ نسخة احتياطية بعد"
@@ -1864,9 +1885,6 @@ def health(con) -> tuple[str, str]:
         return "danger", "تاريخ آخر نسخة مسجّلة في المستقبل؛ راجع تاريخ الجهاز وساعته"
     if datetime.now() - last_ok > timedelta(days=STALE_DAYS):
         return "danger", f"آخر نسخة احتياطية منذ {ltr(str((datetime.now() - last_ok).days))} أيام"
-    local_state, local_text = _recorded_copy_state(con, "backup", paths.data_dir() / "backups")
-    if local_state == "danger":
-        return "danger", f"النسخة المحلية: {local_text}"
     off_state, off_text = off_device_state(con)
     if off_state == "danger":
         return "danger", off_text

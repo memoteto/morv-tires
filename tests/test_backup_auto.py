@@ -127,6 +127,28 @@ class DueTest(AutoBase):
         con.execute("DELETE FROM document_drafts")                                          # a discarded draft is a change
         self.assertIsNotNone(backup_auto.due(con, NOW + timedelta(hours=2)))
 
+    def test_deleted_only_daily_copy_is_recreated_without_changes(self):
+        only, = backup.list_backups()
+        only.path.unlink()
+        self.assertEqual(backup.change_mark(self.con), settings.get(self.con, backup.AUTO_MARK))
+        self.assertEqual(backup_auto.due(self.con, NOW), "time")
+        self.run_at(5)
+        self.assertEqual(len(autos()), 1)
+        self.assertTrue(backup.restore_test(self.con, autos()[0]).ok)
+        self.assertNotEqual(backup.health(self.con)[0], "danger")
+        self.assertIsNone(backup_auto.due(self.con, NOW + timedelta(hours=1)))
+
+    def test_deleted_only_manual_copy_is_recreated_without_changes(self):
+        for copy in backup.list_backups():
+            copy.path.unlink()
+        original = backup.create_backup(self.con, "manual")
+        original.path.unlink()
+        self.assertEqual(backup_auto.due(self.con, NOW), "time")
+        self.run_at(5)
+        self.assertEqual(len(autos()), 1)
+        self.assertNotEqual(backup.health(self.con)[0], "danger")
+        self.assertIsNone(backup_auto.due(self.con, NOW + timedelta(hours=1)))
+
     def test_no_encryption_no_automatic_copy(self):
         settings.put(self.con, "backup.keyring", "")
         self.assertEqual(self.run_at(900), [])

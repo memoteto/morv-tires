@@ -1180,8 +1180,13 @@ def _capture_vat_report(win, app, out, tag, report):
         _settle(app)
 
 
-def _capture_whole_report(win, app, out, tag, report, key, seed, end="2026-12-01", group="", compare=False):
-    """One report on its own fake ledger: top/mid/end scroll and the print preview."""
+def _capture_whole_report(win, app, out, tag, report, key, seed, end="2026-12-01", group="", compare=False,
+                          variant=""):
+    """One report on its own fake ledger: top/mid/end scroll and the print preview.
+
+    `variant` only renames the scratch db file and the screenshot files, for two seeds of the same report
+    key that must not collide or overwrite each other's images (e.g. tax off vs on).
+    """
     from morv.infra import users
     from morv.infra.db.bootstrap import open_main_db
     from morv.ui.reports_page import CUSTOM, ReportsPage
@@ -1192,7 +1197,7 @@ def _capture_whole_report(win, app, out, tag, report, key, seed, end="2026-12-01
     win.go_key("reports")
     _settle(app)
     size = win.stack.currentWidget().size()
-    path = Path(os.environ["MORV_DATA_DIR"]) / f"{key}_audit.db"
+    path = Path(os.environ["MORV_DATA_DIR"]) / f"{key}{'_' + variant if variant else ''}_audit.db"
     con = open_main_db(path)
     page = None
     try:
@@ -1213,7 +1218,7 @@ def _capture_whole_report(win, app, out, tag, report, key, seed, end="2026-12-01
         _settle(app)
         if page.table is None or page.table.key != key:
             raise RuntimeError(f"audit: {key} unavailable")
-        name = f"{key}_{group}{'_compare' if compare else ''}".rstrip("_")
+        name = f"{key}_{group}{'_compare' if compare else ''}_{variant}".rstrip("_")
         bar = page.view.verticalScrollBar()
         for part, value in (("top", 0), ("mid", bar.maximum() // 2), ("end", bar.maximum())):
             bar.setValue(value)
@@ -1357,6 +1362,49 @@ def _seed_profit(con, admin):
     sale_returns.post_return(con, admin, request_key="audit-prof-ret1", sale_id=sale.id,
                              lines=[sale_returns.ReturnLineIn(line, 1, "sound")], reason="عيب في الصنف",
                              return_date="2026-11-25")
+
+
+def _seed_tradein(con, admin):
+    """A trade-in invoice priced at a loss on the new item, so the breakeven columns actually render.
+
+    seed_activity only stocks tire items, so a battery (what old goods trade-ins model) is created here.
+    """
+    from morv.core.old_goods import TradeIn
+    from morv.core.sales_rules import Payment
+    from morv.infra import items, purchasing, sales
+    from morv.infra.items import Item
+    from morv.infra.purchasing import PurchaseLine
+    from morv.infra.sales import SaleLineIn
+    supplier = con.execute("INSERT INTO suppliers (name, name_norm, mobile) VALUES "
+                           "('مورد بطاريات','مورد بطاريات','01000000099') RETURNING id").fetchone()[0]
+    # kind="accessory" (not "battery"): an old-goods TradeIn's own category="battery" is unrelated to the new
+    # item's kind, and accessory items need no battery-specific attributes (voltage, CCA, ...).
+    item = items.create(con, admin, Item(
+        None, "accessory", "AUDIT-BT-001", "بطارية تجريبية 60 أمبير", brand="Audit",
+        price_retail=12000, price_wholesale=11000, price_super=10000)).id
+    purchasing.post_invoice(con, admin, request_key="audit-tradein-buy1", supplier_id=supplier,
+                            supplier_invoice_no="AUD-1", invoice_date="2026-09-01",
+                            lines=[PurchaseLine(item, 5, 6000)])
+    price = 5500                                         # sold under its own 6,000-piastre cost: an open loss
+    sales.post_sale(con, admin, request_key="audit-tradein-sale1", customer_id=None, sale_date="2026-11-20",
+                    lines=[SaleLineIn(item, 1, price)],
+                    payments=[Payment("cash", price - 2000, received=price - 2000)],
+                    trade_ins=[TradeIn("battery", "بطارية قديمة", 1, 2000)])
+
+
+def _seed_tradein_taxed(con, admin):
+    from morv.infra import settings
+    _seed_tradein(con, admin)
+    settings.put(con, "tax.enabled", "1")            # surfaces the conditional tax-inclusive breakeven column
+
+
+def _capture_tradein_report(win, app, out, tag, report):
+    end = date.today().isoformat()
+    _capture_whole_report(win, app, out, tag, report, "tradein_profitability", _seed_tradein, end, variant="notax")
+    _capture_whole_report(win, app, out, tag, report, "tradein_profitability", _seed_tradein_taxed, end, variant="vat")
+    for choice in ("with", "without"):                   # the filter changes which columns exist
+        _capture_whole_report(win, app, out, tag, report, "tradein_profitability", _seed_tradein_taxed, end,
+                              choice, variant="vat")
 
 
 def _seed_installments(con, admin):
@@ -2526,6 +2574,7 @@ def run(out: Path, size: tuple, *, documents_only=False) -> dict:
                         _capture_partner_distributions(win, app, out, f"{w}x{h}_{mode}", report)
                         _capture_inventory_reports(win, app, out, f"{w}x{h}_{mode}", report)
                         _capture_profit_reports(win, app, out, f"{w}x{h}_{mode}", report)
+                        _capture_tradein_report(win, app, out, f"{w}x{h}_{mode}", report)
                         _capture_installment_reports(win, app, out, f"{w}x{h}_{mode}", report)
                         _capture_purchase_reports(win, app, out, f"{w}x{h}_{mode}", report)
                         _capture_overview_reports(win, app, out, f"{w}x{h}_{mode}", report)

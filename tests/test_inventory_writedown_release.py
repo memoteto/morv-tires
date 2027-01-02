@@ -1,7 +1,7 @@
 """P07 stage 3: the writedown is released with consumption (sales, issues, count losses) and readers use net cost."""
 import random
 
-from morv.infra import inventory, inventory_writedowns as nw, ledger, reports, stock_adjustments as sa
+from morv.infra import profit_report, inventory, inventory_writedowns as nw, ledger, reports, stock_adjustments as sa
 from morv.infra.db.migrator import current_version, load_migrations
 from morv.infra.inventory_writedowns import LineIn
 from tests.nrv_helpers import NrvBase
@@ -88,7 +88,9 @@ class ReleaseTest(NrvBase):
 
     def test_sales_profit_report_uses_net_cost_and_below_cost_guard_uses_net(self):
         self.writedown([self.layers[0]], 95000)
-        self.sell(1, "sale-rel-0004", "2026-11-10")
+        sale = self.sell(1, "sale-rel-0004", "2026-11-10")[0]
+        by_invoice = profit_report.collect(self.con, "2026-11-01", "2026-11-30", "invoice")
+        self.assertEqual(by_invoice[sale.id].net_cost, 95000)
         table = reports.sales_profit(self.con, "2026-11-01", "2026-11-30")
         flat = [c for _, cells in table.rows for c in cells if isinstance(c, int)]
         self.assertIn(95000, flat)                                               # net cost, not 120000
