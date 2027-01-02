@@ -770,17 +770,16 @@ class PublicationOrderTest(AutoBase):
         self.assertIn("لا توجد صلاحية", lines[0])
 
     def test_deleting_the_last_copy_is_reported_even_beside_an_older_one_with_a_later_stamp(self):
-        now = datetime.now().replace(microsecond=0)
-        backup._remember_order(fake_auto(now - timedelta(seconds=1), 1))      # stamped by a fast clock
         self.operate(10)
         self.run_at(5)
-        last = backup.paths.backups_dir() / backup.auto_last(self.con)["file"]
-        stale = next(p for p in autos() if p != last)
-        stale.rename(stale.with_name(f"morv_tires_{datetime.now():%Y%m%d_%H%M%S}_999999_auto.mtb"))
+        (last,) = autos()
+        older = fake_auto(datetime.now(), 999999)          # its name sorts after the last copy's
         order = backup.paths.backups_dir() / backup._AUTO_ORDER
-        order.write_text(order.read_text().replace(stale.name, next(p.name for p in autos() if p != last)))
+        order.write_text(f'["{older.name}", "{last.name}"]', encoding="utf-8")   # yet it was published first
         last.unlink()
-        self.assertEqual(backup.auto_state(self.con)[0], "danger")
+        level, text = backup.auto_state(self.con)
+        self.assertEqual(level, "danger")
+        self.assertIn("مفقودة", text)
 
     def test_a_snapshot_that_fails_its_check_shows_no_database_wording(self):
         self.operate(10)
