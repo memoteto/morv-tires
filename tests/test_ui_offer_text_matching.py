@@ -16,6 +16,7 @@ ORIGINS = ["الصين", "تايلاند", "تايلاند", "تركيا", "تا
 
 
 from morv.core.offer_text import parse_offer_text
+from morv.infra import items
 
 @require_qt()
 class PasteDialogRealCardsTest(unittest.TestCase):
@@ -238,6 +239,35 @@ class PasteDialogRealCardsTest(unittest.TestCase):
         self.assertEqual(card.widgets["size"].text(), "315/80R22.5")
         self.assertEqual(card.widgets["origin"].text(), "الصين")
         self.assertTrue(card.widgets["brand"].text())
+
+    def test_bulk_confirm_leaves_lines_that_need_their_own_review(self):
+        self.make()
+        dlg, rows = self.paste("205/70R15\nأطلس تايلندي 3500\nلاسا تركيا\nالسعر 4600")
+        no_origin, next_line_price = rows
+        no_origin.item = dataclasses.replace(no_origin.item, attrs={**no_origin.item.attrs, "origin": ""})
+        no_origin.confirmed = False
+        dlg.table.selectAll()
+        dlg.confirm_selected()
+        self.assertEqual([no_origin.confirmed, next_line_price.confirmed], [False, False])
+        self.assertIn("مراجعة فردية", dlg.notice.text())
+        dlg.confirm_row(next_line_price)
+        self.assertTrue(next_line_price.confirmed)
+
+    def test_a_card_with_another_code_than_the_line_is_never_confirmed_silently(self):
+        self.make()
+        dlg, rows = self.paste("205/70R15\nكود ZZ-99 أطلس تايلندي 3500")
+        row = rows[0]
+        atlas = next(i for i in items.with_marking(self.session.con, "tire", size="205/70R15")
+                     if "أطلس" in i.name)
+        dlg.pick_item(atlas.id, atlas.kind, atlas.name, row=row)
+        self.assertIn("ZZ-99", row.status())
+        dlg.table.selectAll()
+        dlg.confirm_selected()
+        self.assertFalse(row.confirmed)
+        with mock.patch("morv.ui.offer_text_dialog.ask", return_value=False) as asked:
+            dlg.confirm_row(row)
+        self.assertIn("ZZ-99", asked.call_args.args[2])
+        self.assertFalse(row.confirmed)
 
     def test_conditions_over_the_limit_keep_the_review_open(self):
         from morv.infra import items

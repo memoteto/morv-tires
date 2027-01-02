@@ -5,7 +5,7 @@ import unicodedata
 
 from morv.core import brand_catalog, countries, dot, validate
 from morv.core.money import MoneyError, parse_money, to_latin
-from morv.core.text import scanner_fix, norm_ar, strip_marks
+from morv.core.text import ltr, scanner_fix, norm_ar, strip_marks
 
 MAX_TEXT = 80_000
 MAX_LINES = 500
@@ -843,6 +843,16 @@ def _identity_agrees(line, item) -> bool:
     """Every stated identifier must match its named field, never the other field."""
     return all(scanner_fix(value) == scanner_fix(getattr(item, field, "") or "")
                for field, value in (("code", line.code), ("barcode", line.barcode)) if value)
+
+
+def identity_difference(line: ParsedLine, item) -> str:
+    """The code or barcode stated by the line that the card does not carry; empty when they agree."""
+    for field, label in (("code", "الكود"), ("barcode", "الباركود")):
+        value = getattr(line, field)
+        card = str(getattr(item, field, "") or "")
+        if value and scanner_fix(value).casefold() != scanner_fix(card).casefold():
+            return f"{label} في السطر {ltr(value)} وفي البطاقة {ltr(card) if card else 'غير محدد'}"
+    return ""
 
 
 def spec_mismatch(line: ParsedLine, item, *, identity: bool = False, brand: bool = True) -> str:

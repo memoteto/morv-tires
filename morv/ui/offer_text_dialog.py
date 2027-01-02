@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QAbstractItemView, QApplication, QDialog, QHBoxLay
 
 from morv.core import countries, item_kinds, validate
 from morv.core.money import fmt, parse_money, to_latin
-from morv.core.offer_text import NOT_A_PRODUCT, ORIGIN_MISSING, match_candidates, near_matches, parse_offer_text, spec_mismatch
+from morv.core.offer_text import NOT_A_PRODUCT, ORIGIN_MISSING, identity_difference, match_candidates, near_matches, parse_offer_text, spec_mismatch
 from morv.core.rfq import QuoteLine, QuoteTerms, RfqError, offer_content_key
 from morv.core.text import ltr, norm_ar
 from morv.infra import items
@@ -72,6 +72,22 @@ def marking_difference(parsed, item):
     if parsed.ah is not None and not validate.same_amp_hours(item.attrs.get('ah', ''), parsed.ah):
         return f'سعة السطر {parsed.ah} والصنف {item.attrs.get("ah") or "غير محددة"}'
     return ''
+
+
+def card_conflicts(parsed, item):
+    """Facts of the line the card contradicts: confirming such a card is always asked about."""
+    return tuple(filter(None, (identity_difference(parsed, item), marking_difference(parsed, item))))
+
+
+def review_reasons(row):
+    """Why this line may only be confirmed on its own; bulk and automatic confirmation both obey it."""
+    if row.item is None:
+        return ()
+    typed = row.price != ('' if row.parsed.price is None else fmt(row.parsed.price))
+    # A price the user typed answers the parser's doubts about the price, and nothing else
+    issues = [issue for issue in row.parsed.issues if not (typed and 'سعر' in issue)]
+    return tuple(dict.fromkeys(filter(None, (*card_conflicts(row.parsed, row.item), row.picked_difference,
+                                             row.origin_warning(), *issues))))
 
 
 @dataclass
@@ -426,13 +442,15 @@ class OfferTextDialog(DocumentTableDialog):
                 row = ReviewRow(parsed, len(matches), selected,
                                 '' if parsed.price is None else fmt(parsed.price),
                                 '' if parsed.qty is None else str(parsed.qty),
-                                parsed.dot or '', bool(selected and parsed.price is not None and not parsed.issues
-                                                       and not suggestion),
+                                parsed.dot or '', False,
                                 excluded=parsed.status in ('condition', 'context') or NOT_A_PRODUCT in parsed.issues,
                                        suggestion=suggestion,
                                 near=tuple((next(i for i in catalog if i.id == n.item_id), n.text(parsed.origin or ''))
                                            for n in near),
                                 pool=tuple(sorted(catalog, key=lambda i: i.id not in {n.item_id for n in near})))
+                row.confirmed = bool(selected and parsed.price is not None and not suggestion and not review_reasons(row))
+                if selected is not None and not suggestion:
+                    row.suggestion = identity_difference(parsed, selected)
                 if selected is None and not near:
                     row.why = unmatched_reason(parsed, catalog)
                 if row.confirmed:
@@ -549,9 +567,9 @@ class OfferTextDialog(DocumentTableDialog):
                 return
             row.item = item
             reason = spec_mismatch(row.parsed, item) if row.parsed.brand else ''
-            row.picked_difference = marking_difference(row.parsed, item) or (
-                reason if reason.startswith(('الماركة', 'وصف')) else '')
-            row.suggestion, row.near = marking_difference(row.parsed, item), ()     # Shown, and asked at confirmation
+            conflicts = card_conflicts(row.parsed, item)
+            row.picked_difference = '، '.join(conflicts) or (reason if reason.startswith(('الماركة', 'وصف')) else '')
+            row.suggestion, row.near = '، '.join(conflicts), ()     # Shown, and asked at confirmation
             self.notice.show_message('')
             row.confirmed = row.excluded = row.duplicate_confirmed = False
             self.refresh_row(row)
@@ -569,9 +587,7 @@ class OfferTextDialog(DocumentTableDialog):
         for row in self.selected_rows():
             if row.confirmed or row.excluded:
                 continue
-            # A contradicting size or brand and a repeated item are each answered on their own row
-            ready = row.item is not None and not row.duplicate and not (
-                row.picked_difference or marking_difference(row.parsed, row.item))
+            ready = row.item is not None and not row.duplicate and not review_reasons(row)
             if ready:
                 try:
                     row.line()
@@ -627,7 +643,7 @@ class OfferTextDialog(DocumentTableDialog):
             except ValueError as error:
                 self.notice.show_message(str(error))
                 return
-            difference = row.picked_difference or marking_difference(row.parsed, row.item)
+            difference = row.picked_difference or '، '.join(card_conflicts(row.parsed, row.item))
             if difference and not ask(self, 'صنف بمواصفة مختلفة', f'{difference}. هل تعتمد هذا الصنف بدلًا منه؟'):
                 return
             row.confirmed, row.excluded = True, False
