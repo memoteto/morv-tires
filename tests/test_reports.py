@@ -83,7 +83,7 @@ class ReportsTest(unittest.TestCase):
         choices = dict(reports.account_choices(self.con))
         for code, name in names.items():
             self.assertEqual(choices[code], f"{code} {name}")
-            self.assertEqual(reports.account_statement(self.con, code, start, end).title, f"كشف حساب {code} {name}")
+            self.assertEqual(reports.account_statement(self.con, code, start, end).title, f"دفتر الأستاذ {code} {name}")
             self.assertEqual(account_display_name(code, name), name)
         self.assertEqual(account_display_name("9999", legacy["1490"]), legacy["1490"])
         self.assertEqual(account_display_name("1490", "اسم مخصص"), "اسم مخصص")

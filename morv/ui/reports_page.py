@@ -15,6 +15,7 @@ from morv.infra.reports import CODE, DATE, MONEY, ReportError
 from morv.ui import print_doc, printing, report_export, tokens
 from morv.ui.guidance_dialog import refuse
 from morv.ui.listpage import ListPage
+from morv.ui.report_picker import ReportPicker
 from morv.ui.table_model import TupleModel
 from morv.ui.widgets import DateEdit, Notice, muted, space_button_icon
 from morv.ui.workers import run_async
@@ -132,7 +133,7 @@ class ReportsPage(ListPage):
         self._period_in_header = True
         self._period_timer = QTimer(self, interval=0, singleShot=True)
         self._period_timer.timeout.connect(self._arrange_report_period)
-        self.report_combo = QComboBox()
+        self.report_combo = ReportPicker(self.session)
         self._fill_report_combo()
         self.account_combo = QComboBox()
         self._filled_for = None
@@ -187,11 +188,22 @@ class ReportsPage(ListPage):
         self.account_combo.setCurrentIndex(max(0, self.account_combo.findData(default)))
         self.account_combo.blockSignals(False)
 
+    def _clear_params(self):
+        self._filled_for = None
+        with QSignalBlocker(self.account_combo):
+            self.account_combo.clear()
+        self.account_combo.hide()
+
     def _sync_controls(self) -> None:
         key = self._key()
-        if key in reports.NEEDS_PARAM:
+        needs_param = key in reports.NEEDS_PARAM
+        if not needs_param:
+            self.account_combo.hide()
+        elif key in reports.available_keys(self.session.con, self.session.user):
             self._fill_params(key)
-        self.account_combo.setVisible(key in reports.NEEDS_PARAM)
+            self.account_combo.show()
+        else:
+            self._clear_params()
         self.compare_box.setVisible(key in COMPARABLE)
         custom = self.filter_key == CUSTOM
         for w in (self.from_edit, self.to_edit, *self.range_labels):
@@ -311,7 +323,10 @@ class ReportsPage(ListPage):
         self.empty_label.show()
 
     def _check_access(self):
+        self.report_combo.refresh_access()
         if self.table is not None and not self._covers(self.table):
+            if self.table.key == self._key() and self._key() in reports.NEEDS_PARAM:
+                self._clear_params()
             self._drop_table("لم تعد تملك صلاحية عرض هذا التقرير")
         elif self._loaded_scope is not None:
             self._sync_document_buttons()

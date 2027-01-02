@@ -38,6 +38,97 @@ class ReportsPageTest(unittest.TestCase):
         self.addCleanup(dispose, page, self.app)
         return page
 
+    def test_report_picker_search_and_star_leave_the_loaded_table_alone(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from morv.infra import reports
+        page = self.page()
+        page.show()
+        page.search.setText("123")
+        page._debounce.stop()
+        picker = page.report_combo
+        table = page.table
+        picker.showPopup()
+        self.app.processEvents()
+        picker.query.setText("الاستاذ")
+        self.assertEqual(picker.rows.rowCount(), 2)
+        self.assertEqual(picker.rows.item(1).data(), "ledger")
+        QTest.mouseClick(picker.results.viewport(), Qt.MouseButton.LeftButton,
+                         pos=picker.results.visualRect(picker.rows.index(1, 1)).center())
+        self.assertEqual(picker.rows.item(0).text(), "المفضلة")
+        picker.query.clear()
+        keys = [picker.rows.item(i).data() for i in range(picker.rows.rowCount())]
+        self.assertCountEqual([key for key in keys if key], reports.KEYS)
+        picker.query.setText("غير موجود إطلاقا")
+        QTest.keyClick(picker.query, Qt.Key.Key_Return)
+        QTest.keyClick(picker.query, Qt.Key.Key_Escape)
+        self.assertIs(page.table, table)
+        self.assertEqual(page.search.text(), "123")
+        self.assertEqual(picker.currentData(), "income")
+        QTest.keyClick(picker, Qt.Key.Key_Down)
+        self.assertEqual(picker.currentData(), "income")
+        picker.query.setText("الأستاذ")
+        QTest.keyClick(picker.query, Qt.Key.Key_Return)
+        self.assertEqual(picker.currentData(), "ledger")
+        self.assertFalse(picker.popup.isVisible())
+
+    def test_report_favorites_reopen_per_user_and_recheck_on_revocation(self):
+        from morv.infra import settings, users
+        from morv.infra.db.bootstrap import open_main_db
+        from morv.ui.session import Session
+        user = self.cashier_session.user
+        for perm in ("reports.view", "items.cost_view"):
+            users.set_permission(self.con, self.session.user, user.id, perm, True)
+        picker = self.page(self.cashier_session).report_combo
+        picker.showPopup()
+        picker.query.setText("الأستاذ")
+        picker._choose(picker.rows.index(1, 1))
+        picker.hidePopup()
+        self.assertEqual(settings.get(self.con, settings.report_favorites_key(self.session.user)), "")
+        con = open_main_db(self.tmp / "morv_tires.db")
+        self.addCleanup(con.close)
+        page = self.page(Session(con, user))
+        other = page.report_combo
+        other.showPopup()
+        self.assertEqual(other.rows.item(0).text(), "المفضلة")
+        self.assertEqual(other.rows.item(1).data(), "ledger")
+        users.set_permission(self.con, self.session.user, user.id, "items.cost_view", False)
+        other._choose(other.rows.index(1, 0))
+        self.assertNotEqual(other.currentData(), "ledger")
+        self.assertNotIn("ledger", other.allowed)
+        self.assertNotIn("bank_reconciliations", other.allowed)
+        other.hidePopup()
+        other.setCurrentIndex(other.findData("ledger"))
+        self.assertEqual(page.account_combo.count(), 0)
+        self.assertIsNone(page.table)
+        users.set_permission(self.con, self.session.user, user.id, "items.cost_view", True)
+        other.showPopup()
+        other._choose(other.rows.index(1, 1))
+        other.hidePopup()
+        self.assertEqual(settings.get(con, settings.report_favorites_key(user)), "")
+
+    def test_report_star_preserves_existing_choices_after_read_error(self):
+        import sqlite3
+        from unittest.mock import patch
+
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from morv.infra import settings
+        actor = self.session.user
+        key = settings.report_favorites_key(actor)
+        settings.put_preference(self.con, key, "ledger", by=actor)
+        with self.assertRaises(ValueError):
+            settings.put_preference(self.con, key, "", by=self.cashier_session.user)
+        picker = self.page().report_combo
+        with patch.object(settings, "get", side_effect=sqlite3.OperationalError("busy")):
+            picker.showPopup()
+        picker.refresh_access()
+        picker.query.setText("قائمة الدخل")
+        QTest.keyClick(picker.query, Qt.Key.Key_Down)
+        QTest.keyClick(picker.results, Qt.Key.Key_Space)
+        self.assertEqual(settings.get(self.con, key), "income,ledger")
+        picker.hidePopup()
+
     def test_report_search_matches_the_text_the_screen_shows(self):
         page = self.page()
         page.report_combo.setCurrentIndex(page.report_combo.findData("journal"))
