@@ -212,6 +212,33 @@ class PasteDialogRealCardsTest(unittest.TestCase):
         self.assertIsNone(wrong.item)
         self.assertIn("الكود", wrong.near_text())
 
+    def test_selected_ready_rows_are_confirmed_or_excluded_together(self):
+        from PySide6.QtCore import QItemSelectionModel
+        self.make()
+        dlg, rows = self.paste("205/70R15\nأطلس تايلندي 3500\nماكسيس 10\nلاسا تركيا 4600")
+        for row in dlg.model.rows:
+            row.confirmed = False
+        flags = QItemSelectionModel.SelectionFlag.Select | QItemSelectionModel.SelectionFlag.Rows
+        def select_all():
+            for n in range(len(dlg.model.rows)):
+                dlg.table.selectionModel().select(dlg.model.index(n, 0), flags)
+        select_all()
+        dlg.confirm_selected()
+        self.assertEqual([r.confirmed for r in rows], [r.item is not None and bool(r.price) for r in rows])
+        self.assertIn("مراجعة فردية", dlg.notice.text())
+        select_all()
+        dlg.exclude_selected()
+        self.assertTrue(all(r.excluded and not r.confirmed for r in rows))
+
+    def test_a_new_item_card_is_filled_from_the_line(self):
+        self.make()
+        dlg, rows = self.paste("315/80R22.5\nلونج لونج صيني 9000")
+        self.assertIn("لا يوجد صنف بالمقاس", rows[0].why)
+        card = own_widget(self, dlg.item_card(rows[0].parsed))
+        self.assertEqual(card.widgets["size"].text(), "315/80R22.5")
+        self.assertEqual(card.widgets["origin"].text(), "الصين")
+        self.assertTrue(card.widgets["brand"].text())
+
     def test_conditions_over_the_limit_keep_the_review_open(self):
         from morv.infra import items
         ids = self.make()
