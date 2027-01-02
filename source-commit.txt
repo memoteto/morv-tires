@@ -1,0 +1,5 @@
+source_ref=fix/offer-text-matching
+source_sha=35b9e42f398365af44aef17e606ae8526bc786ce
+checkout_sha=6e656f1d918aeb846ca1dc7a54b81ed40c0e1b94
+run_id=53303386319
+run_attempt=1
