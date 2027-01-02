@@ -139,6 +139,8 @@ YEARS = range(1990, 2036)          # A bare number here reads as a production ye
 MIN_BARE_PRICE = 100               # Pounds: below it a bare number is a size, a count or an index
 MAX_BARE_DIGITS = 7
 _LOAD_INDEX = re.compile(r"(?<![\w./])(\d{2,3}(?:/\d{2,3})?)\s?([HTVWYRSQ])(?![\w./])", re.I)
+_REFUSED_NUMBER = re.compile(r"(?<!\S)[-+−–—]?\d[\d,.]*(?:[-–—]\d+)?(?!\S)")
+NOT_A_PRODUCT = "يبدو حسابًا أو مصروفًا وليس صنفًا"
 _BULLET = re.compile(r"^[\s*•●◼▪➖:|]+|[\s*•●◼▪➖:|]+$")
 
 
@@ -543,7 +545,7 @@ def _parse_line(line_no, source, context, foreign_context=False, local_brands=No
             return ParsedLine(line_no, source, "unparsed", qty=qty,
                               issues=(*issues, "حدد كمية كل صنف على حدة")), None
         return ParsedLine(line_no, source, "context", kind, size, ah, issues=tuple(issues)), current
-    if _METADATA.match(norm_ar(line)):
+    if _METADATA.match(norm_ar(line)) and not (code or barcode):
         return ParsedLine(line_no, source, "unparsed", issues=("عنوان معلومات، راجعه",)), None
     # A malformed size heading must never let its following lines inherit the previous size.
     if not new_marker and re.search(r"\d\s*/\s*\d", line):
@@ -560,7 +562,7 @@ def _parse_line(line_no, source, context, foreign_context=False, local_brands=No
     if re.search(r"\b(?:DOT|PR)\b", rest, re.I):
         issues.append("مواصفة غير مكتملة")
     if not new_marker and not identified and _ACCOUNT_NOISE.search(norm_ar(rest)):
-        return (ParsedLine(line_no, source, "unparsed", issues=("يبدو حسابًا أو مصروفًا وليس صنفًا",)),
+        return (ParsedLine(line_no, source, "unparsed", issues=(NOT_A_PRODUCT,)),
                 None if _SIZE_LIKE.search(rest) else context)
     rest = _MADE_BEFORE.sub(lambda m: " " if norm_ar(m[1]) in _ORIGINS else m.group(), rest)
     explicit_price = local or bool(_PRICE_LABEL.search(rest))
@@ -679,6 +681,8 @@ def _parse_line(line_no, source, context, foreign_context=False, local_brands=No
     # A tyre's load and speed index is a known fact, checked against the card, not an unexplained description
     index = _LOAD_INDEX.search(remaining) if kind == "tire" else None
     extra = " ".join(_LOAD_INDEX.sub(" ", remaining, count=1).split()) if index else remaining
+    if price is None:
+        extra = " ".join(_REFUSED_NUMBER.sub(" ", extra).split())
     unresolved = bool(described or extra and extra != "خط")
     if index:
         issues.append(f"راجع مؤشر الحمل والسرعة «{index.group().upper()}»")
@@ -688,7 +692,7 @@ def _parse_line(line_no, source, context, foreign_context=False, local_brands=No
     if variants:
         issues.append(f"راجع الوصف «{' '.join(variants)}»")
     notes = " ".join(filter(None, (leading, remaining, *variants)))
-    if date_code is None and _DOT.search(line):
+    if date_code is None and _DOT.search(line) and "DOT: قيمة غير صالحة" not in issues:
         unresolved = True
     if pr is None and _PR.search(line):
         unresolved, model = True, None

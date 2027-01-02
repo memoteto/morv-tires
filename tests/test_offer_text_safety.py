@@ -169,6 +169,21 @@ class MessyMessageTest(unittest.TestCase):
         self.assertTrue(under_size("لاسا 91H 3500").issues)
 
 
+class OwnerScreenTest(unittest.TestCase):
+    def test_a_code_line_with_a_labelled_price_is_read(self):
+        row = parse_offer_text("كود TR-08 السعر 5700 جنيه", identities={"TR-08": ("code", "tire")})[0]
+        self.assertEqual((row.status, row.code, row.price), ("item", "TR-08", 570000))
+
+    def test_a_refused_number_or_dot_still_offers_the_card_for_review(self):
+        cards = [card(1, "دينامو")]
+        for line, price in (("دينامو 2026", None), ("دينامو 10", None), ("دينامو -3500", None),
+                            ("دينامو 3500-4", None), ("دينامو DOT 9926 2700", 270000)):
+            with self.subTest(line=line):
+                row = under_size(line)
+                self.assertEqual((row.price, match_candidates(row, cards)), (price, (1,)))
+                self.assertTrue(row.issues)
+
+
 class DiagnoseToolTest(unittest.TestCase):
     def test_the_old_program_database_is_refused(self):
         import importlib.util

@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QAbstractItemView, QApplication, QHBoxLayout, QLab
 
 from morv.core import countries, item_kinds, validate
 from morv.core.money import fmt, parse_money, to_latin
-from morv.core.offer_text import ORIGIN_MISSING, match_candidates, near_matches, parse_offer_text, spec_mismatch
+from morv.core.offer_text import NOT_A_PRODUCT, ORIGIN_MISSING, match_candidates, near_matches, parse_offer_text, spec_mismatch
 from morv.core.rfq import QuoteLine, QuoteTerms, RfqError, offer_content_key
 from morv.core.text import ltr, norm_ar
 from morv.infra import items
@@ -401,7 +401,8 @@ class OfferTextDialog(DocumentTableDialog):
                                 '' if parsed.qty is None else str(parsed.qty),
                                 parsed.dot or '', bool(selected and parsed.price is not None and not parsed.issues
                                                        and not suggestion),
-                                excluded=parsed.status in ('condition', 'context'), suggestion=suggestion,
+                                excluded=parsed.status in ('condition', 'context') or NOT_A_PRODUCT in parsed.issues,
+                                       suggestion=suggestion,
                                 near=tuple((next(i for i in catalog if i.id == n.item_id), n.text(parsed.origin or ''))
                                            for n in near),
                                 pool=tuple(sorted(catalog, key=lambda i: i.id not in {n.item_id for n in near})))
