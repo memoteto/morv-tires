@@ -33,15 +33,15 @@ GROUPS = (("المالية", ("income", "balance_sheet", "cash_flow", "trial", "
 KEYS = tuple(key for _group, keys in GROUPS for key in keys)
 TITLES = {"vat": "ضريبة القيمة المضافة", "vat_differences": "تفاصيل فروق الضريبة", "income": "قائمة الدخل", "balance_sheet": "قائمة المركز المالي", "cash_flow": "قائمة التدفقات النقدية", "daily_sales": "ملخص المبيعات اليومي", "top_items": "الأصناف الأكثر مبيعًا",
           "sales_profit": "المبيعات وربحية الأصناف", "slow_moving": "الأصناف بطيئة الحركة",
-          "journal": "دفتر اليومية", "trial": "ميزان المراجعة", "ledger": "كشف حساب",
+          "journal": "دفتر اليومية", "trial": "ميزان المراجعة", "ledger": "دفتر الأستاذ",
           "aging": "أعمار ديون التقسيط", "installment_expected": "التحصيل المتوقع للأقساط",
           "installment_efficiency": "كفاءة تحصيل الأقساط", "installment_late": "العقود المتأخرة",
-          "installment_interest": "الفوائد غير المعترف بها", "credit_aging": "أعمار البيع الآجل",
+          "installment_interest": "فوائد التقسيط غير المعترف بها", "credit_aging": "أعمار ديون البيع الآجل",
           "suppliers": "أرصدة الموردين", "partner": "كشف حساب الشريك",
           "suspended": "الأرصدة المعلّقة", "stock_valuation": "تقييم المخزون", "expenses": "المصروفات حسب البند",
           "cash_count_history": "سجل إقفال الصندوق وجرد الخزنة",
           "collections": "المقبوضات", "purchases": "المشتريات حسب المورد والصنف", "purchase_returns": "مرتجعات المشتريات", "supplier_performance": "أداء الموردين", "returns": "مرتجعات البيع",
-          "supplier_aging": "أعمار مستحقات الموردين", "item_card": "كارت الصنف", "reorder_level": "حد إعادة الطلب", "dot_ages": "أعمار DOT للإطارات",
+          "supplier_aging": "أعمار مستحقات الموردين", "item_card": "بطاقة الصنف", "reorder_level": "حد إعادة الطلب", "dot_ages": "أعمار الإطارات حسب DOT",
           "tradein_profitability": "ربحية فواتير البيع",
           "inventory_turnover": "دوران المخزون", "count_variances": "فروقات تسويات الجرد",
           "deposit_balances": "أرصدة عربون العملاء", "bank_reconciliations": "سجل المطابقات البنكية",
@@ -306,7 +306,7 @@ def account_statement(con, account: str, start: str, end: str) -> Table:
         debit_total, credit_total = debit_total + debit, credit_total + credit
         rows.append(("line", (day, doc, memo, debit, credit, balance)))
     rows.append(("grand", ("", "", "الإجمالي والرصيد الختامي", debit_total, credit_total, balance)))
-    return Table("ledger", f"كشف حساب {acc[0]} {account_display_name(acc[0], acc[1])}", f"من {start} إلى {end}",
+    return Table("ledger", f"{TITLES['ledger']} {acc[0]} {account_display_name(acc[0], acc[1])}", f"من {start} إلى {end}",
                  ("التاريخ", "المستند", "البيان", "مدين", "دائن", "الرصيد"),
                  (DATE, CODE, TEXT, MONEY, MONEY, MONEY), tuple(rows), 2)
 
@@ -1740,6 +1740,23 @@ def restrict(table: Table, can_cost: bool) -> Table:
 
 def _cost_access(con, actor, key: str) -> bool:
     rights = users.permissions(con, actor) if actor is not None else set()
+    return _check_rights(rights, key)
+
+
+def available_keys(con, actor) -> set[str]:
+    """One live permission snapshot for the picker. Builds still recheck independently."""
+    rights = users.permissions(con, actor) if actor is not None else set()
+    allowed = set()
+    for key in KEYS:
+        try:
+            _check_rights(rights, key)
+        except ReportError:
+            continue
+        allowed.add(key)
+    return allowed
+
+
+def _check_rights(rights, key: str) -> bool:
     if report_access.VIEW_PERMISSION not in rights:
         raise ReportError("لا تملك صلاحية الاطلاع على التقارير")
     extra = report_access.EXTRA_PERMISSION.get(key)
