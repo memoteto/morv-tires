@@ -89,6 +89,21 @@ TYPED_COLUMNS: dict[str, dict[str, str]] = {
 }
 
 
+# What still belongs above a report: its period and scope, extra balances, and anything that warns.
+_HEADLINE_STARTS = ("من ", "حتى ", "مقارنة ", "الرصيد في", "الرصيد الحالي", "رأس المال", "أساس التصنيف")
+_HEADLINE_ALERTS = ("تحذير", "لا يطابق", "غير متواز", "تنبيه", "أول ", "غير مشمول", "1430", "1420")
+_HEADLINE_SCOPES = tuple(label for _key, label in tradein_report.EXCHANGE_CHOICES)
+
+
+def headline(table: Table) -> str:
+    """The subtitle as shown and printed: a catalogue report drops its explanatory parts."""
+    if table.key not in KEYS:
+        return table.subtitle
+    return " · ".join(p for p in table.subtitle.split(" · ")
+                      if p.startswith(_HEADLINE_STARTS) or p in _HEADLINE_SCOPES or p.endswith(" قيدًا")
+                      or any(word in p for word in _HEADLINE_ALERTS))
+
+
 def typed_columns(table: Table) -> tuple[str | None, ...]:
     """Per column: WHOLE, PERCENT or None for the report's declared count and percentage columns."""
     declared = TYPED_COLUMNS.get(table.key, {})
@@ -1315,7 +1330,7 @@ def tradein_profitability(con, start: str, end: str, exchange: str = "all") -> T
                     ("ربح القديم المباع", MONEY, lambda r: r.realized_old_profit if r.has_trade_in else None)]
     columns += [("ربح الفاتورة", MONEY, lambda r: r.invoice_profit),
                 ("مدفوع بفاتورة البيع", MONEY, lambda r: r.collected_at_sale),
-                ("المردود نقدًا للعميل", MONEY, lambda r: r.refunded)]
+                ("المردود للعميل", MONEY, lambda r: r.refunded)]
     summed = len(columns) - 3                          # every money column up to here adds across invoices
     if old:
         columns.append(("التعادل قبل الضريبة", MONEY, lambda r: r.compensation_before_tax))
@@ -1324,7 +1339,7 @@ def tradein_profitability(con, start: str, end: str, exchange: str = "all") -> T
     rows = [("line", tuple(cell(r) for _h, _k, cell in columns)) for r in deals]
     grand = ["", "", "الإجمالي"] + [sum(cells[i] or 0 for _kind, cells in rows) for i in range(3, summed + 3)]
     rows.append(("grand", tuple(grand + [None] * (len(columns) - len(grand)))))
-    note = "مجمل الربح قبل المصروفات ودون فوائد التقسيط · المدفوع بالفاتورة لا يشمل الآجل ولا مقدم العقد ولا أي سداد لاحق"
+    note = "مجمل الربح قبل المصروفات ودون فوائد التقسيط · المدفوع بالفاتورة لا يشمل الآجل ولا مقدم العقد ولا أي سداد لاحق · المردود هو ما خرج من الصندوق والبنوك والمحافظ"
     if old:
         note += " · التعادل هو كامل سعر بيع القديم المتبقي ليصل ربح فاتورته إلى الصفر"
     return Table("tradein_profitability", TITLES["tradein_profitability"],
@@ -1791,6 +1806,6 @@ def to_csv(table: Table, path: str) -> None:
     """UTF-8 with BOM so Excel opens Arabic correctly; money as plain pounds with two decimals."""
     with open(path, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
-        _csv_head(w, table.title, table.subtitle, table.headers)
+        _csv_head(w, table.title, headline(table), table.headers)
         for _kind, cells in table.rows:
             w.writerow(_csv_row(cells, table.kinds))
